@@ -33,7 +33,7 @@ interface ChangeRow {
 
 export class Store {
   readonly db: Database;
-  private now: () => Date;
+  readonly now: () => Date;
   readonly meta: { get(key: string): string | null; set(key: string, value: string | null): void };
 
   constructor(path: string, opts: { now?: () => Date } = {}) {

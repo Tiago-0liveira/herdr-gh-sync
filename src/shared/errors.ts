@@ -19,3 +19,7 @@ export class NotFoundError extends Error {
 export class GitHubError extends Error {
   constructor(message: string, public permanent: boolean, public rateLimited = false) { super(message); this.name = "GitHubError"; }
 }
+/** Something is already running (e.g. a sync cycle). */
+export class BusyError extends Error {
+  constructor(message: string) { super(message); this.name = "BusyError"; }
+}
