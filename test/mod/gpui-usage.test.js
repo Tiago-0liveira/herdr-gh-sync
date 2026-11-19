@@ -13,3 +13,12 @@ test("line_height is always given in px, never as a bare number", () => {
     .map((line, i) => (/\.line_height\(\s*\d/.test(line) ? `${f.slice(root.length + 1)}:${i + 1}` : null)).filter(Boolean));
   expect(bad).toEqual([]);
 });
+
+// settingsEl and issueEl start timers and fetches with cx; a call without it renders a view that never
+// loads (the Board tab's Settings, 19 Nov).
+test("views that start timers or fetches always get cx", () => {
+  const root = join(import.meta.dir, "../../mod");
+  const bad = files(root).flatMap((f) => readFileSync(f, "utf8").split("\n")
+    .map((line, i) => (/this\.(settingsEl|issueEl)\(\s*s\s*,\s*[A-Za-z]+\s*\)/.test(line) ? `${f.slice(root.length + 1)}:${i + 1}` : null)).filter(Boolean));
+  expect(bad).toEqual([]);
+});

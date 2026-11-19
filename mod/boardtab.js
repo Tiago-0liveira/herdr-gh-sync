@@ -74,7 +74,7 @@ export const boardTab = {
     const bannerList = this.model.hasSnapshot ? bannerView(sync, this.connection, L.h, { copyAt: this.copyAt, retryIn: this.retryIn }) : [];
     const bannersH = bannerList.reduce((n, b) => n + (b.oneLine ? 28 : 52), 0);
     if (view.kind === "settings") {
-      return root.child(boardBackHeader(s, "Settings", { onBack: (e, cx) => { this.nav.back(); cx.notify(); } })).child(this.settingsEl(s, L));
+      return root.child(boardBackHeader(s, "Settings", { onBack: (e, cx) => { this.nav.back(); cx.notify(); } })).child(this.settingsEl(s, L, cx));
     }
     if (screen !== "board" && screen !== "issue") return root.child(boardHeader(s, boardHeaderView({ w: L.w, title, count: 0, sync: null, now: this.now }), this.boardHeaderOpts())).child(this.body(s, screen, L, { used: 48 }, cx));
     const b = boardBody({ w: L.w, view, detailId: this.detailId ?? null });
