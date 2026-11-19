@@ -285,3 +285,27 @@ test("popupHeight fits rows, kickers, search, title and footnote, capped", () =>
   expect(popupHeight({ groups: [{ options: new Array(40).fill(0) }] })).toBe(420);
   expect(popupHeight({ lines: [1, 2, 3] })).toBe(10 + 72);
 });
+
+import { commentView, conflictText, issueMeta } from "../../mod/lib/view.js";
+
+const comment = (o = {}) => ({ id: 4, ghId: 9, author: "Tiago-0liveira", hubUser: null, viaHub: false, state: "posted", deleted: false, body: "hi", createdAt: "2026-11-19T12:39:00Z", updatedAt: "2026-11-19T12:39:00Z", ...o });
+
+test("comment tags: via hub, pending, and the Overwritten by hub comment", () => {
+  expect(commentView(comment(), { me: "tiago", now: NOW, conflictIds: [] })).toMatchObject({ author: "Tiago-0liveira", initials: "TI", tags: [], own: false, overwritten: false, time: "4 min ago" });
+  expect(commentView(comment({ hubUser: "tiago", viaHub: true, state: "pending", ghId: null }), { me: "tiago", now: NOW, conflictIds: [] })).toMatchObject({ author: "tiago", tags: ["via hub", "pending"], own: true });
+  const ow = commentView(comment({ id: 7, body: "Overwritten by hub; GitHub had:\n- Status: In review" }), { me: "tiago", now: NOW, conflictIds: [7] });
+  expect(ow).toMatchObject({ author: "hub", overwritten: true, tags: ["Overwritten by hub"] });
+  expect(commentView(comment({ deleted: true }), { me: "tiago", now: NOW, conflictIds: [] })).toMatchObject({ deleted: true, body: "Deleted on GitHub" });
+});
+
+test("conflict text names GitHub's value and the hub's", () => {
+  const i = hubIssue(13, { fields: { Status: "Ready" } });
+  expect(conflictText({ field: "Status", ghValue: "In review", detectedAt: "2026-11-19T12:38:00Z" }, i)).toMatch(/^Changed on both sides in one cycle\. GitHub had In review \(\d\d:\d\d\); the hub pushed Ready\.$/);
+  expect(conflictText({ field: "labels", ghValue: [], detectedAt: "2026-11-19T12:38:00Z" }, hubIssue(1, { fields: { labels: ["bug"] } }))).toMatch(/GitHub had \(empty\) .*the hub pushed bug\./);
+});
+
+test("issue meta line: author and age, sync age, and the parent at wide", () => {
+  const i = hubIssue(12, { author: "jma", createdAt: "2026-11-17T12:00:00Z" });
+  expect(issueMeta(i, { bp: "default", now: NOW, parent: { id: "#101", title: "Epic" } })).toEqual({ status: "Backlog", opened: "@jma opened 2 d ago", sync: "synced 43 min ago", crumb: null });
+  expect(issueMeta(i, { bp: "wide", now: NOW, parent: { id: "#101", title: "Epic" } }).crumb).toBe("sub-issue of #101 Epic");
+});

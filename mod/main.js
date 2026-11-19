@@ -3,7 +3,7 @@
 // results through setShared. Every decision is in ./lib (tested with bun); ./ui only draws.
 import { View } from "gpui-kit";
 import { checking, readTextFile, home, exec, machines, agents, props, shared, setShared, run, settings, openOverlay } from "herdr";
-import { InputState } from "gpui-base";
+import { InputState, ScrollHandle } from "gpui-base";
 import { WebSocket } from "websocket";
 import { createApi, parseConfig, AuthError, UnreachableError } from "./lib/api.js";
 import { createLive, wsUrl } from "./lib/live.js";
@@ -12,8 +12,9 @@ import { createNav, createPicks, boardRows, moveSelection, headerKey } from "./l
 import { keyAction } from "./lib/keys.js";
 import { matchAgent, agentTooltip } from "./lib/agents.js";
 import { breakpoint, heightMode, unzoom, columns as columnWidth } from "./lib/layout.js";
-import { bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterChips, filterGroups, setFilter, isEmptyResult, popupHeight } from "./lib/view.js";
-import { cycleStrip as cycleText, syncTooltip } from "./lib/format.js";
+import { bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterChips, filterGroups, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText } from "./lib/view.js";
+import { cycleStrip as cycleText, syncTooltip, syncBadge, issueId, clock } from "./lib/format.js";
+import { statusColor } from "./lib/tokens.js";
 import { SAMPLE_ISSUES, SAMPLE_META, SAMPLE_SYNC } from "./lib/sample.js";
 import { style, v_flex, div } from "./ui/kit.js";
 import { header } from "./ui/header.js";
@@ -24,6 +25,7 @@ import { board } from "./ui/board.js";
 import { columns } from "./ui/columns.js";
 import { filterBar } from "./ui/filters.js";
 import { PopupCopy, PICK_KEY } from "./ui/popup.js";
+import { issueBody } from "./ui/issue.js";
 
 /** on_size_change reports logical px; Task 1 could not measure zoom (see the plan's Deviations). */
 const WIDTH_INCLUDES_ZOOM = true;
@@ -47,12 +49,14 @@ export default class Pane extends View {
     this.hostnames = new Map();
     this.now = Date.now();
     this.filters = {};
+    this.ivScroll = ScrollHandle.new();
+    this.ivState = { expanded: false, fieldsOpen: false };
     this.search = InputState.new({ placeholder: "Search issues" });
     this.search.on("change", (_e, cx) => { this.setFilters({ ...this.filters, q: this.search.value() }); cx.notify(); });
     this.search.on("focus", (_e, cx) => { this.searchFocused = true; cx.notify(); });
     this.search.on("blur", (_e, cx) => { this.searchFocused = false; cx.notify(); });
     if (checking()) { this.loadSample(); return; }
-    cx.timer.every(60_000, (cx) => { this.model.tick(); this.now = Date.now(); cx.notify(); });
+    cx.timer.every(60_000, (cx) => { this.model.tick(); this.washComment = null; this.now = Date.now(); cx.notify(); });
     cx.timer.every(10_000, (cx) => { if (!this.cfg || this.connection === "refused") this.loadConfig(cx); });
     this.loadConfig(cx);
     this.resolveHosts(cx);
@@ -189,8 +193,36 @@ export default class Pane extends View {
   }
 
   render(cx) {
+    if (this.role === "menu") return this.popup.render(style());
+    if (checking() && this.role === "main") return this.gallery(cx);
+    return this.renderPane(cx);
+  }
+
+  /** `herdr-app check` renders once: draw every screen at several sizes so the check materializes them all. */
+  gallery(cx) {
+    const keep = { size: this.size, nav: this.nav, connection: this.connection };
+    const shot = (width, height, view, connection = "live", extra = () => {}) => {
+      this.size = { width, height };
+      this.nav = createNav();
+      if (view) this.nav.push(view);
+      this.connection = connection;
+      extra();
+      const el = v_flex().w(width).h(height).flex_none().child(this.renderPane(cx));
+      this.filters = {};
+      return el;
+    };
+    const panes = [
+      shot(340, 800), shot(240, 500), shot(600, 380), shot(1200, 700), shot(340, 250),
+      shot(340, 800, { kind: "issue", id: "108" }), shot(960, 700, { kind: "issue", id: "13" }), shot(360, 380, { kind: "issue", id: "12" }), shot(240, 600, { kind: "issue", id: "L-3" }),
+      shot(340, 600, { kind: "settings" }),
+      shot(340, 400, null, "signedOut"), shot(340, 400, null, "refused"), shot(340, 400, null, "live", () => { this.filters = { q: "zzz" }; }),
+    ];
+    Object.assign(this, keep);
+    return v_flex().id("gallery").children(panes);
+  }
+
+  renderPane(cx) {
     const s = style();
-    if (this.role === "menu") return this.popup.render(s);
     this.takePicks(cx);
     const L = this.layoutInfo();
     const view = this.nav.top();
@@ -205,7 +237,8 @@ export default class Pane extends View {
       .on_key_down((e, cx) => this.onKey(e, cx));
     if (this.role === "main") root = root.rounded(s.rad(10)).border_1().border_color(s.r.divider);
     return root
-      .child(header(s, h, { title, subtitle: "· Board", onIcon: (name, e, cx) => this.onIcon(name, e, cx), cycleTip: sync ? cycleText(sync, "wide", this.now) : "" }))
+      .child(header(s, h, { title, subtitle: view.kind === "settings" ? "· Settings" : L.bp === "wide" || L.bp === "board" ? `· ${this.model.all().length} issues` : "· Board", issue: screen === "issue" ? this.issueHeader(view.id, L) : null, saving: this.saving, agentsCount: this.model.myClaims().length,
+        onIcon: (name, e, cx) => this.onIcon(name, e, cx), onCycle: (e, cx) => this.openCycle(), cycleTip: sync ? cycleText(sync, "wide", this.now) : "" }))
       .when(h.cycle === "strip", (x) => x.child(cycleStrip(s, cycleText(sync, L.bp, this.now), this.connection)))
       .child(banners(s, bannerList))
       .when(screen === "board" && L.hm !== "tiny" && L.bp !== "narrow", (x) => x.child(this.filterBarEl(s, L)))
@@ -299,7 +332,10 @@ export default class Pane extends View {
   /** Board actions; false when the key isn't handled here. */
   boardKey(view, a, cx) {
     if (view.kind !== "board") {
-      if (a === "back") { this.nav.back(); return true; }
+      if (a === "back") { if (this.role === "split" && view.kind === "issue") return false; this.nav.back(); this.ivState = { expanded: false, fieldsOpen: false }; return true; }
+      if (a === "prev" || a === "next") { this.step(a === "prev" ? -1 : 1); return true; }
+      if (a === "openBeside" && view.kind === "issue") { this.open(view.id, cx, true); return true; }
+      if (this.issueKey?.(view, a, cx)) return true;
       if (a === "settings") { this.nav.push({ kind: "settings" }); return true; }
       return false;
     }
@@ -327,7 +363,82 @@ export default class Pane extends View {
     return false;
   }
 
+  issueHeader(id, L) {
+    const i = this.model.issue(id);
+    if (!i) return { idText: id, syncState: "synced", badge: "", crumb: null };
+    const parent = this.model.parent(i);
+    return { idText: issueId(i), syncState: i.sync.state, badge: syncBadge(i), syncTip: syncTooltip(i, this.now, this.model.sync?.nextCycleAt), crumb: L.bp === "board" && parent ? `› ${issueId(parent)} ${parent.fields.title}` : null };
+  }
+
+  openCycle() {
+    const y = this.model.sync;
+    if (!y) return;
+    const lines = [["Last cycle", y.lastCycle ? `${clock(y.lastCycle.finishedAt)} · ${Math.round(y.lastCycle.durationMs / 100) / 10} s · ${y.lastCycle.points} points` : "none yet"],
+      ["Next", y.nextCycleAt ? clock(y.nextCycleAt) : "—"], ["Waiting", String(y.queueLength)], ["Errors", String(y.errors.length)],
+      ["Budget", y.budget ? `${y.budget.remaining} / ${y.budget.limit}` : "—"]];
+    this.openPick("cycle", { title: "Sync cycle (read only)", lines, footnote: "An admin can run a cycle early with hgs sync run" }, { width: 280 });
+  }
+
+  /** The issue view's data; the view model decides, this only gathers. */
+  issueData(i, L) {
+    const iv = issueView(i, { bp: L.bp, h: L.h, expanded: this.ivState.expanded, parent: this.parentRef(i), stale: this.stale?.issue === i.id ? this.stale : null, connection: this.connection });
+    const meta = issueMeta(i, { bp: L.bp, now: this.now, parent: this.parentRef(i) });
+    const statusOpt = this.model.statusOptions().find((o) => o.name === i.fields.Status);
+    const all = agents();
+    const line = (x, extra = {}) => ({ id: x.id, idText: issueId(x), title: x.fields.title, sync: x.sync.state === "error" ? "error" : x.sync.state, ...extra });
+    const kids = this.model.children(i);
+    const conflictIds = i.sync.conflicts.map((c) => c.commentId).filter((x) => x != null);
+    const notices = iv.notices.map((n) => {
+      if (n.kind === "conflict") return { ...n, lines: [conflictText(n, i)], link: n.commentId != null ? { text: "See the “Overwritten by hub” comment", onClick: (e, cx) => this.toComment(n.commentId, cx) } : null };
+      if (n.kind === "error") return { ...n, lines: [n.reason, n.retry, ...(i.sync.pendingFields.length ? [] : ["Your other changes here were pushed."])] };
+      return this.staleNotice?.(n, i) ?? n;
+    });
+    return {
+      iv, meta, issue: i, notices, bp: L.bp, badge: syncBadge(i), fieldsOpen: this.ivState.fieldsOpen, washComment: this.washComment,
+      statusColor: statusOpt?.color ?? "GRAY",
+      reaches: i.sync.state === "pending" && this.model.sync?.nextCycleAt ? `next cycle, ${clock(this.model.sync.nextCycleAt)}` : null,
+      subs: { done: this.model.progress(i)?.done ?? 0, items: kids.map((k) => line(k, { dot: this.model.statusOptions().find((o) => o.name === k.fields.Status)?.color ?? "GRAY", worker: k.claim ? { text: k.claim.worker, state: matchAgent(k.claim, all, this.hostnames)?.status ?? "claim" } : null })) },
+      links: this.model.linksOf(i).map((l) => line(l.issue, { kind: l.kind, kindLabel: l.label })),
+      prs: i.prs ?? [],
+      comments: i.comments.map((c) => commentView(c, { me: this.model.me, now: this.now, conflictIds })),
+      ...(this.editorsFor?.(i, iv) ?? {}),
+    };
+  }
+
+  parentRef(i) { const p = this.model.parent(i); return p ? { id: issueId(p), title: p.fields.title } : null; }
+
+  toComment(id, cx) {
+    const idx = this.commentIndex?.get(id);
+    if (idx != null) this.ivScroll.scroll_to_item(idx);
+    this.washComment = id;
+    cx.notify();
+  }
+
+  issueEl(s, L) {
+    const id = this.nav.top().id, i = this.model.issue(id);
+    if (!i) return states.stateBlock(s, { icon: "search", heading: `Issue ${id} isn't on the board`, text: "It may have left the Project or been deleted on GitHub." });
+    const { el, commentIndex } = issueBody(s, this.issueData(i, L), {
+      scroll: this.ivScroll,
+      onOpen: (oid, e, cx) => { if (e?.modifiers?.shift) this.open(oid, cx, true); else { this.nav.push({ kind: "issue", id: oid }); cx.notify(); } },
+      onField: (key, e, cx) => this.editField?.(i, key, false, cx),
+      onEditTitle: (e, cx) => this.startEdit?.(i, "title", cx), onEditBody: (e, cx) => this.startEdit?.(i, "body", cx),
+      onMoreFields: (e, cx) => { this.ivState.expanded = true; cx.notify(); }, onFieldsOpen: (e, cx) => { this.ivState.fieldsOpen = true; cx.notify(); },
+      onCommentMenu: (cv, e, cx) => this.commentMenu?.(i, cv, cx), onDeleteComment: (cv, cx) => this.deleteComment?.(i, cv, cx), onCancelDelete: (cx) => { this.confirmDelete = null; cx.notify(); },
+    });
+    this.commentIndex = commentIndex;
+    return el;
+  }
+
+  /** [ and ]: the previous or next issue in the board's current order. */
+  step(dir) {
+    const order = this.model.sections(this.filters).flatMap((x) => x.issues.map((i) => i.id));
+    const at = order.indexOf(this.nav.top().id);
+    const next = order[at + dir];
+    if (at >= 0 && next) { this.nav.replaceTop({ kind: "issue", id: next }); this.nav.board.selection = next; }
+  }
+
   onIcon(name, _e, cx) {
+    if (name === "openBeside") { const v = this.nav.top(); if (v.kind === "issue") this.open(v.id, cx, true); return; }
     if (name === "back") this.nav.back();
     else if (name === "settings") this.nav.push({ kind: "settings" });
     else if (name === "filter") this.openFilters(false);
@@ -358,7 +469,8 @@ export default class Pane extends View {
         onFold: (sv, cx) => this.fold(sv.status, cx), onOpen: (id, e, cx) => this.open(id, cx, e?.modifiers?.shift),
         onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx), onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); },
       });
-      default: return v_flex().flex_1().p(14).text_color(s.r.textMuted).child(div().child(`Issue ${this.nav.top().id}`));
+      case "issue": return this.issueEl(s, L);
+      default: return v_flex().flex_1().p(14).text_color(s.r.textMuted).child(div().child("Settings"));
     }
   }
 }

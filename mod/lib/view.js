@@ -1,7 +1,7 @@
 // View models: plain data that mod/ui draws one to one (pane-design.md §5, §6, §8).
 // Nothing here knows the theme; colors are picked in mod/ui from tokens.js.
 import { fitRow } from "./layout.js";
-import { clock, errorRetry, fieldLabel, issueId, pausedBanner, short } from "./format.js";
+import { ago, clock, errorRetry, fieldLabel, issueId, pausedBanner, short, syncMeta } from "./format.js";
 
 /** Rough text width at a size: wide (CJK, emoji) characters count double. */
 export function textW(s, px = 11) {
@@ -210,4 +210,34 @@ export function popupHeight(spec, max = 420) {
   let h = 10 + (spec.search ? 32 : 0) + (spec.title ? 27 : 0) + (spec.footnote ? 30 : 0) + (spec.lines?.length ?? 0) * 24;
   groups.forEach((g, i) => { h += g.options.length * 31 + (multi && g.label ? 27 : 0) + (i > 0 && g.label ? 9 : 0); });
   return Math.min(max, h);
+}
+
+// ------------------------------------------------------------------ issue view pieces
+
+const shown = (v) => (v == null || (Array.isArray(v) && !v.length) || v === "" ? "(empty)" : Array.isArray(v) ? v.join(", ") : String(v));
+
+/** "Changed on both sides in one cycle. GitHub had X (12:38); the hub pushed Y." */
+export function conflictText(c, issue) {
+  return `Changed on both sides in one cycle. GitHub had ${shown(c.ghValue)} (${clock(c.detectedAt)}); the hub pushed ${shown(issue.fields[c.field])}.`;
+}
+
+export function issueMeta(issue, { bp, now, parent }) {
+  return {
+    status: issue.fields.Status ?? null,
+    opened: `@${issue.author} opened ${ago(issue.createdAt, now)}`,
+    sync: syncMeta(issue, now),
+    crumb: (bp === "wide" || bp === "board") && parent ? `sub-issue of ${parent.id} ${parent.title}` : null,
+  };
+}
+
+/** A comment row: who, when, tags (via hub, pending, Overwritten by hub), whether it's mine. */
+export function commentView(c, { me, now, conflictIds = [] }) {
+  const overwritten = conflictIds.includes(c.id) || /^Overwritten by hub/.test(c.body ?? "");
+  const author = overwritten ? "hub" : c.viaHub && c.hubUser ? c.hubUser : c.author;
+  const tags = overwritten ? ["Overwritten by hub"] : [...(c.viaHub ? ["via hub"] : []), ...(c.state === "pending" ? ["pending"] : [])];
+  return {
+    id: c.id, author, initials: initials(author), tags, overwritten, deleted: !!c.deleted,
+    own: !!me && c.hubUser === me && !overwritten, time: ago(c.createdAt, now),
+    body: c.deleted ? "Deleted on GitHub" : c.body,
+  };
 }
