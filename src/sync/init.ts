@@ -36,14 +36,14 @@ export function savedLabels(raw: string | null): RepoLabel[] {
 }
 
 /**
- * True when a pulled issue carries a label the hub has no color for, or the saved list predates colors:
- * the cases where a cycle that pulled something pays 1 point to re-read the labels.
+ * True when a pulled issue carries a label the hub has no color for, or the saved list predates colors
+ * (then even a cycle that pulled nothing re-reads them, once): the cases that pay 1 point to re-read the labels.
  */
 export function labelsStale(store: Store, snaps: GhIssue[]): boolean {
   const raw = store.meta.get("labels");
   const known = new Set(savedLabels(raw).map((l) => l.name));
   const legacy = raw ? (JSON.parse(raw) as unknown[]).some((l) => typeof l === "string") : false;
-  return snaps.length > 0 && (legacy || snaps.some((s) => s.labels.some((l) => !known.has(l))));
+  return legacy || snaps.some((s) => s.labels.some((l) => !known.has(l)));
 }
 
 /** Reads every Project item page, then details (pages of 10) and comments past 100. Writes nothing to GitHub but the two text fields. */

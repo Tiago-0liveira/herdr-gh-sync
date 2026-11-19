@@ -425,3 +425,13 @@ test("labels saved without colors (before v2) are refreshed by the next cycle th
   expect(t.fake.calls.filter((c) => c.op === "repoMeta")).toHaveLength(1);
   expect(JSON.parse(t.store.meta.get("labels")!)[0]).toHaveProperty("color");
 });
+test("labels saved without colors are refreshed once even by a cycle that pulled nothing", async () => {
+  const t = await setupCycle();
+  t.store.meta.set("labels", JSON.stringify(["bug", "epic"]));
+  await t.run();
+  expect(t.fake.calls.filter((c) => c.op === "repoMeta")).toHaveLength(1);
+  expect(JSON.parse(t.store.meta.get("labels")!)[0]).toHaveProperty("color");
+  t.fake.calls = [];
+  await t.run();
+  expect(t.fake.calls.filter((c) => c.op === "repoMeta")).toHaveLength(0);
+});
