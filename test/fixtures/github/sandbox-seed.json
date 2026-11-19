@@ -1,0 +1,1626 @@
+{
+ "_note": "Built from sandbox/seed.py + sandbox/state.json without calling GitHub. Option ids and comment node ids are synthetic.",
+ "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+ "repoId": "R_kgDOV0Sneg",
+ "projectId": "PVT_kwHOAMdnz84BsVcV",
+ "project": {
+  "title": "herdr-gh-sync sandbox",
+  "number": 5,
+  "url": "https://github.com/users/Tiago-0liveira/projects/5"
+ },
+ "viewer": "Tiago-0liveira",
+ "assignable": [
+  "Tiago-0liveira"
+ ],
+ "labels": [
+  "area:cli",
+  "area:core",
+  "bug",
+  "chore",
+  "documentation",
+  "duplicate",
+  "enhancement",
+  "epic",
+  "good first issue",
+  "help wanted",
+  "invalid",
+  "perf",
+  "question",
+  "story",
+  "wontfix"
+ ],
+ "milestones": [
+  "v0.1",
+  "v0.2"
+ ],
+ "fields": [
+  {
+   "id": "PVTSSF_lAHOAMdnz84BsVcVzhqkD00",
+   "name": "Status",
+   "dataType": "SINGLE_SELECT",
+   "options": [
+    {
+     "id": "st_Backlog",
+     "name": "Backlog",
+     "color": "GREEN"
+    },
+    {
+     "id": "st_Ready",
+     "name": "Ready",
+     "color": "BLUE"
+    },
+    {
+     "id": "st_In_progress",
+     "name": "In progress",
+     "color": "YELLOW"
+    },
+    {
+     "id": "st_In_review",
+     "name": "In review",
+     "color": "PURPLE"
+    },
+    {
+     "id": "st_Done",
+     "name": "Done",
+     "color": "ORANGE"
+    }
+   ]
+  },
+  {
+   "id": "PVTSSF_lAHOAMdnz84BsVcVzhqkD5Q",
+   "name": "Priority",
+   "dataType": "SINGLE_SELECT",
+   "options": [
+    {
+     "id": "pr_P0",
+     "name": "P0",
+     "color": "RED"
+    },
+    {
+     "id": "pr_P1",
+     "name": "P1",
+     "color": "ORANGE"
+    },
+    {
+     "id": "pr_P2",
+     "name": "P2",
+     "color": "GRAY"
+    }
+   ]
+  },
+  {
+   "id": "PVTSSF_lAHOAMdnz84BsVcVzhqkD9I",
+   "name": "Size",
+   "dataType": "SINGLE_SELECT",
+   "options": [
+    {
+     "id": "sz_XS",
+     "name": "XS",
+     "color": "GREEN"
+    },
+    {
+     "id": "sz_S",
+     "name": "S",
+     "color": "BLUE"
+    },
+    {
+     "id": "sz_M",
+     "name": "M",
+     "color": "YELLOW"
+    },
+    {
+     "id": "sz_L",
+     "name": "L",
+     "color": "ORANGE"
+    },
+    {
+     "id": "sz_XL",
+     "name": "XL",
+     "color": "RED"
+    }
+   ]
+  },
+  {
+   "id": "PVTF_lAHOAMdnz84BsVcVzhqkD9w",
+   "name": "Estimate",
+   "dataType": "NUMBER",
+   "options": []
+  },
+  {
+   "id": "PVTIF_lAHOAMdnz84BsVcVzhqkD-s",
+   "name": "Iteration",
+   "dataType": "ITERATION",
+   "options": [
+    {
+     "id": "it_0",
+     "name": "Sprint 1",
+     "color": "GRAY"
+    },
+    {
+     "id": "it_1",
+     "name": "Sprint 2",
+     "color": "GRAY"
+    },
+    {
+     "id": "it_2",
+     "name": "Sprint 3",
+     "color": "GRAY"
+    }
+   ]
+  },
+  {
+   "id": "PVTF_lAHOAMdnz84BsVcVzhqkEAg",
+   "name": "Start date",
+   "dataType": "DATE",
+   "options": []
+  },
+  {
+   "id": "PVTF_lAHOAMdnz84BsVcVzhqkEBM",
+   "name": "Target date",
+   "dataType": "DATE",
+   "options": []
+  }
+ ],
+ "issues": [
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs-RKg",
+   "number": 1,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Epic: textkit v0.1 — a tiny text utilities library",
+   "body": "Ship a small, dependency-free text toolkit: a library (`src/`) and a CLI (`textkit`).\n\n## Stories\n- string helpers\n- CLI wrapper\n- docs and examples\n- testing\n\nOwner: @Tiago-0liveira",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:00:00Z",
+   "updatedAt": "2026-11-19T09:00:00Z",
+   "labels": [
+    "epic"
+   ],
+   "assignees": [
+    "Tiago-0liveira"
+   ],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJwtg",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "In progress",
+    "Priority": "P0",
+    "Size": "XL",
+    "Estimate": 21,
+    "Iteration": "Sprint 1",
+    "Start date": "2026-11-09",
+    "Target date": "2026-12-06"
+   },
+   "comments": [
+    {
+     "id": 7009204864,
+     "nodeId": "IC_7009204864",
+     "author": "Tiago-0liveira",
+     "body": "Kick-off: first sprint covers the helpers and the test runner.",
+     "createdAt": "2026-11-19T10:00:00Z",
+     "updatedAt": "2026-11-19T10:00:00Z"
+    },
+    {
+     "id": 7009205613,
+     "nodeId": "IC_7009205613",
+     "author": "Tiago-0liveira",
+     "body": "@Tiago-0liveira CLI work moves to sprint 2 so the helpers land first.",
+     "createdAt": "2026-11-19T10:01:00Z",
+     "updatedAt": "2026-11-19T10:01:00Z"
+    }
+   ],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-RKg",
+     "to": "I_kwDOV0Snes8AAAABgs-UFg"
+    },
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-RKg",
+     "to": "I_kwDOV0Snes8AAAABgs-XCg"
+    },
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-RKg",
+     "to": "I_kwDOV0Snes8AAAABgs-ZhA"
+    },
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-RKg",
+     "to": "I_kwDOV0Snes8AAAABgs-cRA"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs-UFg",
+   "number": 2,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Story: string helpers",
+   "body": "As a developer I can import `slugify`, `truncate`, `titleCase` and `wordCount` from textkit.\n\n- [ ] slugify\n- [ ] truncate\n- [ ] titleCase\n- [ ] wordCount",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:01:00Z",
+   "updatedAt": "2026-11-19T09:01:00Z",
+   "labels": [
+    "area:core",
+    "story"
+   ],
+   "assignees": [
+    "Tiago-0liveira"
+   ],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJwv0",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "In progress",
+    "Priority": "P0",
+    "Size": "L",
+    "Estimate": 8,
+    "Iteration": "Sprint 1",
+    "Start date": "2026-11-09",
+    "Target date": "2026-11-22"
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-RKg",
+     "to": "I_kwDOV0Snes8AAAABgs-UFg"
+    },
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-UFg",
+     "to": "I_kwDOV0Snes8AAAABgs-fWQ"
+    },
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-UFg",
+     "to": "I_kwDOV0Snes8AAAABgs-iTg"
+    },
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-UFg",
+     "to": "I_kwDOV0Snes8AAAABgs-lBw"
+    },
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-UFg",
+     "to": "I_kwDOV0Snes8AAAABgs-nig"
+    },
+    {
+     "kind": "blocked_by",
+     "from": "I_kwDOV0Snes8AAAABgs_imQ",
+     "to": "I_kwDOV0Snes8AAAABgs-UFg"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs-XCg",
+   "number": 3,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Story: CLI wrapper",
+   "body": "As a shell user I can run `textkit slug \"Hello World\"` and `textkit count file.txt`.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:02:00Z",
+   "updatedAt": "2026-11-19T09:02:00Z",
+   "labels": [
+    "area:cli",
+    "story"
+   ],
+   "assignees": [],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJwww",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Ready",
+    "Priority": "P1",
+    "Size": "L",
+    "Estimate": 8,
+    "Iteration": "Sprint 2",
+    "Start date": "2026-11-23",
+    "Target date": "2026-12-06"
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-RKg",
+     "to": "I_kwDOV0Snes8AAAABgs-XCg"
+    },
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-XCg",
+     "to": "I_kwDOV0Snes8AAAABgs-qWw"
+    },
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-XCg",
+     "to": "I_kwDOV0Snes8AAAABgs-tBw"
+    },
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-XCg",
+     "to": "I_kwDOV0Snes8AAAABgs-vcQ"
+    },
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-XCg",
+     "to": "I_kwDOV0Snes8AAAABgs-yLQ"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs-ZhA",
+   "number": 4,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Story: docs and examples",
+   "body": "README usage, a CONTRIBUTING guide and runnable examples.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:03:00Z",
+   "updatedAt": "2026-11-19T09:03:00Z",
+   "labels": [
+    "documentation",
+    "story"
+   ],
+   "assignees": [],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJwxg",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Backlog",
+    "Priority": "P2",
+    "Size": "M",
+    "Estimate": 3,
+    "Iteration": "Sprint 2"
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-RKg",
+     "to": "I_kwDOV0Snes8AAAABgs-ZhA"
+    },
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-ZhA",
+     "to": "I_kwDOV0Snes8AAAABgs-0gQ"
+    },
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-ZhA",
+     "to": "I_kwDOV0Snes8AAAABgs-3Zg"
+    },
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-ZhA",
+     "to": "I_kwDOV0Snes8AAAABgs-6Cg"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs-cRA",
+   "number": 5,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Story: testing",
+   "body": "Every helper has unit tests that run with `bun test`. No CI for now (Actions are out of scope for the sandbox).",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:04:00Z",
+   "updatedAt": "2026-11-19T09:04:00Z",
+   "labels": [
+    "chore",
+    "story"
+   ],
+   "assignees": [
+    "Tiago-0liveira"
+   ],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJwyE",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Ready",
+    "Priority": "P1",
+    "Size": "M",
+    "Estimate": 5,
+    "Iteration": "Sprint 1"
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-RKg",
+     "to": "I_kwDOV0Snes8AAAABgs-cRA"
+    },
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-cRA",
+     "to": "I_kwDOV0Snes8AAAABgs-8kg"
+    },
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-cRA",
+     "to": "I_kwDOV0Snes8AAAABgs-_tg"
+    },
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-cRA",
+     "to": "I_kwDOV0Snes8AAAABgs_B9Q"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs-fWQ",
+   "number": 6,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Add slugify(text)",
+   "body": "`slugify(\"Hello, World!\")` → `hello-world`.\n\n```ts\nexport function slugify(text: string): string\n```\n\nSee #22 for the non-ASCII case.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:05:00Z",
+   "updatedAt": "2026-11-19T09:05:00Z",
+   "labels": [
+    "area:core",
+    "enhancement"
+   ],
+   "assignees": [
+    "Tiago-0liveira"
+   ],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJwzA",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "In review",
+    "Priority": "P0",
+    "Size": "S",
+    "Estimate": 2,
+    "Iteration": "Sprint 1",
+    "Start date": "2026-11-12",
+    "Target date": "2026-11-19"
+   },
+   "comments": [
+    {
+     "id": 7009206398,
+     "nodeId": "IC_7009206398",
+     "author": "Tiago-0liveira",
+     "body": "PR is up, waiting for review. Non-ASCII handled separately in #22.",
+     "createdAt": "2026-11-19T10:02:00Z",
+     "updatedAt": "2026-11-19T10:02:00Z"
+    },
+    {
+     "id": 7009207221,
+     "nodeId": "IC_7009207221",
+     "author": "Tiago-0liveira",
+     "body": "Looks good to me; one nit about trailing dashes.",
+     "createdAt": "2026-11-19T10:03:00Z",
+     "updatedAt": "2026-11-19T10:03:00Z"
+    }
+   ],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-UFg",
+     "to": "I_kwDOV0Snes8AAAABgs-fWQ"
+    },
+    {
+     "kind": "relates_to",
+     "from": "I_kwDOV0Snes8AAAABgs-fWQ",
+     "to": "I_kwDOV0Snes8AAAABgs_KMA"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs-iTg",
+   "number": 7,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Add truncate(text, max) with ellipsis",
+   "body": "Cut at `max` characters and append `…`. Never cut inside a word when a space is within 10 characters.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:06:00Z",
+   "updatedAt": "2026-11-19T09:06:00Z",
+   "labels": [
+    "area:core",
+    "enhancement"
+   ],
+   "assignees": [
+    "Tiago-0liveira"
+   ],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJwzs",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "In progress",
+    "Priority": "P1",
+    "Size": "S",
+    "Estimate": 2,
+    "Iteration": "Sprint 1",
+    "Start date": "2026-11-16"
+   },
+   "comments": [
+    {
+     "id": 7009208050,
+     "nodeId": "IC_7009208050",
+     "author": "Tiago-0liveira",
+     "body": "Edge case: what if `max` is smaller than the ellipsis?",
+     "createdAt": "2026-11-19T10:04:00Z",
+     "updatedAt": "2026-11-19T10:04:00Z"
+    },
+    {
+     "id": 7009208811,
+     "nodeId": "IC_7009208811",
+     "author": "Tiago-0liveira",
+     "body": "Then return just `…`. Added to the tests.",
+     "createdAt": "2026-11-19T10:05:00Z",
+     "updatedAt": "2026-11-19T10:05:00Z"
+    }
+   ],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-UFg",
+     "to": "I_kwDOV0Snes8AAAABgs-iTg"
+    },
+    {
+     "kind": "relates_to",
+     "from": "I_kwDOV0Snes8AAAABgs-iTg",
+     "to": "I_kwDOV0Snes8AAAABgs_HbQ"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs-lBw",
+   "number": 8,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Add titleCase(text)",
+   "body": "Capitalise each word. Open question in #28 about small words.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:07:00Z",
+   "updatedAt": "2026-11-19T09:07:00Z",
+   "labels": [
+    "area:core",
+    "enhancement"
+   ],
+   "assignees": [],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJw0c",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Ready",
+    "Priority": "P2",
+    "Size": "XS",
+    "Estimate": 1,
+    "Iteration": "Sprint 2"
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-UFg",
+     "to": "I_kwDOV0Snes8AAAABgs-lBw"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs-nig",
+   "number": 9,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Add wordCount(text)",
+   "body": "Count words separated by any whitespace.\r\n\r\nThis body was written on Windows (CRLF line endings) on purpose:\r\nthe hub must normalise CRLF to LF before diffing.\r\n",
+   "state": "CLOSED",
+   "stateReason": "COMPLETED",
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:08:00Z",
+   "updatedAt": "2026-11-19T09:08:00Z",
+   "labels": [
+    "area:core",
+    "enhancement"
+   ],
+   "assignees": [],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJw1E",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Done",
+    "Priority": "P1",
+    "Size": "XS",
+    "Estimate": 1,
+    "Iteration": "Sprint 1",
+    "Start date": "2026-11-10",
+    "Target date": "2026-11-12"
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-UFg",
+     "to": "I_kwDOV0Snes8AAAABgs-nig"
+    },
+    {
+     "kind": "relates_to",
+     "from": "I_kwDOV0Snes8AAAABgs-nig",
+     "to": "I_kwDOV0Snes8AAAABgs_a3g"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs-qWw",
+   "number": 10,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "CLI: parse arguments",
+   "body": "Parse `textkit <command> [args] [--json]` with no dependencies. Unknown commands print usage and exit 2.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:09:00Z",
+   "updatedAt": "2026-11-19T09:09:00Z",
+   "labels": [
+    "area:cli",
+    "enhancement"
+   ],
+   "assignees": [
+    "Tiago-0liveira"
+   ],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJwzQ",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Ready",
+    "Priority": "P1",
+    "Size": "S",
+    "Estimate": 2,
+    "Iteration": "Sprint 2"
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-XCg",
+     "to": "I_kwDOV0Snes8AAAABgs-qWw"
+    },
+    {
+     "kind": "blocked_by",
+     "from": "I_kwDOV0Snes8AAAABgs-tBw",
+     "to": "I_kwDOV0Snes8AAAABgs-qWw"
+    },
+    {
+     "kind": "blocked_by",
+     "from": "I_kwDOV0Snes8AAAABgs-vcQ",
+     "to": "I_kwDOV0Snes8AAAABgs-qWw"
+    },
+    {
+     "kind": "blocked_by",
+     "from": "I_kwDOV0Snes8AAAABgs-yLQ",
+     "to": "I_kwDOV0Snes8AAAABgs-qWw"
+    },
+    {
+     "kind": "blocked_by",
+     "from": "I_kwDOV0Snes8AAAABgs_daQ",
+     "to": "I_kwDOV0Snes8AAAABgs-qWw"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs-tBw",
+   "number": 11,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "CLI: `textkit slug` command",
+   "body": "Prints `slugify(arg)`. Needs #10 first.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:10:00Z",
+   "updatedAt": "2026-11-19T09:10:00Z",
+   "labels": [
+    "area:cli",
+    "enhancement"
+   ],
+   "assignees": [],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJw4E",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Backlog",
+    "Priority": "P2",
+    "Size": "XS",
+    "Estimate": 1,
+    "Iteration": "Sprint 2"
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-XCg",
+     "to": "I_kwDOV0Snes8AAAABgs-tBw"
+    },
+    {
+     "kind": "blocked_by",
+     "from": "I_kwDOV0Snes8AAAABgs-tBw",
+     "to": "I_kwDOV0Snes8AAAABgs-qWw"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs-vcQ",
+   "number": 12,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "CLI: `textkit count` command",
+   "body": "Prints the word count of a file or of stdin.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:11:00Z",
+   "updatedAt": "2026-11-19T09:11:00Z",
+   "labels": [
+    "area:cli",
+    "enhancement"
+   ],
+   "assignees": [],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJw4s",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Backlog",
+    "Priority": "P2",
+    "Size": "XS",
+    "Estimate": 1,
+    "Iteration": "Sprint 2"
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-XCg",
+     "to": "I_kwDOV0Snes8AAAABgs-vcQ"
+    },
+    {
+     "kind": "blocked_by",
+     "from": "I_kwDOV0Snes8AAAABgs-vcQ",
+     "to": "I_kwDOV0Snes8AAAABgs-qWw"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs-yLQ",
+   "number": 13,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "CLI: read from stdin when no file is given",
+   "body": "`echo hi | textkit count` should print `1`.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:12:00Z",
+   "updatedAt": "2026-11-19T09:12:00Z",
+   "labels": [
+    "area:cli",
+    "enhancement"
+   ],
+   "assignees": [],
+   "milestone": "v0.2",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJw5M",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Backlog",
+    "Priority": "P2",
+    "Size": "S",
+    "Estimate": 2
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-XCg",
+     "to": "I_kwDOV0Snes8AAAABgs-yLQ"
+    },
+    {
+     "kind": "blocked_by",
+     "from": "I_kwDOV0Snes8AAAABgs-yLQ",
+     "to": "I_kwDOV0Snes8AAAABgs-qWw"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs-0gQ",
+   "number": 14,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Docs: README usage section",
+   "body": "Show install, library usage and CLI usage.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:13:00Z",
+   "updatedAt": "2026-11-19T09:13:00Z",
+   "labels": [
+    "documentation"
+   ],
+   "assignees": [],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJw3Q",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Backlog",
+    "Priority": "P2",
+    "Size": "XS",
+    "Estimate": 1
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-ZhA",
+     "to": "I_kwDOV0Snes8AAAABgs-0gQ"
+    },
+    {
+     "kind": "blocked_by",
+     "from": "I_kwDOV0Snes8AAAABgs_imQ",
+     "to": "I_kwDOV0Snes8AAAABgs-0gQ"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs-3Zg",
+   "number": 15,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Docs: CONTRIBUTING.md",
+   "body": "How to run tests, code style, how to open an issue.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:14:00Z",
+   "updatedAt": "2026-11-19T09:14:00Z",
+   "labels": [
+    "documentation"
+   ],
+   "assignees": [],
+   "milestone": "v0.2",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJw3o",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Backlog",
+    "Size": "XS"
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-ZhA",
+     "to": "I_kwDOV0Snes8AAAABgs-3Zg"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs-6Cg",
+   "number": 16,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Docs: examples/ folder",
+   "body": "One runnable example per helper.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:15:00Z",
+   "updatedAt": "2026-11-19T09:15:00Z",
+   "labels": [
+    "documentation"
+   ],
+   "assignees": [],
+   "milestone": "v0.2",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJw4U",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Backlog",
+    "Size": "S"
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-ZhA",
+     "to": "I_kwDOV0Snes8AAAABgs-6Cg"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs-8kg",
+   "number": 17,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Tests: slugify edge cases",
+   "body": "Empty string, only punctuation, repeated dashes, leading/trailing spaces, non-ASCII (#22).",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:16:00Z",
+   "updatedAt": "2026-11-19T09:16:00Z",
+   "labels": [
+    "area:core",
+    "chore"
+   ],
+   "assignees": [
+    "Tiago-0liveira"
+   ],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJw0M",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "In progress",
+    "Priority": "P1",
+    "Size": "XS",
+    "Estimate": 1,
+    "Iteration": "Sprint 1",
+    "Start date": "2026-11-18"
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-cRA",
+     "to": "I_kwDOV0Snes8AAAABgs-8kg"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs-_tg",
+   "number": 18,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Tests: set up bun test",
+   "body": "Add a `test` script and one passing sample test.",
+   "state": "CLOSED",
+   "stateReason": "COMPLETED",
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:17:00Z",
+   "updatedAt": "2026-11-19T09:17:00Z",
+   "labels": [
+    "chore"
+   ],
+   "assignees": [],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJw0w",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Done",
+    "Priority": "P1",
+    "Size": "XS",
+    "Estimate": 1,
+    "Iteration": "Sprint 1",
+    "Start date": "2026-11-09",
+    "Target date": "2026-11-10"
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-cRA",
+     "to": "I_kwDOV0Snes8AAAABgs-_tg"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs_B9Q",
+   "number": 19,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Tests: coverage report",
+   "body": "Print coverage with `bun test --coverage`.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:18:00Z",
+   "updatedAt": "2026-11-19T09:18:00Z",
+   "labels": [
+    "chore"
+   ],
+   "assignees": [],
+   "milestone": "v0.2",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJw1U",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Backlog",
+    "Size": "XS"
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "parent",
+     "from": "I_kwDOV0Snes8AAAABgs-cRA",
+     "to": "I_kwDOV0Snes8AAAABgs_B9Q"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs_Eng",
+   "number": 20,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "wordCount counts a CRLF line break as an extra word",
+   "body": "Steps:\n1. `wordCount(\"a\\r\\nb\")`\n2. Expected `2`, got `3`.\n\nFollow-up to #9.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:19:00Z",
+   "updatedAt": "2026-11-19T09:19:00Z",
+   "labels": [
+    "area:core",
+    "bug"
+   ],
+   "assignees": [
+    "Tiago-0liveira"
+   ],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJyeY",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Ready",
+    "Priority": "P0",
+    "Size": "XS",
+    "Estimate": 1,
+    "Iteration": "Sprint 1"
+   },
+   "comments": [
+    {
+     "id": 7009212006,
+     "nodeId": "IC_7009212006",
+     "author": "Tiago-0liveira",
+     "body": "Reproduced on macOS with a file saved from Windows.",
+     "createdAt": "2026-11-19T10:09:00Z",
+     "updatedAt": "2026-11-19T10:09:00Z"
+    }
+   ],
+   "commentsEndCursor": null,
+   "links": [],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs_HbQ",
+   "number": 21,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "truncate splits emoji surrogate pairs",
+   "body": "`truncate(\"👋👋👋\", 2)` returns a broken character. Count code points, not UTF-16 units.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:20:00Z",
+   "updatedAt": "2026-11-19T09:20:00Z",
+   "labels": [
+    "area:core",
+    "bug"
+   ],
+   "assignees": [],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJyjw",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Backlog",
+    "Priority": "P1",
+    "Size": "S",
+    "Estimate": 2
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "relates_to",
+     "from": "I_kwDOV0Snes8AAAABgs-iTg",
+     "to": "I_kwDOV0Snes8AAAABgs_HbQ"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs_KMA",
+   "number": 22,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "slugify drops non-ASCII letters (é should become e)",
+   "body": "`slugify(\"Café déjà vu\")` gives `caf-dj-vu`; expected `cafe-deja-vu`. Normalise with NFKD and strip marks.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:21:00Z",
+   "updatedAt": "2026-11-19T09:21:00Z",
+   "labels": [
+    "area:core",
+    "bug"
+   ],
+   "assignees": [],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJypE",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Ready",
+    "Priority": "P1",
+    "Size": "S",
+    "Estimate": 2,
+    "Iteration": "Sprint 2"
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "relates_to",
+     "from": "I_kwDOV0Snes8AAAABgs-fWQ",
+     "to": "I_kwDOV0Snes8AAAABgs_KMA"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs_NHw",
+   "number": 23,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Add .editorconfig",
+   "body": "2 spaces, LF, final newline.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:22:00Z",
+   "updatedAt": "2026-11-19T09:22:00Z",
+   "labels": [
+    "chore"
+   ],
+   "assignees": [],
+   "milestone": null,
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJyxA",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Backlog",
+    "Size": "XS"
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs_PRA",
+   "number": 24,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Pick a license",
+   "body": "MIT, like the rest of the toolbox.",
+   "state": "CLOSED",
+   "stateReason": "COMPLETED",
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:23:00Z",
+   "updatedAt": "2026-11-19T09:23:00Z",
+   "labels": [
+    "chore"
+   ],
+   "assignees": [
+    "Tiago-0liveira"
+   ],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJy1I",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Done",
+    "Priority": "P2",
+    "Size": "XS"
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs_R1g",
+   "number": 25,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Add reverse(text) helper",
+   "body": "Reverse a string by grapheme.",
+   "state": "CLOSED",
+   "stateReason": "NOT_PLANNED",
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:24:00Z",
+   "updatedAt": "2026-11-19T09:24:00Z",
+   "labels": [
+    "enhancement",
+    "wontfix"
+   ],
+   "assignees": [],
+   "milestone": null,
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJy7w",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Done",
+    "Size": "XS"
+   },
+   "comments": [
+    {
+     "id": 7009213507,
+     "nodeId": "IC_7009213507",
+     "author": "Tiago-0liveira",
+     "body": "Not planned: no one asked for it and grapheme splitting needs a dependency.",
+     "createdAt": "2026-11-19T10:11:00Z",
+     "updatedAt": "2026-11-19T10:11:00Z"
+    }
+   ],
+   "commentsEndCursor": null,
+   "links": [],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs_UCQ",
+   "number": 26,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Accented letters vanish from slugs",
+   "body": "`slugify(\"Ångström\")` → `ngstrm`.",
+   "state": "CLOSED",
+   "stateReason": "DUPLICATE",
+   "duplicateOf": "I_kwDOV0Snes8AAAABgs_KMA",
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:25:00Z",
+   "updatedAt": "2026-11-19T09:25:00Z",
+   "labels": [
+    "bug",
+    "duplicate"
+   ],
+   "assignees": [],
+   "milestone": null,
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJzBc",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Done"
+   },
+   "comments": [
+    {
+     "id": 7009212779,
+     "nodeId": "IC_7009212779",
+     "author": "Tiago-0liveira",
+     "body": "Duplicate of #22.",
+     "createdAt": "2026-11-19T10:10:00Z",
+     "updatedAt": "2026-11-19T10:10:00Z"
+    }
+   ],
+   "commentsEndCursor": null,
+   "links": [],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs_WAw",
+   "number": 27,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "CLI: `--json` output for every command",
+   "body": "Print `{\"result\": …}` so scripts can parse it.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:26:00Z",
+   "updatedAt": "2026-11-19T09:26:00Z",
+   "labels": [
+    "area:cli",
+    "enhancement"
+   ],
+   "assignees": [],
+   "milestone": "v0.2",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJzGg",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Backlog",
+    "Priority": "P2",
+    "Size": "S",
+    "Estimate": 2
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs_YiQ",
+   "number": 28,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Should titleCase keep small words lowercase?",
+   "body": "\"The Lord of the Rings\" vs \"The Lord Of The Rings\". Which one should `titleCase` produce? @Tiago-0liveira to decide.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:27:00Z",
+   "updatedAt": "2026-11-19T09:27:00Z",
+   "labels": [
+    "question"
+   ],
+   "assignees": [],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJzNc",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Backlog"
+   },
+   "comments": [
+    {
+     "id": 7009209667,
+     "nodeId": "IC_7009209667",
+     "author": "Tiago-0liveira",
+     "body": "I'd follow Chicago style: keep a, an, the, of, in lowercase unless first.",
+     "createdAt": "2026-11-19T10:06:00Z",
+     "updatedAt": "2026-11-19T10:06:00Z"
+    },
+    {
+     "id": 7009210415,
+     "nodeId": "IC_7009210415",
+     "author": "Tiago-0liveira",
+     "body": "@Tiago-0liveira fine by me, but make it an option.",
+     "createdAt": "2026-11-19T10:07:00Z",
+     "updatedAt": "2026-11-19T10:07:00Z"
+    },
+    {
+     "id": 7009211192,
+     "nodeId": "IC_7009211192",
+     "author": "Tiago-0liveira",
+     "body": "Option it is: `titleCase(text, { smallWords: true })`.",
+     "createdAt": "2026-11-19T10:08:00Z",
+     "updatedAt": "2026-11-19T10:08:00Z"
+    }
+   ],
+   "commentsEndCursor": null,
+   "links": [],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs_a3g",
+   "number": 29,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "wordCount is slow on 10 MB input",
+   "body": "Takes ~800 ms on a 10 MB file. A single pass without `split` should be enough.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:28:00Z",
+   "updatedAt": "2026-11-19T09:28:00Z",
+   "labels": [
+    "area:core",
+    "perf"
+   ],
+   "assignees": [],
+   "milestone": "v0.2",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJzRU",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Backlog",
+    "Priority": "P2",
+    "Size": "M",
+    "Estimate": 3
+   },
+   "comments": [
+    {
+     "id": 7009214322,
+     "nodeId": "IC_7009214322",
+     "author": "Tiago-0liveira",
+     "body": "Benchmark script: `bun run bench/wordcount.ts`.",
+     "createdAt": "2026-11-19T10:12:00Z",
+     "updatedAt": "2026-11-19T10:12:00Z"
+    }
+   ],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "relates_to",
+     "from": "I_kwDOV0Snes8AAAABgs-nig",
+     "to": "I_kwDOV0Snes8AAAABgs_a3g"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs_daQ",
+   "number": 30,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "CLI: colour output when stdout is a TTY",
+   "body": "Respect `NO_COLOR`.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:29:00Z",
+   "updatedAt": "2026-11-19T09:29:00Z",
+   "labels": [
+    "area:cli",
+    "enhancement"
+   ],
+   "assignees": [],
+   "milestone": "v0.2",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJzXQ",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Backlog",
+    "Size": "S",
+    "Estimate": 2
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "blocked_by",
+     "from": "I_kwDOV0Snes8AAAABgs_daQ",
+     "to": "I_kwDOV0Snes8AAAABgs-qWw"
+    }
+   ],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs_f0w",
+   "number": 31,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Docs: CHANGELOG.md",
+   "body": "Keep a Changelog format.",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:30:00Z",
+   "updatedAt": "2026-11-19T09:30:00Z",
+   "labels": [
+    "documentation"
+   ],
+   "assignees": [],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJzeg",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Backlog",
+    "Size": "XS"
+   },
+   "comments": [],
+   "commentsEndCursor": null,
+   "links": [],
+   "prs": []
+  },
+  {
+   "nodeId": "I_kwDOV0Snes8AAAABgs_imQ",
+   "number": 32,
+   "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
+   "title": "Release v0.1 checklist",
+   "body": "- [ ] all v0.1 issues closed\n- [ ] README done\n- [ ] tag `v0.1.0`",
+   "state": "OPEN",
+   "stateReason": null,
+   "duplicateOf": null,
+   "author": "Tiago-0liveira",
+   "createdAt": "2026-11-19T09:31:00Z",
+   "updatedAt": "2026-11-19T09:31:00Z",
+   "labels": [
+    "chore"
+   ],
+   "assignees": [
+    "Tiago-0liveira"
+   ],
+   "milestone": "v0.1",
+   "issueType": null,
+   "itemId": "PVTI_lAHOAMdnz84BsVcVzhKJzkA",
+   "itemArchived": false,
+   "projectFields": {
+    "Status": "Backlog",
+    "Priority": "P1",
+    "Size": "S",
+    "Estimate": 1,
+    "Iteration": "Sprint 2",
+    "Target date": "2026-12-06"
+   },
+   "comments": [
+    {
+     "id": 7009215110,
+     "nodeId": "IC_7009215110",
+     "author": "Tiago-0liveira",
+     "body": "@Tiago-0liveira ping me when the README is done.",
+     "createdAt": "2026-11-19T10:13:00Z",
+     "updatedAt": "2026-11-19T10:13:00Z"
+    }
+   ],
+   "commentsEndCursor": null,
+   "links": [
+    {
+     "kind": "blocked_by",
+     "from": "I_kwDOV0Snes8AAAABgs_imQ",
+     "to": "I_kwDOV0Snes8AAAABgs-UFg"
+    },
+    {
+     "kind": "blocked_by",
+     "from": "I_kwDOV0Snes8AAAABgs_imQ",
+     "to": "I_kwDOV0Snes8AAAABgs-0gQ"
+    }
+   ],
+   "prs": []
+  }
+ ]
+}
