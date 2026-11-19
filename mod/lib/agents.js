@@ -1,6 +1,6 @@
 // A claim → the live Herdr agent working on it (author decision 1, 19 Nov).
 // `hgs start` records the claim's host (hostname) and terminal ($HC_TERMINAL_ID on that machine).
-import { clock } from "./format.js";
+import { clock, issueId, short } from "./format.js";
 
 const norm = (h) => (h ? String(h).toLowerCase().replace(/\.local$/, "").split(".")[0] : null);
 
@@ -30,4 +30,30 @@ export function agentChip(claim, agent) {
 export function agentTooltip(claim, me, agent) {
   const who = claim.owner !== me ? `@${claim.owner}'s agent` : agentChip(claim, agent).label;
   return `${claim.worker} · ${who} · since ${clock(claim.since)}`;
+}
+
+/** My agents: my claims with Herdr's live state. A dock normally, one line under 420 px, a header dropdown in board mode. */
+export function myAgentsView(claims, herdrAgents, hostnames, { now, bp, hm }) {
+  const rows = claims.map((i) => {
+    const agent = matchAgent(i.claim, herdrAgents, hostnames);
+    const chip = agentChip(i.claim, agent);
+    return { issue: i.id, worker: i.claim.worker, idText: issueId(i), title: i.fields.title ?? "", age: short(i.claim.since, now), state: chip.state, label: chip.label, program: agent?.program ?? null };
+  });
+  if (!rows.length) return { mode: "none", rows };
+  const mode = bp === "board" ? "header" : hm === "full" ? "dock" : "line";
+  const line = `My agents ${rows.length} · ${rows.map((r) => `${r.worker.split("/").pop()} on ${r.idText}`).join(" · ")}`;
+  return { mode, rows, line };
+}
+
+/** nextCommand() strings: "focus", "open", "open:<id>", 'open {"issue":…}', or the full "herdr-gh-sync.open". */
+export function parseCommand(c) {
+  const m = /^(?:herdr-gh-sync\.)?([a-z_-]+)(?:[:\s]+(.*))?$/i.exec(String(c ?? "").trim());
+  if (!m) return { name: String(c), issue: null };
+  let issue = null;
+  const rest = m[2]?.trim();
+  if (rest) {
+    try { const j = JSON.parse(rest); issue = j && typeof j === "object" ? (j.issue != null ? String(j.issue) : null) : String(j); }
+    catch { issue = rest; }
+  }
+  return { name: m[1], issue };
 }

@@ -241,3 +241,25 @@ export function commentView(c, { me, now, conflictIds = [] }) {
     body: c.deleted ? "Deleted on GitHub" : c.body,
   };
 }
+
+// ------------------------------------------------------------------ settings view (§8)
+
+const mask = (t) => (t ? `${t.slice(0, 4)}…${t.slice(-4)}` : "—");
+const CONN = { live: "Live", connecting: "Connecting", reconnecting: "Reconnecting", unreachable: "Can't reach the hub", refused: "Token refused", signedOut: "Not signed in" };
+
+export function settingsView({ cfg, meta, sync, connection, since, lastEventAt, filters, size, zoom, configPath, now }) {
+  const conn = CONN[connection] ?? connection;
+  const hub = { title: "Hub", rows: [["URL", cfg?.hubUrl ?? "—"], ["Connection", since && connection === "live" ? `${conn} since ${ago(since, now)}` : conn]] };
+  if (!cfg) return [hub, { title: "This pane", rows: [["Config", configPath ?? "~/.config/herdr-gh-sync/config.json"]] }];
+  hub.rows.push(["Last event", lastEventAt ? ago(lastEventAt, now) : "none yet"], ["Project", meta ? `${meta.project?.title ?? ""} · ${meta.repo}` : "—"]);
+  const token = { title: "Token", rows: [["Signed in as", meta?.me ? `${meta.me.name} (${meta.me.role})` : "—"], ["Token", mask(cfg.token)]] };
+  const y = sync;
+  const syncS = { title: "Sync", note: "An admin can run a cycle early with hgs sync run", rows: y ? [
+    ["Last cycle", y.lastCycle ? `${clock(y.lastCycle.finishedAt)} · ${Math.round(y.lastCycle.durationMs / 100) / 10} s · ${y.lastCycle.points} points` : "none yet"],
+    ["Next", y.nextCycleAt ? clock(y.nextCycleAt) : "—"], ["Waiting", String(y.queueLength)], ["Errors", String(y.errors?.length ?? 0)],
+    ["GitHub budget", y.budget ? `${y.budget.remaining} / ${y.budget.limit}` : "—"],
+  ] : [["Status", "—"]] };
+  const pane = { title: "This pane", rows: [["Saved filters", filterChips(filters).map((c) => c.text).join(", ") || "none"], ["Config", configPath ?? "~/.config/herdr-gh-sync/config.json"],
+    ...(size ? [["Size", `${Math.round(size.width)} × ${Math.round(size.height)} at zoom ${zoom ?? 1}`]] : [])] };
+  return [hub, token, syncS, pane];
+}

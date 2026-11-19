@@ -1,7 +1,7 @@
 // The main copy's writes (the one writer): field pickers, editors, comments, links, new issues,
 // 409s and toasts. Mixed into the Pane class in main.js; the decisions are in ./lib/nav.js.
 import { InputState, TextareaState } from "gpui-base";
-import { openOverlay, notify, exec } from "herdr";
+import { openOverlay, notify, exec, setShared } from "herdr";
 import { StaleError, UnreachableError, HubError } from "./lib/api.js";
 import { pickerSpec, pickPatch, resolveStale, staleNote, rowMenuSpec, linkKinds, issueSearchSpec, workerAction } from "./lib/nav.js";
 import { issueId } from "./lib/format.js";
@@ -25,6 +25,7 @@ export const actions = {
   took(issue) { this.model.applyEvent({ type: "issue.updated", data: { issue, by: this.model.me } }); },
 
   toast(title, body, level, id) {
+    if (id) setShared("herdr-gh-sync.toast", { issue: id, at: Date.now() });
     notify({ title, body, level, ...(id ? { action: { name: "herdr-gh-sync.open", args: { issue: id } } } : {}) });
   },
 
@@ -36,6 +37,7 @@ export const actions = {
   /** A picker change: PATCH; on 409 re-apply only if that field didn't change, else a toast. */
   async write(i, patch, field, cx) {
     this.saving = true; cx.notify();
+    this.myWrites.add(i.id);
     try {
       this.took(await this.api.patch(i.id, patch, i.version));
     } catch (e) {
@@ -189,6 +191,7 @@ export const actions = {
     if (!ed || this.connection === "unreachable") return;
     const value = ed.state.value();
     if (ed.field === "title" && !value.trim()) return;
+    this.myWrites.add(ed.issue);
     this.saving = true; cx.notify();
     try {
       this.took(await this.api.patch(ed.issue, { [ed.field]: value }, version ?? ed.version));

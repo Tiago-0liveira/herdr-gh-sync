@@ -167,3 +167,11 @@ export function issueSearchSpec(issues, selfId, title) {
 export function workerAction(issue, value) {
   return issue.claim && !(typeof value === "string" && value.trim()) ? "stop" : "patch";
 }
+
+/** A toast for a push of mine that just failed, when the issue isn't on screen (§10 "Toast"). */
+export function pushErrorToast(before, after, { mine, onScreen }) {
+  if (!mine || onScreen) return null;
+  const known = new Set((before?.sync.errors ?? []).map((e) => e.field));
+  const e = after.sync.errors.find((x) => !known.has(x.field));
+  return e ? { title: `${issueId(after)} ${fieldLabel(e.field)} didn't reach GitHub`, body: e.message, level: "error" } : null;
+}

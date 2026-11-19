@@ -88,3 +88,15 @@ test("clearing the Worker of a claimed issue stops the claim; otherwise it's a P
   expect(workerAction(claimed, "mbp/b")).toBe("patch");
   expect(workerAction(hubIssue(2, { fields: { Worker: "x/y" } }), "")).toBe("patch");
 });
+
+import { pushErrorToast } from "../../mod/lib/nav.js";
+
+test("a push error toasts only for my own write and only when the issue isn't on screen", () => {
+  const err = { field: "assignees", message: "no access", attempts: 1, firstFailedAt: "x", nextTryAt: null, permanent: false };
+  const before = hubIssue(12), after = hubIssue(12, { sync: { state: "error", errors: [err] } });
+  expect(pushErrorToast(before, after, { mine: true, onScreen: false })).toEqual({ title: "#12 Assignees didn't reach GitHub", body: "no access", level: "error" });
+  expect(pushErrorToast(before, after, { mine: false, onScreen: false })).toBeNull();
+  expect(pushErrorToast(before, after, { mine: true, onScreen: true })).toBeNull();
+  expect(pushErrorToast(after, after, { mine: true, onScreen: false })).toBeNull(); // already known
+  expect(pushErrorToast(null, after, { mine: true, onScreen: false })).not.toBeNull();
+});

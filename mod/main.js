@@ -2,17 +2,17 @@
 // (props.issue: one issue), and popup/dialog copies (props.menu / props.dialog) that return
 // results through setShared. Every decision is in ./lib (tested with bun); ./ui only draws.
 import { View } from "gpui-kit";
-import { checking, readTextFile, home, exec, machines, agents, props, shared, setShared, run, settings, openOverlay } from "herdr";
+import { checking, readTextFile, home, exec, machines, agents, props, shared, setShared, run, settings, openOverlay, nextCommand, notify } from "herdr";
 import { InputState, TextareaState, ScrollHandle } from "gpui-base";
 import { WebSocket } from "websocket";
 import { createApi, parseConfig, AuthError, UnreachableError } from "./lib/api.js";
 import { createLive, wsUrl } from "./lib/live.js";
 import { createModel } from "./lib/model.js";
-import { createNav, createPicks, boardRows, moveSelection, headerKey } from "./lib/nav.js";
+import { createNav, createPicks, boardRows, moveSelection, headerKey, pushErrorToast } from "./lib/nav.js";
 import { keyAction } from "./lib/keys.js";
-import { matchAgent, agentTooltip } from "./lib/agents.js";
+import { matchAgent, agentTooltip, myAgentsView, parseCommand } from "./lib/agents.js";
 import { breakpoint, heightMode, unzoom, columns as columnWidth } from "./lib/layout.js";
-import { bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterChips, filterGroups, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText } from "./lib/view.js";
+import { bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterChips, filterGroups, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText, settingsView } from "./lib/view.js";
 import { cycleStrip as cycleText, syncTooltip, syncBadge, issueId, clock } from "./lib/format.js";
 import { statusColor } from "./lib/tokens.js";
 import { SAMPLE_ISSUES, SAMPLE_META, SAMPLE_SYNC } from "./lib/sample.js";
@@ -28,6 +28,8 @@ import { PopupCopy, PICK_KEY } from "./ui/popup.js";
 import { issueBody } from "./ui/issue.js";
 import { TextPopup, NewIssueDialog } from "./ui/editors.js";
 import { actions } from "./actions.js";
+import { myAgents, myAgentsHeight } from "./ui/agents.js";
+import { settingsPane } from "./ui/settings.js";
 
 /** on_size_change reports logical px; Task 1 could not measure zoom (see the plan's Deviations). */
 const WIDTH_INCLUDES_ZOOM = true;
@@ -54,6 +56,8 @@ class Pane extends View {
     this.ivScroll = ScrollHandle.new();
     this.ivState = { expanded: false, fieldsOpen: false };
     this.initEditors();
+    this.urlInput = InputState.new({ placeholder: "http://127.0.0.1:7417" });
+    this.myWrites = new Set();
     this.search = InputState.new({ placeholder: "Search issues" });
     this.search.on("change", (_e, cx) => { this.setFilters({ ...this.filters, q: this.search.value() }); cx.notify(); });
     this.search.on("focus", (_e, cx) => { this.searchFocused = true; cx.notify(); });
@@ -63,6 +67,22 @@ class Pane extends View {
     cx.timer.every(10_000, (cx) => { if (!this.cfg || this.connection === "refused") this.loadConfig(cx); });
     this.loadConfig(cx);
     this.resolveHosts(cx);
+    this.commands(cx);
+  }
+
+  /** Key commands and toast actions for this mod ("focus", "open"). */
+  commands(cx) {
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const c = parseCommand(await nextCommand());
+        if (c.name === "focus") this.handle.focus();
+        else if (c.name === "open") {
+          const id = c.issue ?? shared("herdr-gh-sync.toast")?.issue;
+          if (id && this.role === "main") { this.nav.push({ kind: "issue", id: String(id) }); this.handle.focus(); }
+        }
+        cx.notify();
+      }
+    });
   }
 
   loadSample() {
@@ -125,6 +145,7 @@ class Pane extends View {
   stopLive() { this.live?.stop(); this.live = null; }
 
   setConn(st, info) {
+    if (st === "live" && this.connection !== "live") this.liveSince = Date.now();
     this.connection = st;
     this.retryIn = info?.retryIn ?? null;
     this.model.connection(st);
@@ -149,7 +170,14 @@ class Pane extends View {
   }
 
   onEvent(e) {
+    const before = e.data?.issue ? this.model.issue(e.data.issue.id) : null;
     this.model.applyEvent(e);
+    this.lastEventAt = Date.now();
+    if (e.data?.issue && this.role === "main") {
+      const v = this.nav.top();
+      const t = pushErrorToast(before, e.data.issue, { mine: this.myWrites.has(e.data.issue.id), onScreen: v.kind === "issue" && v.id === e.data.issue.id });
+      if (t) this.toast(t.title, t.body, t.level, e.data.issue.id);
+    }
     if (e.type.startsWith("issue.") || e.type.startsWith("comment.")) this.copyAt = Date.now();
   }
 
@@ -254,6 +282,7 @@ class Pane extends View {
     const h = headerView({ view, bp: L.bp, h: L.h, filtersActive: activeFilters(this.filters), sync: screen === "board" || screen === "issue" ? sync : null, connection: this.connection, split: this.role === "split" });
     const bannerList = this.model.hasSnapshot ? bannerView(sync, this.connection, L.h, { copyAt: this.copyAt, retryIn: this.retryIn }) : [];
     const title = this.model.meta?.project?.title || "herdr-gh-sync";
+    const agentsV = this.agentsView(L);
     let root = v_flex().id("root").size_full().min_h(0).overflow_hidden().bg(s.r.paneBg).text_color(s.r.text).text_size(s.ts(13))
       .on_size_change((size, cx) => { this.size = size; cx.notify(); })
       .track_focus(this.handle)
@@ -266,7 +295,37 @@ class Pane extends View {
       .child(banners(s, bannerList))
       .when(screen === "board" && L.hm !== "tiny" && L.bp !== "narrow", (x) => x.child(this.filterBarEl(s, L)))
       .when(screen === "board" && (L.bp === "narrow" || L.hm === "tiny") && (this.searchOpen || this.filters.q), (x) => x.child(this.filterBarEl(s, L)))
-      .child(this.body(s, screen, L, { used: 44 + (h.cycle === "strip" ? 28 : 0) + bannerList.reduce((n, b) => n + (b.oneLine ? 28 : 52), 0) + (screen === "board" ? this.filterBarH(L) : 0) }, cx));
+      .child(this.body(s, screen, L, { used: 44 + (h.cycle === "strip" ? 28 : 0) + bannerList.reduce((n, b) => n + (b.oneLine ? 28 : 52), 0) + (screen === "board" ? this.filterBarH(L) : 0) + (screen === "board" ? myAgentsHeight(agentsV) : 0) }, cx))
+      .when(screen === "board" && this.role === "main", (x) => { const el = myAgents(s, agentsV, { onOpen: (id, cx) => this.open(id, cx), onPopup: () => this.openAgents() }); return el ? x.child(el) : x; });
+  }
+
+  agentsView(L) { return myAgentsView(this.model.myClaims(), agents(), this.hostnames, { now: this.now, bp: L.bp, hm: L.hm }); }
+
+  openAgents() {
+    const v = this.agentsView(this.layoutInfo());
+    this.openPick("agents", { title: `My agents ${v.rows.length}`, groups: [{ options: v.rows.map((r) => ({ value: r.issue, text: `${r.worker} · ${r.idText} ${r.title}`, icon: "agent", hint: `${r.age} · ${r.label}` })) }] }, { width: 320 });
+  }
+
+  settingsEl(s, L) {
+    if (!this.urlFilled) { this.urlFilled = true; }
+    return settingsPane(s, settingsView({ cfg: this.cfg, meta: this.model.meta, sync: this.model.sync, connection: this.connection, since: this.liveSince, lastEventAt: this.lastEventAt,
+      filters: this.filters, size: this.size, zoom: Number(settings()?.zoom) || 1, configPath: CONFIG(), now: this.now }), {
+      urlInput: this.urlInput, saveNote: this.urlNote,
+      onSaveUrl: (_e, cx) => this.saveUrl(cx), onLogin: () => this.login(),
+    });
+  }
+
+  saveUrl(cx) {
+    const url = this.urlInput.value().trim();
+    if (!/^https?:\/\/\S+$/.test(url)) { this.urlNote = "Enter the hub's http:// URL."; cx.notify(); return; }
+    cx.spawn(async (cx) => {
+      try {
+        const r = await exec("hgs", ["config", "set", "hubUrl", url]);
+        this.urlNote = r.code === 0 ? "Saved. The pane reconnects within 10 seconds." : `hgs: ${r.stderr.trim() || r.stdout.trim()}`;
+        if (r.code === 0) this.loadConfig(cx);
+      } catch (e) { this.urlNote = `Couldn't run hgs (${e.message}). Is it on your PATH?`; }
+      cx.notify();
+    });
   }
 
   filterBarH(L) {
@@ -470,7 +529,8 @@ class Pane extends View {
   onIcon(name, _e, cx) {
     if (name === "openBeside") { const v = this.nav.top(); if (v.kind === "issue") this.open(v.id, cx, true); return; }
     if (name === "back") this.nav.back();
-    else if (name === "settings") this.nav.push({ kind: "settings" });
+    else if (name === "settings") { this.urlInput.set_value(this.cfg?.hubUrl ?? ""); this.nav.push({ kind: "settings" }); }
+    else if (name === "agents") this.openAgents();
     else if (name === "filter") this.openFilters(false);
     else if (name === "plus") this.newIssue(null, cx);
     else if (name === "more") { const v = this.nav.top(); if (v.kind === "issue") this.rowMenu(v.id, _e, cx); }
@@ -502,7 +562,7 @@ class Pane extends View {
         onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx), onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); },
       });
       case "issue": return this.issueEl(s, L);
-      default: return v_flex().flex_1().p(14).text_color(s.r.textMuted).child(div().child("Settings"));
+      default: return this.settingsEl(s, L);
     }
   }
 }
