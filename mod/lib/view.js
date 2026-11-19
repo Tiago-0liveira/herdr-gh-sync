@@ -109,46 +109,8 @@ export function bannerView(sync, connection, h, { copyAt = null, retryIn = null 
   return [];
 }
 
-// Issue view fields: the six key ones first (Worker when set), then the rest.
-const KEY_FIELDS = ["assignees", "Priority", "Size", "labels", "Iteration", "parent"];
-const MORE_FIELDS = ["milestone", "Start date", "Target date", "Worker", "Created by"];
-const ROW_LABEL = { parent: "Parent", Size: "Size" };
-const show = (v) => (v == null || (Array.isArray(v) && !v.length) ? null : Array.isArray(v) ? v.join(", ") : String(v));
-
-function fieldRow(issue, key, ctx) {
-  const f = issue.fields, s = issue.sync;
-  const covers = key === "Size" ? ["Size", "Estimate"] : [key];
-  const mark = s.errors.some((e) => covers.includes(e.field)) ? "error" : s.conflicts.some((c) => covers.includes(c.field)) ? "conflict" : s.pendingFields.some((p) => covers.includes(p)) ? "pending" : null;
-  let value;
-  if (key === "parent") value = ctx.parent ? `${ctx.parent.id} ${ctx.parent.title}` : null;
-  else if (key === "Size") value = [f.Size, f.Estimate != null ? `${f.Estimate} pt` : null].filter(Boolean).join(" · ") || null;
-  else value = show(f[key]);
-  return { key, label: ROW_LABEL[key] ?? fieldLabel(key), value, mark, readOnly: key === "Created by" };
-}
-
-/** ctx: { bp, h, expanded?, parent?, stale?, connection? } */
-export function issueView(issue, ctx) {
-  const { bp, h } = ctx;
-  const layout = bp === "board" ? "sidebar" : bp === "wide" ? "twoUp" : "single";
-  const workerSet = !!issue.fields.Worker;
-  const key = workerSet ? [...KEY_FIELDS, "Worker"] : KEY_FIELDS;
-  const more = MORE_FIELDS.filter((k) => !key.includes(k));
-  const all = [...key, ...more];
-  const showAll = layout !== "single" || ctx.expanded;
-  const fields = (showAll ? all : key).map((k) => fieldRow(issue, k, ctx));
-  const notices = [
-    ...issue.sync.conflicts.map((c) => ({ kind: "conflict", field: c.field, heading: `${fieldLabel(c.field)}: the hub's value won`, ghValue: c.ghValue, detectedAt: c.detectedAt, commentId: c.commentId })),
-    ...issue.sync.errors.map((e) => ({ kind: "error", field: e.field, heading: `${fieldLabel(e.field)} didn't reach GitHub`, reason: e.message, retry: errorRetry(e) })),
-    ...(ctx.stale ? [{ kind: "stale", ...ctx.stale }] : []),
-  ];
-  const order = ["title", "meta", "notices", "fields", "description", "subIssues", "links", "prs", "comments", "composer"].filter((s) => !(layout === "sidebar" && s === "fields"));
-  return {
-    layout, fields, moreFields: showAll ? 0 : more.length, notices, order,
-    sidebarSync: layout === "sidebar", fieldsCollapsed: h < 420 && layout !== "sidebar",
-    composer: bp === "narrow" ? "line" : h < 420 ? "row" : "full",
-    editable: ctx.connection !== "unreachable",
-  };
-}
+// The issue view model lives in issue-page.js (properties as on GitHub, page order, notices).
+export { issueView } from "./issue-page.js";
 
 /** What the pane body shows. The settings view works signed out; a kept snapshot shows through unreachable. */
 export function screenFor({ connection, hasSnapshot, view }) {

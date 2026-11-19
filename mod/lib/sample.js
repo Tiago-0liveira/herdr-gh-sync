@@ -28,3 +28,13 @@ export const SAMPLE_ISSUES = [
 ];
 // Enough rows that the check also builds the virtual list (over 60 rows).
 for (let n = 200; n < 262; n++) SAMPLE_ISSUES.push(issue(n, `Backlog item ${n}`, "Backlog", n % 3 ? {} : { fields: { Size: "S", labels: ["chore"] } }));
+/** GET /issues/:id timelines for the check's gallery. */
+export const SAMPLE_TIMELINE = {
+  "108": [
+    { at: at(2), by: "tiago", source: "hub", field: "Status", from: "Ready", to: "In progress" },
+    { at: at(3), by: null, source: "github", field: "labels", from: [], to: ["bug"] },
+    { at: at(6), by: "jma", source: "hub", field: "Priority", from: "P1", to: "P0" },
+    { at: at(7), by: "jma", source: "hub", field: "Size", from: null, to: "M" },
+    { at: at(8), by: "jma", source: "hub", field: "assignees", from: [], to: ["tiago"] },
+  ],
+};

@@ -1,5 +1,11 @@
-// Issue field rows: label w78 (84 in the sidebar) + value; marks for pending, conflict, failed push.
-import { div, h_flex, v_flex, icon, bang } from "./kit.js";
+// The issue's properties as GitHub's sidebar (pane-design.md §8 "Issue view sections (v2)",
+// #artboard-V2Issue): Assignees, Labels, Type, the Project box, Milestone, Relationships, Development.
+// Data comes from lib/issue-page.js `properties`; this only draws it.
+import { div, h_flex, v_flex, icon, bang, avatar, statusDot, idText, priority, sizeTag, workerChip, progress } from "./kit.js";
+import { label } from "./label.js";
+
+const PR_COLOR = { OPEN: "ansi2", MERGED: "ansi5", CLOSED: "ansi1" };
+export const prColor = (s, state) => s.t[PR_COLOR[state] ?? "ansi8"];
 
 function mark(s, m) {
   if (m === "pending") return icon(s, "clock", 12, s.t.accent);
@@ -7,28 +13,92 @@ function mark(s, m) {
   if (m === "error") return bang(s);
   return null;
 }
+const withMark = (s, el, m) => { const k = mark(s, m); return k ? el.child(k) : el; };
 
-/** f: { key, label, value, mark, readOnly }; o: { stacked, labelW, editable, onEdit(key, e, cx) } */
-export function fieldRow(s, f, o) {
-  const m = mark(s, f.mark);
-  const value = h_flex().flex_1().min_w(0).gap(6).items_center()
-    .child(div().min_w(0).truncate().text_color(f.value ? s.r.text : s.r.sec).child(f.value ?? "None"))
-    .when(Boolean(m), (x) => x.child(m));
-  const clickable = o.editable && !f.readOnly;
-  let row = (o.stacked ? v_flex().py(4).gap(2) : h_flex().min_h(28).gap(8).items_center())
-    .id(`field-${f.key}`).mx(-6).px(6).rounded(s.rad(6)).text_size(s.ts(12))
-    .child(div().when(!o.stacked, (x) => x.w(o.labelW ?? 78).flex_none()).text_color(s.r.textMuted).child(f.label))
-    .child(value);
-  if (clickable) row = row.cursor_pointer().hover((x) => x.bg(s.r.rowHover)).on_click((e, cx) => o.onEdit(f.key, e, cx));
-  return row;
+/** A section: kicker 11.5 medium sec (h18) over its value. Clickable when it edits a field. */
+function section(s, id, title, body, o, editKey) {
+  let v = v_flex().id(`prop-${id}`).gap(4).mx(-6).px(6).py(2).rounded(s.rad(6))
+    .child(h_flex().h(18).items_center().text_size(s.ts(11.5)).font_medium().text_color(s.r.sec).child(title))
+    .child(body);
+  if (editKey && o.editable) v = v.cursor_pointer().hover((x) => x.bg(s.r.rowHover)).on_click((e, cx) => o.onEdit(editKey, e, cx));
+  return v;
 }
 
-/** layout single | twoUp | sidebar */
-export function fieldsBlock(s, fields, o) {
-  if (o.layout === "twoUp") {
-    const pairs = [];
-    for (let i = 0; i < fields.length; i += 2) pairs.push(fields.slice(i, i + 2));
-    return v_flex().gap(0).children(pairs.map((p, i) => h_flex().id(`fpair-${i}`).gap(16).children(p.map((f) => div().flex_1().min_w(0).child(fieldRow(s, f, o))))));
+const none = (s, text) => div().text_size(s.ts(12.5)).text_color(s.r.sec).child(text);
+
+function projectValue(s, r, o) {
+  if (r.empty) return div().text_color(s.r.sec).child(r.value);
+  switch (r.key) {
+    case "Status": return h_flex().gap(6).items_center().child(statusDot(s, o.statusColor)).child(div().text_color(s.r.text).child(r.value));
+    case "Priority": return priority(s, r.value);
+    case "Size": return sizeTag(s, r.value);
+    case "Worker": return h_flex().gap(6).items_center().child(workerChip(s, "prop-wk", { text: r.value, state: o.workerState ?? "claim" }))
+      .when(Boolean(r.age), (x) => x.child(div().text_size(s.ts(11.5)).text_color(s.r.sec).child(r.age)));
+    default: return div().min_w(0).truncate().text_color(s.r.text).child(r.value);
   }
-  return v_flex().gap(0).children(fields.map((f) => fieldRow(s, f, { ...o, labelW: o.layout === "sidebar" ? 84 : 78 })));
+}
+
+function projectBox(s, p, o) {
+  let box = v_flex().gap(2).px(10).py(8).rounded(s.rad(8)).border_1().border_color(s.r.divider)
+    .child(h_flex().h(20).items_center().text_size(s.ts(11.5)).text_color(s.r.sec).child(div().min_w(0).truncate().child(p.title)));
+  for (const r of p.rows) {
+    const clickable = o.editable && r.key !== "Created by";
+    let el = h_flex().id(`prop-f-${r.key}`).min_h(26).gap(8).items_center().mx(-4).px(4).rounded(s.rad(6)).text_size(s.ts(12.5))
+      .child(div().w(72).flex_none().text_size(s.ts(12)).text_color(s.r.textMuted).child(r.label))
+      .child(withMark(s, h_flex().flex_1().min_w(0).gap(6).items_center().child(projectValue(s, r, o)), r.mark));
+    if (clickable) el = el.cursor_pointer().hover((x) => x.bg(s.r.rowHover)).on_click((e, cx) => o.onEdit(r.key, e, cx));
+    box = box.child(el);
+  }
+  if (p.more) box = box.child(h_flex().id("prop-all").h(24).gap(4).items_center().text_size(s.ts(12)).text_color(s.r.textMuted).cursor_pointer()
+    .hover((x) => x.text_color(s.r.text)).on_click((e, cx) => o.onShowAll(e, cx)).child(icon(s, "plus", 11)).child("Show all fields"));
+  return box;
+}
+
+/** A Relationships row (h24): kind w62 dim, status dot, id, title, progress. */
+export function relRow(s, id, it, o) {
+  return h_flex().id(id).min_h(24).gap(8).items_center().mx(-6).px(6).rounded(s.rad(6)).text_size(s.ts(12.5)).cursor_pointer()
+    .hover((x) => x.bg(s.r.rowHover)).on_click((e, cx) => o.onOpen(it.id, e, cx))
+    .child(div().w(62).flex_none().text_size(s.ts(11.5)).text_color(s.r.sec).child(it.kindLabel))
+    .when(Boolean(it.dot), (x) => x.child(statusDot(s, it.dot)))
+    .child(idText(s, it.idText))
+    .child(div().flex_1().min_w(0).truncate().text_color(s.r.text).child(it.title))
+    .when(Boolean(it.progress), (x) => x.child(progress(s, it.progress, 48)));
+}
+
+export function prRow(s, pr) {
+  const c = prColor(s, pr.state);
+  return h_flex().id(`pr-${pr.number}`).min_h(24).gap(8).items_center().text_size(s.ts(12.5))
+    .child(icon(s, "git-pull-request", 13, c)).child(idText(s, `#${pr.number}`))
+    .child(div().flex_1().min_w(0).truncate().text_color(s.r.text).child(pr.title))
+    .child(idText(s, pr.state.toLowerCase(), c));
+}
+
+/**
+ * sections from issueView; o: { sidebar, editable, statusColor, workerState, relations: rows, onEdit(key, e, cx), onOpen(id, e, cx), onShowAll }
+ * Narrow: gap 12 with a border_b under the block. Sidebar: the sections stack between 1 px border lines.
+ */
+export function propertiesBlock(s, sections, o) {
+  const kids = [];
+  for (const sec of sections) {
+    switch (sec.key) {
+      case "assignees": kids.push(section(s, "assignees", "Assignees", sec.items.length
+        ? withMark(s, v_flex().gap(4), null).children(sec.items.map((a, n) => withMark(s, h_flex().h(22).gap(6).items_center().text_size(s.ts(12.5)).text_color(s.r.text).child(avatar(s, a.initials, 20)).child(a.login), n === 0 ? sec.mark : null)))
+        : withMark(s, h_flex().gap(6).items_center().child(none(s, sec.empty)), sec.mark), o, "assignees")); break;
+      case "labels": kids.push(section(s, "labels", "Labels", sec.items.length
+        ? withMark(s, h_flex().flex_wrap().gap(4).items_center().children(sec.items.map((l) => label(s, l))), sec.mark)
+        : withMark(s, h_flex().gap(6).items_center().child(none(s, sec.empty)), sec.mark), o, "labels")); break;
+      case "type": kids.push(section(s, "type", "Type", withMark(s, h_flex().gap(6).items_center().text_size(s.ts(12.5)).text_color(s.r.text).child(sec.value), sec.mark), o, "issueType")); break;
+      case "project": kids.push(projectBox(s, sec, o)); break;
+      case "milestone": kids.push(section(s, "milestone", "Milestone", withMark(s, h_flex().gap(6).items_center().text_size(s.ts(12.5)).text_color(s.r.text).child(sec.value), sec.mark), o, "milestone")); break;
+      case "relationships": kids.push(section(s, "rel", "Relationships", v_flex().children((o.relations ?? []).map((it) => relRow(s, `rel-${it.kind}-${it.id}`, it, o))), o, null)); break;
+      case "development": kids.push(section(s, "dev", "Development", v_flex().children(sec.prs.map((pr) => prRow(s, pr))), o, null)); break;
+      default: break;
+    }
+  }
+  if (o.sidebar) {
+    const out = [];
+    kids.forEach((k, n) => { if (n) out.push(div().h(1).my(8).flex_none().bg(s.r.divider)); out.push(k); });
+    return v_flex().children(out);
+  }
+  return v_flex().gap(12).pt(2).pb(14).border_b(1).border_color(s.r.divider).children(kids);
 }

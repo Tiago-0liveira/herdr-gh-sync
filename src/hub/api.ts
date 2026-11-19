@@ -122,7 +122,10 @@ const TABLE: Route[] = [
     publishIssue(d, "issue.created", i, c.me.name);
     return json(201, i);
   } },
-  { method: "GET", path: "/issues/:id", role: "read", handler: (d, c) => ok(mustIssue(d, c.params.id!)) },
+  { method: "GET", path: "/issues/:id", role: "read", handler: (d, c) => {
+    const i = mustIssue(d, c.params.id!);
+    return ok({ ...i, timeline: d.store.timeline(i.id) });
+  } },
   { method: "PATCH", path: "/issues/:id", role: "write", handler: (d, c) => {
     const cur = mustIssue(d, c.params.id!);
     if (typeof c.body?.version !== "number") throw new ValidationError("version is required", { field: "version" });

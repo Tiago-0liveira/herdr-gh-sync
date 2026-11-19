@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { migrate } from "./schema.ts";
 import type {
   Change, ChangeKind, ChangeState, Claim, FieldMap, FieldName, GhComment, GhIssue, GhPr, HubComment, HubIssue,
-  IssueId, IssueSync, Json, Link, Role,
+  IssueId, IssueSync, Json, Link, Role, TimelineEvent,
 } from "../shared/types.ts";
 import { ALL_FIELDS, isFieldName } from "../shared/types.ts";
 import { ForbiddenError, NotFoundError, StaleVersionError, ValidationError } from "../shared/errors.ts";
@@ -457,6 +457,15 @@ export class Store {
   history(id: IssueId): HistoryRow[] {
     const issue = this.row(id)?.id ?? id;
     return (this.db.query("SELECT * FROM history WHERE issue = ? ORDER BY id").all(issue) as any[]).map((r) => ({ ...r, old: p(r.old), new: p(r.new) }));
+  }
+  /** The issue's changes for its timeline, oldest first, without the fields a hub-born issue was created with. */
+  timeline(id: IssueId): TimelineEvent[] {
+    const r = this.row(id);
+    if (!r) return [];
+    const born = Date.parse(r.created_at);
+    return this.history(r.id)
+      .filter((h) => !(r.id.startsWith("L-") && h.source === "hub" && h.old === null && h.user === r.author && Date.parse(h.at) - born < 1000))
+      .map((h) => ({ at: h.at, by: h.source === "hub" ? h.user : null, source: h.source, field: h.field, from: h.old, to: h.new }));
   }
 
   // ---------------------------------------------------------------- sync state

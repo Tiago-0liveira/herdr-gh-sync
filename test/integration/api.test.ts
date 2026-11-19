@@ -196,6 +196,14 @@ test("GET /labels returns the repo's labels with color and description, sorted b
     { name: "enhancement", color: "a2eeef", description: "New feature or request" },
   ]);
 });
+test("GET /issues/:id carries the timeline oldest first; the list does not", async () => {
+  const h = makeHub();
+  await h.call("PATCH", "/issues/12", h.tokens.write, { version: 1, fields: { Status: "Done" } });
+  const r = await h.call("GET", "/issues/12", h.tokens.read);
+  expect(r.body.timeline).toEqual([{ at: "2026-11-19T10:00:00.000Z", by: "jma", source: "hub", field: "Status", from: "Ready", to: "Done" }]);
+  const list = await h.call("GET", "/issues", h.tokens.read);
+  expect(list.body[0].timeline).toBeUndefined();
+});
 test("GET /meta carries labelColors: label name → GitHub color", async () => {
   const h = makeHub();
   const r = await h.call("GET", "/meta", h.tokens.read);
