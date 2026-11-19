@@ -27,7 +27,7 @@ Changes after the author used the built pane. Each section below is edited in pl
 7. **GitHub markdown** (§8a, new): exact sizes and tokens for every GFM element, so the pane can render it with its own GPUI elements if `TextView.markdown` can't take theme colors.
 8. **Title line height** (§4): line heights are pixel values, `line_height("21px")`. A bare number multiplies the font size.
 9. **Hub additions** (§16): label colors and descriptions, assignable users, multi-value filters, `none` and `any` filter values, recent cycle history, latency, and per-user "needs you" counts.
-10. **Board tab Table view** (§6a, v2.1): a GitHub-Projects-style table, the Board tab's default view, with a Table | Board switch.
+10. **Board tab Table view** (§6a, v2.1): a GitHub-Projects-style table, the Board tab's default view, with a Table | Board switch. The design and source of truth are in §6a and on `#artboard-V2Table` / `#artboard-V2TableStates`. The width rules use the table's own width (940 / 800 / 680), Worker is a chip in the title cell, sync glyphs show only when not Synced, closed rows are muted, the blocked dot comes from GitHub, and there are no extra columns by default (an optional `+` column picker).
 
 ## 1. Principles
 
@@ -258,37 +258,107 @@ The rules are the same except: there is no board (the copy shows one issue, foll
 
 ## 6a. Board tab: Table view (v2.1, 19 Nov)
 
-The author asked for the Board tab to offer a list like GitHub's Project table view as well (screenshot shared on 19 Nov; it doesn't need to be exact). The Board tab has two views, picked with a segmented control in its header: **Table** (default) and **Board** (the columns of §6). The choice is saved per person with `setShared("herdr-gh-sync.boardView/<hubUrl>/<me>")`.
+Artboards: `#artboard-V2Table` (1500 with the detail pane, 1000 with hover and the status picker, 760 in paper) and `#artboard-V2TableStates` (loading, empty, filtered to nothing, win98). This follows GitHub's Project table "a little": the same columns and hierarchy, in Herdr's density and tokens.
 
-- **Columns**, left to right:
-  - `#` (row number): w40, 11 mono, `sec`, right-aligned.
-  - Title: flex, min 320.
-  - Assignees: w180.
-  - Status: w140.
-  - Linked PRs: w150.
-  - Sub-issues: w170.
-- **Header row:** h32, `border_b` 1 `border`, with 1 px `border` dividers between columns. Labels are 12 medium `muted`. No sorting or column menus in v2.1: rows keep the board's order.
-- **Rows:** h36, `border_b` 1 `border`, the same dividers, `hover` and `selected` fills as list rows, and j/k / ↑↓ move the selection.
-- **Title cell:**
-  - 16 px of indent per level.
-  - A chevron (11, `muted`) when the issue has sub-issues. Folding is saved per person (`…/tableFolds`); folded by default except for top-level epics.
-  - A state glyph (14):
-    - open: `circle` in `ansi2`;
-    - closed as completed: `circle-check` in `ansi5`;
-    - closed as not planned or duplicate: `ban` in `dim`.
-  - The title in 13 `foreground`, which truncates, then `#n` in 12 `sec`.
-- **Hierarchy:** a sub-issue sits under its parent. A sub-issue whose parent is filtered out shows at the top level.
-- **Assignees cell:** a 16 px initials avatar, then the first login in 12.5 `foreground`, then "+n" in `sec`. Empty cells stay blank.
-- **Status cell:** a pill, h20, px8, radius 10: background `alpha(statusColor, 16%)`, a 1 px `alpha(statusColor, 45%)` border, and 11.5 medium text in `statusColor`. In win98 the text uses `foreground`, and the pill is outlined and square. Click opens the status picker.
-- **Linked PRs cell:** the PR icon in its state color, then `#57`. When there are several: the first PR, then "+n".
-- **Sub-issues cell:** "1 / 4" in 11.5 mono `muted`, then a 4-segment bar 60×4 (track `input`, fill `ansi5`), then "25%" in 11.5 `sec`. Blank without sub-issues.
-- **Width:**
-  - under 1000 px the Linked PRs column drops;
-  - under 820 px the Sub-issues percentage drops;
-  - under 700 px Assignees shows only the avatar.
+**Views.** The Board tab has two views, **Table** (default) and **Board** (the columns of §6). The choice is saved per person with `setShared("herdr-gh-sync.boardView/<hubUrl>/<me>", "table" | "board")`. `⇧T` toggles it.
 
-  The detail pane rule of §6 applies: at ≥ 1100 the issue opens beside the table; below that it replaces it.
-- **Footer row:** h32, "+ New issue" as a plain button (`muted`). It opens the new-issue dialog.
+### Header (shared by both views; it extends the V2BoardTab header)
+- **Row 1**, h48, padding 0 12 0 16, gap 10:
+  - the project name, 15 semibold, line height `"21px"`;
+  - "32 issues", 12 sec (dropped when the tab is < 1100);
+  - the **Table | Board switch**: a segmented control with a 1 px `input` border, radius 7, padding 2, gap 2. Each segment is h22, px8, radius 5, gap 5, with a 13 px icon (`table.svg` / `board.svg`) and 12 text. The on segment is `selected` bg with `foreground` 500; the off one is `muted`. In win98 everything is square;
+  - a spacer;
+  - the cycle summary, 11.5 sec, shortened to "next 3m" when the tab is < 1100;
+  - "New issue", a secondary h28 button.
+- **Row 2**, h40, padding 0 12 8: search (placeholder "Filter by keyword", "/" hint) w320 (240 below 1100, 180 below 800), then the Assignee, Label and Worker buttons (h28, as in §8). The view changes neither row.
+
+### Table geometry
+The table sits under row 2 with a 1 px `border` top line and fills the rest of the tab. In win98 it is a white `input` well with a sunken edge and margin 0 8 8.
+
+The column set comes from `T`, **the table's own width**: the tab width, minus the detail pane when it is open.
+
+| Column | Width | Header | Cell |
+|---|---|---|---|
+| `#` | 40 | none | Row number in 11 mono `sec`, right-aligned, pr8. **Top-level rows only** (as on GitHub); sub-issue rows leave it blank. |
+| Title | flex, min 280 | "Title" (pl30) | See the anatomy below |
+| Assignees | 168 | "Assignees" | 18 px initials avatar + the first login (12.5 `foreground`, truncates) + "+n" (11.5 sec). Empty: blank. |
+| Status | 132 | "Status" | Status pill (below) |
+| Linked PRs | 120 | "Linked PRs" | PR icon 13 in its state color (open `ansi2`, merged `ansi5`, closed `ansi1`) + "#57" (12 mono `foreground`) + "+n" (sec). Empty: blank. |
+| Sub-issues | 156 | "Sub-issues" | "1 / 4" (11.5 mono `muted`, w34) + a segmented bar + "25%" (11.5 sec, w34, right-aligned). Blank without sub-issues. |
+| `+` | 36 | a `plus` icon in `dim` | none. It opens the column picker (below). |
+
+- **Header row**: h32, 12 medium `muted`, cell px10. Each row has a `border_b` 1 `border`, and each cell a 1 px `border` on its right (none on the last). The header stays pinned while the body scrolls. There is no sorting and no column menu: rows keep board order.
+- **Body rows**: h36, cell px10, gap 6, the same dividers. A virtual `list` (all rows are 36 px, so `uniform_list` also works).
+- **Footer row**: h34, px14, gap 8: `plus` 13 + "New issue" 12 `muted` + an `n` key hint. It opens the new-issue dialog.
+
+**Width rules** (on `T`):
+- `T ≥ 940`: every column at full width.
+- `800 ≤ T < 940`: **Linked PRs drops.**
+- `680 ≤ T < 800`: Linked PRs is gone and **Sub-issues compacts** to w96 (fraction + a 40 px bar, no %).
+- `T < 680`: in addition, **`#` drops** and **Assignees shows only the avatar** (w48, header "Who").
+- The Title keeps at least 280 px and truncates first.
+
+At the three design widths:
+- **1500 with the detail pane**: T ≈ 1500 − 16 − 480 ≈ 1004, so every column shows.
+- **1000**: there's no detail pane (the tab is < 1100) and T ≈ 984, so every column shows.
+- **760**: T ≈ 744, so there are no PRs and Sub-issues is compact.
+
+### Title cell anatomy, left to right
+1. **Indent**: pl `10 + depth × 18` px.
+2. **Chevron slot**, 16 px, always reserved so glyphs line up. It holds `chevron-down` (unfolded) or `chevron-right` (folded) at 11 px `muted` when the issue has sub-issues, and is empty otherwise.
+3. **State glyph**, 14 px, margin 0 8 0 4:
+   - open: `issues.svg` (a ring with a center dot) in `ansi2`;
+   - closed as completed: `circle-check` in `ansi5`;
+   - closed as not planned or duplicate: `circle-slash` (a new icon) in `dim`.
+   - **Blocked** (it has an open blocked-by): a 7 px `blocked` dot at the glyph's bottom right, ringed 1.5 px in the row surface, as on GitHub.
+4. **Title**, 13. Open issues are `foreground`; **closed issues (both kinds) are `muted`**. It truncates.
+5. **Id**: "#20", or "L-3" for a hub-born issue, in 12 mono `sec`, ml6. An L-n id has the tooltip "Created in the hub · gets a number at 15:17".
+6. A spacer.
+7. **Worker chip** (only when claimed), ml8: the §3 chip, h18. **Worker is a chip in the title cell, not a column.** It's sparse (one or two rows at a time), and a column would be mostly empty.
+8. **Sync glyph**, ml8, **only when not Synced**: Pending `clock` in `accent`, Conflict `git-compare` in `working`, Error the 14 px "!" pill. Synced rows show nothing: a table of 30 identical checks is noise. Hovering the title cell gives the tooltip "Synced 4 min ago" (or the state text).
+
+### Status pill
+- h20, px8, radius 10, gap 5, text 11.5 medium.
+- Background `alpha(statusColor, 16%)`, border 1 px `alpha(statusColor, 45%)`, text in `statusColor` (paper's worst case, `ansi2` over its tint, is about 4.6 : 1).
+- **win98**: square, `input` background, 1 px `border`, text `foreground`, with a 7 px square in `statusColor` before the word. Status colors fail as text there.
+
+### Row states
+- **Hover**: `hover` fill. A ▾ caret (11 px `dim`, `ml(auto)`) appears in the Assignees and Status cells. A click on either cell opens its picker popup at the pointer: the §9 status picker, or the assignee multi-select.
+- **Selected** (keyboard cursor, or the issue in the detail pane): `selected` fill. In win98 it's navy with `accent_foreground`; pills and the Worker chip keep their own white well so they stay readable.
+- **Live update**: the §13 accent wash over the whole row.
+- A click on the row (outside the pickers and the chevron) selects it. At ≥ 1100 the detail pane opens or follows; below, the issue opens in place (§6).
+
+### Hierarchy and folding
+- A sub-issue sits under its parent at depth + 1, in board order within its parent.
+- A sub-issue whose parent is filtered out shows at depth 0. Parents are not pulled in by a matching child.
+- A folded parent hides its whole subtree. Its Sub-issues cell still shows the totals.
+- **Default folds**: top-level parents (epics, depth 0) are unfolded; deeper parents are folded. Folds are saved per person with `setShared("herdr-gh-sync.tableFolds/<hubUrl>/<me>", [ids])`.
+- Keys: `→` unfolds and `←` folds the selected parent; `←` on a child jumps to its parent. `↑↓` / `j k` move, `↵` opens, `s` / `a` open the pickers, `n` creates a new issue, Esc closes the detail pane.
+
+### Sub-issues bar
+- When `total ≤ 10`: `total` segments in a 56 px track (40 when compact), gap 2, h6, radius 2. Done segments are `ansi5`, the rest `input` (win98: `raised` and square).
+- When `total > 10`: one continuous bar of the same size, filled to `pct`.
+
+### States
+- **Loading**: the header row plus 7 skeleton rows, with bars in `hover` (radius 4; pills radius 10). `.loop("opacity", { from: 0.5, to: 1, period: 1200 })`.
+- **Empty Project**: the header row stays. A centered block: "No issues on this Project yet" (13 semibold) / "Issues created here get a GitHub number at the next cycle." (12 `muted`) / a primary "New issue" h28.
+- **Filtered to nothing**: the header row stays. "No issues match" / a sentence naming the search and the filters (12 `muted`) / "Clear search" (secondary) and "Clear filters" (plain).
+- **Hub unreachable or paused**: the §8 banners sit above the table, under row 2.
+
+### Column picker (optional; may ship after v2.1)
+`+` opens a popup (240 wide) of checkbox rows for project fields: Priority, Size, Estimate, Iteration, Labels, Target date, Milestone.
+- Added columns sit before `+` and are saved per person (`…/tableColumns`).
+- Widths: Priority 64 (the §3 P0/P1/P2 text), Size 56 (the tag), Estimate 64 (right-aligned mono), Iteration 128, Labels 200 (pills, then "+n"), Target date 96, Milestone 140.
+- Added columns drop before Linked PRs when `T` shrinks.
+- **The default adds none**, in the same calm spirit as the issue view.
+
+### `tableView` contract (for the plan)
+`tableView(issues, meta, { width, folds, filters, selected, extraColumns = [] })` returns `{ columns, rows }`.
+- `width` is **the table width `T`** (the caller subtracts the detail pane).
+- Each column is `{ id: "num" | "title" | "assignees" | "status" | "prs" | "progress" | <field id> | "add", label, width: number | null (flex), min?, mode? }`.
+  - `assignees.mode` is `"full"` or `"avatar"`.
+  - `progress.mode` is `"full"` (with pct) or `"compact"`.
+- Each row is `{ key, number: n | null (null for depth > 0), depth, chevron: "open" | "closed" | null, state: "open" | "completed" | "not_planned", blocked: bool, title, idText ("#20" | "L-3"), pendingId: bool, worker: string | null, sync: "synced" | "pending" | "conflict" | "error", assignees: { first: {login, initials} | null, more }, status: { name, color }, prs: { first: {number, state}, more } | null, progress: { done, total, pct, segmented: bool } | null, fresh: bool, extra: { [fieldId]: value } }`.
 
 ## 7. Views and navigation
 
@@ -517,7 +587,7 @@ Data timers: a 60 s tick for relative times and `fresh` expiry, a reconnect back
 
 From `mods/workspace-chrome/` (tinted with `svg()`): `search`, `settings`, `plus`, `x`, `check` (Synced, selected options), `clock` (Pending), `git-compare` (Conflict, 409), `chevron-down` / `chevron-right` (folds, dropdowns), `chevron-left` (back), `spinner`, `panel-right` (open beside), `square-pen` (Edit body), `layers` (sub-issues kicker, optional), `server` (hub avatar, settings Hub), `terminal` (Run hgs login), `circle-check`.
 From `icons/`: `agent.svg` (any agent), plus the program icons through Herdr's program table when an agent name matches.
-New, in `docs/pane-icons/` (copy them into `mods/herdr-gh-sync/icons/`): `filter`, `git-pull-request` (linked PRs), `link` (Links kicker, "Link" button), `ban` (optional prefix on blocked-by rows), `more` (⋯), `key` (no token / refused), `unplug` (hub unreachable), `corner-down-right` (parent line on wide cards), `pause-circle` (paused banner); v2: `issues` (the Issues button), `board` (the panel's Board button and the Board tab), `image` (images in markdown). All are 24-unit viewBox, stroke 2, round caps and joins, drawn at 11–16 px, like Herdr's Lucide set (ISC, see `icons/LICENSE-Lucide.txt`).
+New, in `docs/pane-icons/` (copy them into `mods/herdr-gh-sync/icons/`): `filter`, `git-pull-request` (linked PRs), `link` (Links kicker, "Link" button), `ban` (optional prefix on blocked-by rows), `more` (⋯), `key` (no token / refused), `unplug` (hub unreachable), `corner-down-right` (parent line on wide cards), `pause-circle` (paused banner); v2: `issues` (the Issues button), `board` (the panel's Board button and the Board tab), `image` (images in markdown); v2.1: `table` (the Table segment), `circle-slash` (closed as not planned). All are 24-unit viewBox, stroke 2, round caps and joins, drawn at 11–16 px, like Herdr's Lucide set (ISC, see `icons/LICENSE-Lucide.txt`).
 
 ## 15. Things GPUI can't do, so don't design them
 
