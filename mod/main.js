@@ -288,6 +288,7 @@ class Pane extends View {
     let root = v_flex().id("root").size_full().min_h(0).overflow_hidden().bg(s.r.paneBg).text_color(s.r.text).text_size(s.ts(13))
       .on_size_change((size, cx) => { this.size = size; cx.notify(); })
       .track_focus(this.handle)
+      .on_mouse_down("left", () => this.handle.focus())
       .on_key_down((e, cx) => this.onKey(e, cx));
     if (this.role === "main") root = root.rounded(s.rad(10)).border_1().border_color(s.r.divider);
     return root
@@ -308,8 +309,13 @@ class Pane extends View {
     this.openPick("agents", { title: `My agents ${v.rows.length}`, groups: [{ options: v.rows.map((r) => ({ value: r.issue, text: `${r.worker} · ${r.idText} ${r.title}`, icon: "agent", hint: `${r.age} · ${r.label}` })) }] }, { width: 320 });
   }
 
+  openSettings() {
+    this.urlInput.set_value(this.cfg?.hubUrl ?? "");
+    this.urlNote = null;
+    this.nav.push({ kind: "settings" });
+  }
+
   settingsEl(s, L) {
-    if (!this.urlFilled) { this.urlFilled = true; }
     return settingsPane(s, settingsView({ cfg: this.cfg, meta: this.model.meta, sync: this.model.sync, connection: this.connection, since: this.liveSince, lastEventAt: this.lastEventAt,
       filters: this.filters, size: this.size, zoom: Number(settings()?.zoom) || 1, configPath: CONFIG(), now: this.now }), {
       urlInput: this.urlInput, saveNote: this.urlNote,
@@ -421,7 +427,7 @@ class Pane extends View {
       if (a === "prev" || a === "next") { this.step(a === "prev" ? -1 : 1); return true; }
       if (a === "openBeside" && view.kind === "issue") { this.open(view.id, cx, true); return true; }
       if (this.issueKey?.(view, a, cx)) return true;
-      if (a === "settings") { this.nav.push({ kind: "settings" }); return true; }
+      if (a === "settings") { this.openSettings(); return true; }
       return false;
     }
     const b = this.nav.board;
@@ -450,7 +456,7 @@ class Pane extends View {
       if (i) this.editField(i, { status: "Status", assignees: "assignees", labels: "labels", priority: "Priority" }[a.slice(5)], true, cx);
       return true;
     }
-    if (a === "settings") { this.nav.push({ kind: "settings" }); return true; }
+    if (a === "settings") { this.openSettings(); return true; }
     return false;
   }
 
@@ -531,7 +537,7 @@ class Pane extends View {
   onIcon(name, _e, cx) {
     if (name === "openBeside") { const v = this.nav.top(); if (v.kind === "issue") this.open(v.id, cx, true); return; }
     if (name === "back") this.nav.back();
-    else if (name === "settings") { this.urlInput.set_value(this.cfg?.hubUrl ?? ""); this.nav.push({ kind: "settings" }); }
+    else if (name === "settings") this.openSettings();
     else if (name === "agents") this.openAgents();
     else if (name === "filter") this.openFilters(false);
     else if (name === "plus") this.newIssue(null, cx);

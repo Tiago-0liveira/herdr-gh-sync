@@ -184,3 +184,16 @@ test("parent, children and sub-issue progress come from parent links", () => {
   expect(m.linksOf(m.issue("4"))).toEqual([{ kind: "blocked_by", label: "Blocked by", issue: m.issue("1") }]);
   expect(m.linksOf(m.issue("1"))).toEqual([{ kind: "blocks", label: "Blocks", issue: m.issue("4") }]);
 });
+
+test("parent and progress for every row of a 500-issue board take under 20 ms", () => {
+  const issues = Array.from({ length: 500 }, (_, i) => {
+    const n = i + 1, parent = n > 50 ? ((n % 50) + 1) : null;
+    const links = parent ? [{ kind: "parent", from: `I_${parent}`, to: `I_${n}` }] : [];
+    return hubIssue(n, { links });
+  });
+  for (const i of issues) for (const l of i.links) issues[Number(l.from.slice(2)) - 1].links.push(l);
+  const { m } = model(issues);
+  const t = performance.now();
+  for (const i of m.all()) { m.parent(i); m.progress(i); }
+  expect(performance.now() - t).toBeLessThan(20);
+});

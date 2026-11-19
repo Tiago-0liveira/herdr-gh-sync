@@ -3,3 +3,4 @@ node_modules
 gh-token
 .env
 .superpowers/
+.dev-hub/
