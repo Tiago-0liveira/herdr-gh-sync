@@ -14,7 +14,8 @@ const CONFLICT_TTL_MS = 24 * 3600_000;
 const j = (v: Json | undefined) => JSON.stringify(v ?? null);
 const p = (s: string | null): Json => (s == null ? null : (JSON.parse(s) as Json));
 
-export interface IssueFilter { status?: string; assignee?: string; label?: string; worker?: string; q?: string }
+/** assignee: a login or "none". label: every one must be on the issue (AND); ["none"] means unlabeled. worker: a name or "any". */
+export interface IssueFilter { status?: string; assignee?: string; label?: string | string[]; worker?: string; q?: string }
 export interface HistoryRow { id: number; issue: string; field: string; old: Json; new: Json; user: string | null; source: "hub" | "github"; at: string }
 export interface CommentSyncResult { created: HubComment[]; updated: HubComment[]; deleted: HubComment[] }
 interface IssueRow {
@@ -89,12 +90,14 @@ export class Store {
   listIssues(f: IssueFilter = {}): HubIssue[] {
     const rows = this.db.query("SELECT * FROM issues WHERE gone IS NULL").all() as IssueRow[];
     const q = f.q?.toLowerCase();
+    const want = f.label === undefined ? [] : Array.isArray(f.label) ? f.label : [f.label];
     return rows.map((r) => this.build(r)).filter((i) => {
       const fl = i.fields;
+      const assignees = (fl.assignees as string[]) ?? [], labels = (fl.labels as string[]) ?? [];
       if (f.status && fl.Status !== f.status) return false;
-      if (f.assignee && !((fl.assignees as string[]) ?? []).includes(f.assignee)) return false;
-      if (f.label && !((fl.labels as string[]) ?? []).includes(f.label)) return false;
-      if (f.worker && fl.Worker !== f.worker) return false;
+      if (f.assignee === "none" ? assignees.length > 0 : f.assignee && !assignees.includes(f.assignee)) return false;
+      if (want.includes("none") ? labels.length > 0 : !want.every((l) => labels.includes(l))) return false;
+      if (f.worker === "any" ? !fl.Worker : f.worker && fl.Worker !== f.worker) return false;
       if (q && !`${fl.title ?? ""}\n${fl.body ?? ""}`.toLowerCase().includes(q)) return false;
       return true;
     }).sort(byId);
@@ -518,6 +521,24 @@ export class Store {
   userByHash(hash: string): { name: string; role: Role; owner: string } | null {
     return this.db.query("SELECT name, role, owner FROM users WHERE hash = ? AND revoked = 0").get(hash) as { name: string; role: Role; owner: string } | null;
   }
+  /**
+   * Open issues where this user's own change (or one by a machine token they own) carries an error,
+   * unless a later change of the same field on that issue was pushed. Conflicts never count: the hub's value wins them.
+   */
+  needsYou(user: string): IssueId[] {
+    const rows = this.db.query(`SELECT DISTINCT c.issue FROM changes c JOIN issues i ON i.id = c.issue
+      WHERE c.error IS NOT NULL AND (c.state = 'failed' OR c.state = 'pending') AND i.gone IS NULL
+        AND (c.user = ?1 OR c.user IN (SELECT name FROM users WHERE owner = ?1 AND revoked = 0))
+        AND NOT EXISTS (SELECT 1 FROM changes l WHERE l.issue = c.issue AND l.field = c.field AND l.id > c.id AND l.state = 'pushed')`).all(user) as { issue: string }[];
+    return rows.map((r) => r.issue).filter((id) => (this.fieldsOf(id).state ?? "OPEN") === "OPEN").sort(byIdStr);
+  }
+  /** Every user with a non-empty needs-you list. */
+  needsYouAll(): Map<string, IssueId[]> {
+    const users = (this.db.query("SELECT DISTINCT user FROM changes WHERE error IS NOT NULL UNION SELECT owner FROM users WHERE name IN (SELECT user FROM changes WHERE error IS NOT NULL)").all() as { user: string }[]).map((r) => r.user);
+    const out = new Map<string, IssueId[]>();
+    for (const u of users) { const ids = this.needsYou(u); if (ids.length) out.set(u, ids); }
+    return out;
+  }
   /** Names of live person tokens (a person's token is its own owner; machine tokens are not people). */
   people(): string[] {
     return (this.db.query("SELECT name FROM users WHERE revoked = 0 AND owner = name ORDER BY name").all() as { name: string }[]).map((r) => r.name);
@@ -546,3 +567,4 @@ function byId(a: HubIssue, b: HubIssue): number {
   const na = a.number ?? Number.MAX_SAFE_INTEGER, nb = b.number ?? Number.MAX_SAFE_INTEGER;
   return na - nb || a.id.localeCompare(b.id, undefined, { numeric: true });
 }
+function byIdStr(a: string, b: string): number { return a.localeCompare(b, undefined, { numeric: true }); }

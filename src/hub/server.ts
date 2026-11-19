@@ -120,6 +120,7 @@ export class SyncLoop implements SyncControl {
       project: project ? (JSON.parse(project) as { title: string }).title : "",
       lastCycle: r ? { startedAt: r.startedAt, finishedAt: r.finishedAt, durationMs: Date.parse(r.finishedAt) - Date.parse(r.startedAt), points: r.points, pulled: r.pulled, pushed: r.pushed } : null,
       nextCycleAt: this.nextAt, running: this.running, queueLength, errors,
+      recent: JSON.parse(store.meta.get("recentCycles") ?? "[]"), cycleIntervalS: Math.round(this.d.intervalMs / 1000),
       budget: budget ? JSON.parse(budget) : null,
       paused: since && reason ? { since, reason, banner: `GitHub sync paused since ${since.replace(/\.\d{3}Z$/, "Z")}, ${queueLength} changes waiting` } : null,
     };
@@ -137,7 +138,19 @@ export class SyncLoop implements SyncControl {
       this.running = false;
       this.publishStatus("cycle");
       if (wasPaused !== this.d.store.meta.get("pausedSince")) this.publishStatus("sync.state");
+      this.publishNeedsYou();
     }
+  }
+
+  private needsYou = new Map<string, string[]>();
+  /** One needs_you event per user whose list changed since the last check. */
+  private publishNeedsYou() {
+    const now = this.d.store.needsYouAll();
+    for (const user of new Set([...now.keys(), ...this.needsYou.keys()])) {
+      const ids = now.get(user) ?? [];
+      if (ids.join() !== (this.needsYou.get(user) ?? []).join()) this.d.events.publish("needs_you", { user, ids });
+    }
+    this.needsYou = now;
   }
 
   private cycle(opts: { force?: boolean; dryRun?: boolean }) {
@@ -153,8 +166,13 @@ export class SyncLoop implements SyncControl {
     try {
       await this.exclusive(async () => {
         const { store, clock } = this.d;
-        if (nightlyDue(clock.now(), store.meta.get("lastReconcile"))) await this.nightly();
-        await this.cycle({});
+        try {
+          if (nightlyDue(clock.now(), store.meta.get("lastReconcile"))) await this.nightly();
+          await this.cycle({});
+        } finally {
+          // The next scheduled cycle is one interval after this one finished (the loop sleeps that long next).
+          this.nextAt = new Date(clock.now().getTime() + this.d.intervalMs).toISOString();
+        }
       });
     } catch (e) {
       this.log({ level: "error", msg: "tick failed", error: String((e as Error)?.stack ?? e) });

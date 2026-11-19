@@ -2,7 +2,10 @@ import type { Store } from "../store/store.ts";
 import type { EventHub } from "../hub/events.ts";
 import type { GitHubClient } from "./github.ts";
 import { itemsQuery, searchSince } from "./github.ts";
-import type { CycleReport, FieldMap, FieldName, GhIssue, Json, Link } from "../shared/types.ts";
+import type { CycleReport, FieldMap, FieldName, GhIssue, Json, Link, SyncStatus } from "../shared/types.ts";
+
+/** How many cycles GET /sync keeps in `recent`. */
+export const RECENT_CYCLES = 12;
 import { ISSUE_FIELDS, PROJECT_FIELDS, isFieldName } from "../shared/types.ts";
 import { GitHubError, ScopeError } from "../shared/errors.ts";
 import { ghFieldMap } from "./fields.ts";
@@ -38,7 +41,12 @@ export async function runCycle(deps: CycleDeps, opts: { force?: boolean; dryRun?
   const finish = () => {
     report.finishedAt = clock.now().toISOString();
     report.points = gh.pointsUsed() - points0;
-    if (!opts.dryRun) store.meta.set("lastCycle", JSON.stringify(report));
+    if (!opts.dryRun) {
+      store.meta.set("lastCycle", JSON.stringify(report));
+      const recent = JSON.parse(store.meta.get("recentCycles") ?? "[]") as SyncStatus["recent"];
+      const entry = { at: report.startedAt, durationMs: Date.parse(report.finishedAt) - Date.parse(report.startedAt), points: report.points, pushed: report.pushed, pulled: report.pulled };
+      store.meta.set("recentCycles", JSON.stringify([entry, ...recent].slice(0, RECENT_CYCLES)));
+    }
     log({ msg: "cycle", ...report });
     return report;
   };

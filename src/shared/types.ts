@@ -21,9 +21,9 @@ export interface Change {
   value: Json; user: string; at: string; state: ChangeState; error?: string;
 }
 
-export const EVENT_TYPES = ["issue.updated", "issue.created", "comment.created", "comment.updated", "comment.deleted", "sync.state", "cycle"] as const;
+export const EVENT_TYPES = ["issue.updated", "issue.created", "comment.created", "comment.updated", "comment.deleted", "sync.state", "cycle", "needs_you"] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
-/** issue.* and comment.*: data = { issue: HubIssue, by: string | null }. cycle / sync.state: data = GET /sync body. */
+/** issue.* and comment.*: data = { issue: HubIssue, by: string | null }. cycle / sync.state: data = GET /sync body. needs_you: { user, ids }. */
 export type HubEvent = { seq: number; type: EventType; data: Json };
 
 export function isFieldName(s: string): s is FieldName {
@@ -76,6 +76,9 @@ export interface SyncStatus {
   repo: string; project: string;
   lastCycle: { startedAt: string; finishedAt: string; durationMs: number; points: number; pulled: number; pushed: number } | null;
   nextCycleAt: string | null; running: boolean; queueLength: number;
+  /** The last 12 cycles, newest first. */
+  recent: { at: string; durationMs: number; points: number; pushed: number; pulled: number }[];
+  cycleIntervalS: number;
   errors: { issue: string; field: string; message: string }[];
   budget: { remaining: number; limit: number; resetAt: string } | null;
   paused: { since: string; reason: "budget" | "unreachable"; banner: string } | null;

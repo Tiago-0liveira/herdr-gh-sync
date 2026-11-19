@@ -17,7 +17,7 @@ export const FIELD_DEFS: ProjectFieldDef[] = [
 ];
 
 export function idleStatus(): SyncStatus {
-  return { repo: REPO, project: "herdr-gh-sync sandbox", lastCycle: null, nextCycleAt: null, running: false, queueLength: 0, errors: [], budget: null, paused: null };
+  return { repo: REPO, project: "herdr-gh-sync sandbox", lastCycle: null, nextCycleAt: null, running: false, queueLength: 0, errors: [], budget: null, paused: null, recent: [], cycleIntervalS: 300 };
 }
 
 export function makeHub(opts: { sync?: Partial<SyncControl> } = {}) {

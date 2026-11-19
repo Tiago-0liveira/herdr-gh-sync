@@ -150,3 +150,37 @@ test("the hub refuses a hub.json naming another repo", () => {
   expect(p.stderr.toString()).toContain("refusing syncroPro/syncropro-one");
   expect(existsSync(join(dir, "hub.sqlite"))).toBe(false);
 });
+
+test("the cycle event and GET /sync after a cycle both have nextCycleAt later than lastCycle.finishedAt by the interval", async () => {
+  const t = await loopFor();
+  t.store.meta.set("lastReconcile", t.clock.now().toISOString());
+  await t.loop.runLoop(1);
+  const st = t.loop.status();
+  const fin = Date.parse(st.lastCycle!.finishedAt);
+  expect(Date.parse(st.nextCycleAt!)).toBe(fin + 300_000);
+  const last = t.got.filter((e: HubEvent) => e.type === "cycle").at(-1)!.data as any;
+  expect(last.running).toBe(false);
+  expect(Date.parse(last.nextCycleAt)).toBe(fin + 300_000);
+  expect(st.cycleIntervalS).toBe(300);
+});
+test("GET /sync recent holds at most 12 cycles, newest first", async () => {
+  const t = await loopFor();
+  t.store.meta.set("lastReconcile", t.clock.now().toISOString());
+  await t.loop.runLoop(14);
+  const st = t.loop.status();
+  expect(st.recent).toHaveLength(12);
+  const at = st.recent.map((r) => Date.parse(r.at));
+  expect(at).toEqual([...at].sort((a, b) => b - a));
+  expect(st.recent[0]!.at).toBe(st.lastCycle!.startedAt);
+  expect(st.recent[0]).toEqual({ at: st.lastCycle!.startedAt, durationMs: st.lastCycle!.durationMs, points: st.lastCycle!.points, pushed: 0, pulled: 0 });
+});
+test("a needs_you event goes out when a user's needs-you list changes", async () => {
+  const t = await loopFor();
+  t.fake.setOptions("Status", ["Backlog"]);
+  t.edit("8", { Status: "Done" });
+  await t.loop.runNow({ force: false, dryRun: false });
+  const ny = t.got.filter((e: HubEvent) => e.type === "needs_you");
+  expect(ny.map((e) => e.data)).toEqual([{ user: "tiago", ids: ["8"] }]);
+  await t.loop.runNow({ force: false, dryRun: false });
+  expect(t.got.filter((e: HubEvent) => e.type === "needs_you")).toHaveLength(1);
+});

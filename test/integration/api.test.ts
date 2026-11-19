@@ -112,7 +112,7 @@ test("GET /meta returns Status options in board order with their GitHub colors, 
   const h = makeHub();
   const r = await h.call("GET", "/meta", h.tokens.mbp);
   expect(r.status).toBe(200);
-  expect(r.body.me).toEqual({ name: "mbp", role: "write", owner: "tiago" });
+  expect(r.body.me).toEqual({ name: "mbp", role: "write", owner: "tiago", needsYou: [] });
   expect(r.body.repo).toBe("Tiago-0liveira/herdr-gh-sync-sandbox");
   expect(r.body.project).toEqual({ title: "herdr-gh-sync sandbox", number: 5, url: "https://github.com/users/Tiago-0liveira/projects/5" });
   const status = r.body.fields.find((f: any) => f.name === "Status");
@@ -164,7 +164,7 @@ test("admin can add and revoke users; the new token works", async () => {
   const h = makeHub();
   const r = await h.call("POST", "/users", h.tokens.admin, { name: "linux-box", role: "write", owner: "Tiago-0liveira" });
   expect(r.status).toBe(201);
-  expect((await h.call("GET", "/meta", r.body.token)).body.me).toEqual({ name: "linux-box", role: "write", owner: "Tiago-0liveira" });
+  expect((await h.call("GET", "/meta", r.body.token)).body.me).toEqual({ name: "linux-box", role: "write", owner: "Tiago-0liveira", needsYou: [] });
   expect((await h.call("POST", "/users", h.tokens.write, { name: "x", role: "read" })).status).toBe(403);
   expect((await h.call("DELETE", "/users/linux-box", h.tokens.admin)).status).toBe(200);
   expect((await h.call("GET", "/meta", r.body.token)).status).toBe(401);
@@ -216,4 +216,22 @@ test("GET /workers lists a claim made by start", async () => {
 });
 test("ROUTES has the v2 read endpoints", () => {
   for (const r of ["GET /labels", "GET /users", "GET /workers"]) expect(ROUTES).toContain(r);
+});
+
+test("GET /issues takes a repeated label (AND), label=none, assignee=none and worker=any", async () => {
+  const h = makeHub();
+  h.store.editIssue("13", { labels: ["chore", "bug"] }, "tiago", 1);
+  const q = async (s: string) => (await h.call("GET", `/issues?${s}`, h.tokens.read)).body.map((i: any) => i.id);
+  expect(await q("label=bug&label=chore")).toEqual(["13"]);
+  expect(await q("label=none")).toEqual(["7"]);
+  expect(await q("assignee=none")).toEqual(["7", "12", "13"]);
+  await h.call("POST", "/issues/12/start", h.tokens.mbp, { agent: "claude-1" });
+  expect(await q("worker=any")).toEqual(["12"]);
+});
+test("GET /meta carries me.needsYou", async () => {
+  const h = makeHub();
+  h.store.editIssue("12", { title: "x" }, "tiago", 1);
+  h.store.markChanges([h.store.pendingChanges()[0]!.id], "failed", "nope");
+  const r = await h.call("GET", "/meta", h.tokens.admin);
+  expect(r.body.me).toMatchObject({ name: "tiago", needsYou: ["12"] });
 });

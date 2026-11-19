@@ -103,13 +103,15 @@ function commentBody(body: any): string {
 
 const TABLE: Route[] = [
   { method: "GET", path: "/meta", role: "read", handler: (d, c) => ok({
-    me: c.me, repo: d.options.repo(), project: d.options.project(),
+    me: { ...c.me, needsYou: d.store.needsYou(c.me.name) }, repo: d.options.repo(), project: d.options.project(),
     fields: d.options.fieldDefs().map((f) => ({ name: f.name, dataType: f.dataType, options: f.options.map((o) => ({ name: o.name, color: o.color })) })),
     assignable: d.options.assignable(), labels: d.options.labels(), milestones: d.options.milestones(),
   }) },
   { method: "GET", path: "/issues", role: "read", handler: (d, c) => {
-    const q = c.url.searchParams, f: Record<string, string> = {};
-    for (const k of ["status", "assignee", "label", "worker", "q"]) { const v = q.get(k); if (v) f[k] = v; }
+    const q = c.url.searchParams, f: Record<string, string | string[]> = {};
+    for (const k of ["status", "assignee", "worker", "q"]) { const v = q.get(k); if (v) f[k] = v; }
+    const labels = q.getAll("label").filter(Boolean);
+    if (labels.length) f.label = labels;
     return ok(d.store.listIssues(f));
   } },
   { method: "POST", path: "/issues", role: "write", handler: (d, c) => {

@@ -190,3 +190,63 @@ test("links touching an issue are returned and setLinks queues one link change",
   expect(s.linkBase("I_1")).toEqual([{ kind: "parent", from: "I_1", to: "I_2" }]);
   expect(s.pendingChanges().map((c) => c.field)).toEqual(["link"]);
 });
+
+function filterable() {
+  const s = new Store(":memory:", { now: () => new Date("2026-11-19T10:00:00Z") });
+  s.upsertFromGitHub(ghIssue(1, { labels: ["bug", "area:core"], assignees: ["ana"], projectFields: { Status: "Ready", Worker: "mbp/claude-1" } }), { asBase: true });
+  s.upsertFromGitHub(ghIssue(2, { labels: ["bug"], projectFields: { Status: "Ready" } }), { asBase: true });
+  s.upsertFromGitHub(ghIssue(3, { labels: [], title: "Unlabeled thing", projectFields: { Status: "Ready" } }), { asBase: true });
+  return s;
+}
+const ids = (l: { id: string }[]) => l.map((i) => i.id);
+
+test("label filter with several labels returns only issues that have all of them", () => {
+  expect(ids(filterable().listIssues({ label: ["bug", "area:core"] }))).toEqual(["1"]);
+  expect(ids(filterable().listIssues({ label: ["bug"] }))).toEqual(["1", "2"]);
+});
+test("label none returns unlabeled issues; assignee none returns unassigned; worker any returns claimed", () => {
+  const s = filterable();
+  expect(ids(s.listIssues({ label: ["none"] }))).toEqual(["3"]);
+  expect(ids(s.listIssues({ assignee: "none" }))).toEqual(["2", "3"]);
+  expect(ids(s.listIssues({ worker: "any" }))).toEqual(["1"]);
+});
+test("filter values combine with q", () => {
+  expect(ids(filterable().listIssues({ label: ["none"], q: "unlabeled" }))).toEqual(["3"]);
+  expect(ids(filterable().listIssues({ label: ["bug"], q: "unlabeled" }))).toEqual([]);
+});
+
+test("needsYou lists an open issue after this user's push failed, and drops it after a re-edit is pushed", () => {
+  const s = seeded();
+  s.editIssue("12", { Status: "Gone" }, "tiago", 1);
+  const [c] = s.pendingChanges();
+  s.markChanges([c!.id], "failed", "unknown option Gone");
+  expect(s.needsYou("tiago")).toEqual(["12"]);
+  s.editIssue("12", { Status: "Done" }, "tiago", 2);
+  expect(s.needsYou("tiago")).toEqual(["12"]);
+  const [d] = s.pendingChanges();
+  s.markChanges([d!.id], "pushed");
+  expect(s.needsYou("tiago")).toEqual([]);
+});
+test("needsYou counts a transient error on this user's change", () => {
+  const s = seeded();
+  s.editIssue("12", { title: "t2" }, "tiago", 1);
+  const [c] = s.pendingChanges();
+  s.markChanges([c!.id], "pending", "network down", { nextTryAt: null });
+  expect(s.needsYou("tiago")).toEqual(["12"]);
+});
+test("another user's error does not count for needsYou", () => {
+  const s = seeded();
+  s.editIssue("12", { Status: "Gone" }, "jma", 1);
+  s.markChanges([s.pendingChanges()[0]!.id], "failed", "x");
+  expect(s.needsYou("tiago")).toEqual([]);
+  expect(s.needsYou("jma")).toEqual(["12"]);
+});
+test("needsYou counts errors of a machine token the user owns, and skips closed issues", () => {
+  const s = seeded();
+  s.putUser({ name: "mbp", hash: "h", role: "write", owner: "tiago" });
+  s.upsertFromGitHub(ghIssue(13, { state: "CLOSED", projectFields: { Status: "Done" } }), { asBase: true });
+  s.editIssue("12", { title: "a" }, "mbp", 1);
+  s.editIssue("13", { title: "b" }, "tiago", 1);
+  for (const c of s.pendingChanges()) s.markChanges([c.id], "failed", "x");
+  expect(s.needsYou("tiago")).toEqual(["12"]);
+});
