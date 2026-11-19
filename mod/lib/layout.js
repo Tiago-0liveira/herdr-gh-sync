@@ -4,6 +4,11 @@ export function breakpoint(w) {
   return w < 300 ? "narrow" : w < 460 ? "default" : w < 760 ? "wide" : "board";
 }
 
+/** The Board tab's detail pane width: none below 1100, else clamp(w × 0.32, 420, 520). */
+export function detailPane(w) {
+  return w < 1100 ? null : Math.max(420, Math.min(520, Math.round(w * 0.32)));
+}
+
 export function heightMode(h) {
   return h < 260 ? "tiny" : h < 420 ? "short" : "full";
 }

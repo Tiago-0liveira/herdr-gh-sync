@@ -195,6 +195,7 @@ export function openAction(id) { return { name: `herdr-gh-sync.open:${id}` }; }
 export function commandAction(cmd, role) {
   const c = parseCommand(cmd);
   if (c.name === "focus") return { kind: "focus" };
+  if (c.name === "board") return role === "main" ? { kind: "boardTab" } : null;
   if (c.name === "open" && c.issue && (role === "main" || role === "board")) return { kind: "open", id: c.issue };
   return null;
 }

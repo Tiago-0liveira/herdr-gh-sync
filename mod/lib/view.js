@@ -80,13 +80,14 @@ export function sectionView(section, { folded, doneBadge = 0 }) {
 }
 
 /** Which header pieces show. */
-export function headerView({ view, bp, h, filtersActive = 0, sync, connection, split = false }) {
+export function headerView({ view, bp, h, filtersActive = 0, sync, connection, split = false, boardButton = false }) {
   let icons;
+  const tab = boardButton ? ["boardTab"] : [];
   if (view.kind === "issue") icons = split ? ["sync", "more"] : ["back", "sync", "openBeside", "more"];
   else if (view.kind === "settings") icons = ["back"];
-  else if (bp === "board") icons = ["agents", "plus", "settings"];
-  else if (bp === "wide") icons = ["plus", "settings"];
-  else icons = [...(bp === "narrow" || h < 260 ? ["search"] : []), "filter", "plus", "settings"];
+  else if (bp === "board") icons = ["agents", ...tab, "plus", "settings"];
+  else if (bp === "wide") icons = [...tab, "plus", "settings"];
+  else icons = [...(bp === "narrow" || h < 260 ? ["search"] : []), "filter", ...tab, "plus", "settings"];
   return {
     icons, filterCount: filtersActive, connection,
     cycle: !sync ? "none" : h < 420 ? "dot" : "strip",

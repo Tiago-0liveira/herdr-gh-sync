@@ -1,5 +1,5 @@
 // The 42 px pane header: title + subtitle and icon buttons, or the issue header.
-import { div, h_flex, iconButton, idText, syncBadge, bang, spinner } from "./kit.js";
+import { div, h_flex, icon, iconButton, idText, syncBadge, bang, spinner } from "./kit.js";
 import { connDot } from "./cycle.js";
 
 const TIPS = { search: "Search ( / )", filter: "Filters ( f )", plus: "New issue ( n )", settings: "Settings ( ⌘, )", back: "Back ( Esc )", openBeside: "Open beside ( ⇧↵ )", more: "More", agents: "My agents" };
@@ -27,6 +27,12 @@ export function header(s, h, o) {
   }
   for (const name of icons) {
     if (name === "back") continue;
+    if (name === "boardTab") {
+      bar = bar.child(h_flex().id("hd-board").h(24).px(6).gap(4).flex_none().items_center().rounded(s.rad(6)).cursor_pointer().text_size(s.ts(12)).text_color(s.r.textMuted)
+        .hover((x) => x.bg(s.r.rowHover).text_color(s.r.text)).on_click((e, cx) => o.onIcon("boardTab", e, cx))
+        .child(icon(s, "board", 14, null)).child("Board").tooltip("Open the Board tab ( B )"));
+      continue;
+    }
     if (name === "agents") {
       bar = bar.child(h_flex().id("hd-agents").h(24).px(6).gap(4).items_center().rounded(s.rad(6)).cursor_pointer().text_size(s.ts(12)).text_color(s.r.textMuted)
         .hover((x) => x.bg(s.r.rowHover).text_color(s.r.text)).on_click((e, cx) => o.onIcon("agents", e, cx))

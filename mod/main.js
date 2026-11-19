@@ -30,6 +30,9 @@ import { TextPopup, NewIssueDialog } from "./ui/editors.js";
 import { actions } from "./actions.js";
 import { myAgents, myAgentsHeight } from "./ui/agents.js";
 import { settingsPane } from "./ui/settings.js";
+import { ButtonCopy, tabs } from "./tabs.js";
+import { issuesButton } from "./ui/button.js";
+import { buttonView } from "./lib/board-tab.js";
 
 /** on_size_change reports logical px; Task 1 could not measure zoom (see the plan's Deviations). */
 const WIDTH_INCLUDES_ZOOM = true;
@@ -43,6 +46,7 @@ class Pane extends View {
     this.size = { width: 340, height: 800 };
     if (this.role === "menu") { this.popup = this.props.kind === "text" ? new TextPopup(this.handle) : new PopupCopy(cx, this.handle); return; }
     if (this.role === "dialog") { this.popup = new NewIssueDialog(this.handle); return; }
+    if (this.role === "button") { this.button = new ButtonCopy(cx); return; }
     this.owner = `${this.role}-${Math.random().toString(36).slice(2, 10)}`;
     this.nav = createNav();
     if (this.role === "split") this.nav.push({ kind: "issue", id: String(this.props.issue) });
@@ -65,6 +69,7 @@ class Pane extends View {
     cx.timer.every(60_000, (cx) => { this.model.tick(); this.washComment = null; this.now = Date.now(); cx.notify(); });
     cx.timer.every(10_000, (cx) => this.loadConfig(cx)); // a local file; follows `hgs login` to another hub
     this.loadConfig(cx);
+    if (this.role === "board") this.registerBoardTab();
     this.resolveHosts(cx);
     this.commands(cx);
   }
@@ -75,6 +80,7 @@ class Pane extends View {
       for (;;) {
         const a = commandAction(await nextCommand(), this.role);
         if (a?.kind === "focus") this.handle?.focus();
+        else if (a?.kind === "boardTab") this.openBoardTab();
         else if (a?.kind === "open") { this.nav.push({ kind: "issue", id: a.id }); this.handle.focus(); }
         cx.notify();
       }
@@ -234,6 +240,7 @@ class Pane extends View {
 
   render(cx) {
     if (this.role === "menu" || this.role === "dialog") return this.popup.render(style());
+    if (this.role === "button") return this.button.render();
     if (checking() && this.role === "main") return this.gallery(cx);
     return this.renderPane(cx);
   }
@@ -264,7 +271,9 @@ class Pane extends View {
     ];
     Object.assign(this, keep);
     const s = style();
-    return v_flex().id("gallery").children(panes).children(this.samplePopups.map((p) => v_flex().w(280).h(300).child(p.render(s))));
+    const buttons = [{ panelShown: true, active: "issues", connection: "live" }, { needsYou: 2, connection: "live" }, { connection: "unreachable" }]
+      .map((o) => v_flex().w(92).h(42).flex_none().child(issuesButton(s, buttonView({ panelShown: false, active: null, sync: null, ...o }), () => {})));
+    return v_flex().id("gallery").children(buttons).children(panes).children(this.samplePopups.map((p) => v_flex().w(280).h(300).child(p.render(s))));
   }
 
   renderPane(cx) {
@@ -276,7 +285,7 @@ class Pane extends View {
     const screen = screenFor({ connection: this.connection, hasSnapshot: this.model.hasSnapshot, view });
     L.bp = screenBreakpoint(L.w, this.role, screen);
     const sync = this.model.sync;
-    const h = headerView({ view, bp: L.bp, h: L.h, filtersActive: activeFilters(this.filters), sync: screen === "board" || screen === "issue" ? sync : null, connection: this.connection, split: this.role === "split" });
+    const h = headerView({ view, bp: L.bp, h: L.h, filtersActive: activeFilters(this.filters), sync: screen === "board" || screen === "issue" ? sync : null, connection: this.connection, split: this.role === "split", boardButton: this.role === "main" });
     const bannerList = this.model.hasSnapshot ? bannerView(sync, this.connection, L.h, { copyAt: this.copyAt, retryIn: this.retryIn }) : [];
     const title = this.model.meta?.project?.title || "herdr-gh-sync";
     const agentsV = this.agentsView(L);
@@ -452,6 +461,7 @@ class Pane extends View {
       return true;
     }
     if (a === "settings") { this.openSettings(); return true; }
+    if (a === "boardTab") { if (this.role === "main") this.openBoardTab(); return true; }
     return false;
   }
 
@@ -538,6 +548,7 @@ class Pane extends View {
     else if (name === "plus") this.newIssue(null, cx);
     else if (name === "more") { const v = this.nav.top(); if (v.kind === "issue") this.rowMenu(v.id, _e, cx); }
     else if (name === "search") { this.searchOpen = true; this.search.focus(); }
+    else if (name === "boardTab") this.openBoardTab();
     cx.notify();
   }
 
@@ -570,5 +581,5 @@ class Pane extends View {
   }
 }
 
-Object.assign(Pane.prototype, actions);
+Object.assign(Pane.prototype, actions, tabs);
 export default Pane;
