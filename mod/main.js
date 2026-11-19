@@ -276,7 +276,8 @@ class Pane extends View {
       this.role = "main"; this.detailId = null;
       return el;
     };
-    panes.push(tab(1500, 800, null, "108"), tab(900, 700, null), tab(900, 700, { kind: "issue", id: "13" }));
+    panes.push(tab(1500, 800, null, "108"), tab(760, 600, null), tab(900, 700, { kind: "issue", id: "13" }));
+    this.viewOverride = "board"; panes.push(tab(900, 700, null)); this.viewOverride = undefined;
     Object.assign(this, keep);
     const s = style();
     const buttons = [{ panelShown: true, active: "issues", connection: "live" }, { needsYou: 2, connection: "live" }, { connection: "unreachable" }]

@@ -1,8 +1,11 @@
 // The Board tab copy (props.board): header rows, the main view (columns, or the table of §6a), the
 // in-tab detail pane at ≥ 1100, and the issue in place below that (pane-design.md §6, §6a, §7).
 // Mixed into the Pane class; the decisions are in ./lib/board-tab.js and ./lib/layout.js.
-import { settings } from "herdr";
+import { settings, shared, setShared } from "herdr";
 import { boardBody, boardHeaderView } from "./lib/board-tab.js";
+import { tableView, tableKey, toggleFold, boardViewOf, nextBoardView } from "./lib/table.js";
+import { syncTooltip } from "./lib/format.js";
+import { table, viewSwitch } from "./ui/table.js";
 import { screenFor, bannerView, isEmptyResult } from "./lib/view.js";
 import { boardRows } from "./lib/nav.js";
 import { screenBreakpoint, heightMode, logicalSize, columns as columnWidth } from "./lib/layout.js";
@@ -13,7 +16,47 @@ import { banners } from "./ui/banner.js";
 import { columns } from "./ui/columns.js";
 import * as states from "./ui/states.js";
 
+const personal = (name, cfg, me) => `herdr-gh-sync.${name}/${cfg?.hubUrl ?? ""}/${me ?? ""}`;
+
 export const boardTab = {
+  // ---------------------------------------------------------------- Table view (§6a)
+
+  boardViewKind() { return boardViewOf(this.viewOverride ?? shared(personal("boardView", this.cfg, this.model.me)) ?? this.localView); },
+  toggleBoardView() { this.setBoardView(nextBoardView(this.boardViewKind())); },
+  setBoardView(v) { if (this.model.me) setShared(personal("boardView", this.cfg, this.model.me), v); else this.localView = v; },
+  tableFolds() { return shared(personal("tableFolds", this.cfg, this.model.me)) ?? this.localFolds ?? {}; },
+  setTableFolds(f) { if (this.model.me) setShared(personal("tableFolds", this.cfg, this.model.me), f); else this.localFolds = f; },
+
+  viewSwitchEl() {
+    return viewSwitch(this.styleNow, this.boardViewKind(), (v, cx) => { this.setBoardView(v); cx.notify(); });
+  },
+
+  tableEl(s, M, cx) {
+    const tv = tableView(this.model.all(), this.model.meta, { width: M.w, folds: this.tableFolds(), filters: this.filters ?? {}, selected: this.nav.board.selection, isFresh: (id) => this.model.isFresh(id) });
+    this.tableRows = tv.rows;
+    return table(s, tv, {
+      width: M.w, height: Math.max(80, M.h),
+      onOpen: (id, e, cx) => this.openFromTab(id, e, cx),
+      onFold: (r, cx) => { this.setTableFolds(toggleFold(this.tableFolds(), r)); cx.notify(); },
+      onPick: (id, field, e, cx) => { const i = this.model.issue(id); if (i) this.editField?.(i, field, false, cx); },
+      onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx), onNew: (e, cx) => this.newIssue?.(null, cx),
+      syncTip: (r) => { const i = this.model.issue(r.key); return i ? syncTooltip(i, this.now, this.model.sync?.nextCycleAt) : ""; },
+    });
+  },
+
+  /** ↑↓ ←→ Home End and Space in the table; true when handled. */
+  tableKeyAction(a) {
+    const rows = this.tableRows ?? [];
+    const sel = this.nav.board.selection;
+    const act = a === "fold" ? (rows.find((r) => r.key === sel)?.chevron === "open" ? "left" : "right") : a;
+    if (!["down", "up", "left", "right", "first", "last"].includes(act)) return false;
+    const k = tableKey(rows, sel, act);
+    if (k?.select) { this.nav.board.selection = k.select; this.model.clearFresh(k.select); this.followSelection(); }
+    const target = k?.fold ?? k?.unfold;
+    if (target) { const r = rows.find((x) => x.key === target); if (r) this.setTableFolds(toggleFold(this.tableFolds(), r)); }
+    return true;
+  },
+
   renderBoardTab(cx) {
     const s = style(this.styleOverride);
     this.styleNow = s;
@@ -109,7 +152,8 @@ export const boardTab = {
     const sel = this.nav.board.selection;
     if (a === "open" && sel && !sel.startsWith("§")) { this.openFromTab(sel, null, cx); return true; }
     if (a === "escape" && this.detailId) { this.detailId = null; return true; }
-    if (a === "toggleView" && this.toggleBoardView) { this.toggleBoardView(); return true; }
+    if (a === "toggleView") { this.toggleBoardView(); return true; }
+    if (this.boardViewKind() === "table" && this.tableKeyAction(a)) return true;
     return false;
   },
 

@@ -5,6 +5,26 @@ const ISSUE_EVENTS = new Set(["issue.updated", "issue.created", "comment.created
 const FRESH_MS = 60_000;
 const DONE = "Done";
 
+/** The filter rule; it mirrors the hub's GET /issues (every set filter must hold). */
+export function matchesFilters(issue, f = {}) {
+  const fl = issue.fields;
+  if (f.assignee) {
+    const as = fl.assignees ?? [];
+    if (f.assignee === "none" ? as.length > 0 : !as.includes(f.assignee)) return false;
+  }
+  if (f.label && !(fl.labels ?? []).includes(f.label)) return false;
+  if (f.worker) {
+    const w = fl.Worker ?? issue.claim?.worker ?? null;
+    if (f.worker === "any" ? !w : w !== f.worker) return false;
+  }
+  if (f.q) {
+    const q = f.q.toLowerCase();
+    const hay = `${issue.number != null ? `#${issue.number}` : ""} ${issue.id}\n${fl.title ?? ""}\n${fl.body ?? ""}`.toLowerCase();
+    if (!hay.includes(q)) return false;
+  }
+  return true;
+}
+
 export function createModel({ me = null, owner = me, now = () => Date.now() } = {}) {
   let issues = new Map(); // insertion order is board order; ids never change (L-3 stays L-3)
   let meta = null;
@@ -45,24 +65,7 @@ export function createModel({ me = null, owner = me, now = () => Date.now() } = 
     all: () => [...issues.values()],
     statusOptions: () => meta?.fields?.find((f) => f.name === "Status")?.options ?? [],
 
-    matches(issue, f) {
-      const fl = issue.fields;
-      if (f.assignee) {
-        const as = fl.assignees ?? [];
-        if (f.assignee === "none" ? as.length > 0 : !as.includes(f.assignee)) return false;
-      }
-      if (f.label && !(fl.labels ?? []).includes(f.label)) return false;
-      if (f.worker) {
-        const w = fl.Worker ?? issue.claim?.worker ?? null;
-        if (f.worker === "any" ? !w : w !== f.worker) return false;
-      }
-      if (f.q) {
-        const q = f.q.toLowerCase();
-        const hay = `${issue.number != null ? `#${issue.number}` : ""} ${issue.id}\n${fl.title ?? ""}\n${fl.body ?? ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    },
+    matches: (issue, f) => matchesFilters(issue, f),
 
     sections(f = {}) {
       const opts = m.statusOptions();
