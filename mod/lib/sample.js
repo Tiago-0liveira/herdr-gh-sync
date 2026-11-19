@@ -26,3 +26,5 @@ export const SAMPLE_ISSUES = [
   issue("L-3", "Hub-born issue", "Backlog", { sync: sync("pending", { matchedAt: null, pendingFields: ["create"] }) }),
   issue(1, "Done thing", "Done"),
 ];
+// Enough rows that the check also builds the virtual list (over 60 rows).
+for (let n = 200; n < 262; n++) SAMPLE_ISSUES.push(issue(n, `Backlog item ${n}`, "Backlog", n % 3 ? {} : { fields: { Size: "S", labels: ["chore"] } }));

@@ -167,3 +167,20 @@ test("who I am can be set after the first /meta", () => {
   expect(m.isFresh("1")).toBe(false);
   expect(m.myClaims().map((i) => i.id)).toEqual(["2"]);
 });
+
+test("parent, children and sub-issue progress come from parent links", () => {
+  const link = { kind: "parent", from: "I_1", to: "I_2" }, link2 = { kind: "parent", from: "I_1", to: "I_3" };
+  const { m } = model([
+    hubIssue(1, { links: [link, link2, { kind: "blocked_by", from: "I_4", to: "I_1" }] }), // the hub lists a link on both ends
+    hubIssue(2, { links: [link], fields: { Status: "Done" } }),
+    hubIssue(3, { links: [link2], fields: { state: "OPEN" } }),
+    hubIssue(4, { links: [{ kind: "blocked_by", from: "I_4", to: "I_1" }] }),
+  ]);
+  expect(m.children(m.issue("1")).map((i) => i.id)).toEqual(["2", "3"]);
+  expect(m.progress(m.issue("1"))).toEqual({ done: 1, total: 2 });
+  expect(m.progress(m.issue("2"))).toBeNull();
+  expect(m.parent(m.issue("2")).id).toBe("1");
+  expect(m.parent(m.issue("4"))).toBeNull();
+  expect(m.linksOf(m.issue("4"))).toEqual([{ kind: "blocked_by", label: "Blocked by", issue: m.issue("1") }]);
+  expect(m.linksOf(m.issue("1"))).toEqual([{ kind: "blocks", label: "Blocks", issue: m.issue("4") }]);
+});

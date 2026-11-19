@@ -93,6 +93,36 @@ export function createModel({ me = null, owner = me, now = () => Date.now() } = 
         .sort((a, b) => Date.parse(b.claim.since) - Date.parse(a.claim.since));
     },
 
+    byNode(node) {
+      for (const i of issues.values()) if (i.nodeId === node) return i;
+      return null;
+    },
+    children(issue) {
+      return issue.links.filter((l) => l.kind === "parent" && l.from === issue.nodeId).map((l) => m.byNode(l.to)).filter(Boolean);
+    },
+    parent(issue) {
+      const l = issue.links.find((x) => x.kind === "parent" && x.to === issue.nodeId);
+      return l ? m.byNode(l.from) : null;
+    },
+    progress(issue) {
+      const kids = m.children(issue);
+      if (!kids.length) return null;
+      return { done: kids.filter((k) => k.fields.Status === DONE || k.fields.state === "CLOSED").length, total: kids.length };
+    },
+    /** Blocked by / Blocks / Relates to rows (parent links are the sub-issue section's). */
+    linksOf(issue) {
+      const out = [];
+      for (const l of issue.links) {
+        if (l.kind === "parent") continue;
+        const mine = l.from === issue.nodeId;
+        const other = m.byNode(mine ? l.to : l.from);
+        if (!other) continue;
+        const kind = l.kind === "relates_to" ? "relates_to" : mine ? "blocked_by" : "blocks";
+        out.push({ kind, label: { blocked_by: "Blocked by", blocks: "Blocks", relates_to: "Relates to" }[kind], issue: other });
+      }
+      return out;
+    },
+
     isFresh: (id) => fresh.has(id),
     freshIds: () => [...fresh.keys()],
     clearFresh(id) { return fresh.delete(id); },

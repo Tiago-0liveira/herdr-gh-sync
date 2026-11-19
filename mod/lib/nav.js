@@ -46,3 +46,34 @@ export function createPicks(ownerId) {
     cancel(nonce) { pending.delete(nonce); },
   };
 }
+
+// ------------------------------------------------------------------ the stacked board's keyboard rows
+
+export const headerKey = (status) => `§${status ?? ""}`;
+
+/** Flat rows in display order: a header per section, then its issues (or "No issues"); folded → header only. */
+export function boardRows(sections, folds) {
+  const rows = [];
+  for (const s of sections) {
+    const key = s.status ?? "__none";
+    rows.push({ kind: "header", key: headerKey(s.status), status: s.status, section: s });
+    if (folds.has(key)) continue;
+    if (!s.issues.length) rows.push({ kind: "empty", key: `empty:${s.status}`, status: s.status });
+    for (const i of s.issues) rows.push({ kind: "issue", key: i.id, id: i.id, status: s.status, issue: i });
+  }
+  return rows;
+}
+
+/** The next selection (an issue id, or a header key after ←) for down / up / first / last / left. */
+export function moveSelection(rows, sel, action) {
+  const issues = rows.filter((r) => r.kind === "issue");
+  if (!issues.length) return sel;
+  const at = rows.findIndex((r) => r.key === sel);
+  if (action === "first") return issues[0].key;
+  if (action === "last") return issues.at(-1).key;
+  if (at < 0) return action === "up" ? issues.at(-1).key : issues[0].key;
+  if (action === "left") return rows[at].kind === "issue" ? headerKey(rows[at].status) : sel;
+  if (action === "down") return rows.slice(at + 1).find((r) => r.kind === "issue")?.key ?? (rows[at].kind === "issue" ? sel : issues.at(-1).key);
+  if (action === "up") return [...rows.slice(0, at)].reverse().find((r) => r.kind === "issue")?.key ?? (rows[at].kind === "issue" ? sel : issues[0].key);
+  return sel;
+}

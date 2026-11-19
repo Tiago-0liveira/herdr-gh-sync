@@ -7,21 +7,25 @@ import { WebSocket } from "websocket";
 import { createApi, parseConfig, AuthError, UnreachableError } from "./lib/api.js";
 import { createLive, wsUrl } from "./lib/live.js";
 import { createModel } from "./lib/model.js";
-import { createNav, createPicks } from "./lib/nav.js";
+import { createNav, createPicks, boardRows, moveSelection, headerKey } from "./lib/nav.js";
+import { keyAction } from "./lib/keys.js";
+import { matchAgent, agentTooltip } from "./lib/agents.js";
 import { breakpoint, heightMode, unzoom } from "./lib/layout.js";
-import { bannerView, headerView, screenFor } from "./lib/view.js";
-import { cycleStrip as cycleText, issueId } from "./lib/format.js";
+import { bannerView, headerView, screenFor, rowView, sectionView } from "./lib/view.js";
+import { cycleStrip as cycleText, syncTooltip } from "./lib/format.js";
 import { SAMPLE_ISSUES, SAMPLE_META, SAMPLE_SYNC } from "./lib/sample.js";
 import { style, v_flex, div } from "./ui/kit.js";
 import { header } from "./ui/header.js";
 import { cycleStrip } from "./ui/cycle.js";
 import { banners } from "./ui/banner.js";
 import * as states from "./ui/states.js";
+import { board } from "./ui/board.js";
 
 /** on_size_change reports logical px; Task 1 could not measure zoom (see the plan's Deviations). */
 const WIDTH_INCLUDES_ZOOM = true;
 const CONFIG = () => `${home()}/.config/herdr-gh-sync/config.json`;
 export const PICK_KEY = "herdr-gh-sync.pick";
+const perPerson = (name, cfg, me) => `herdr-gh-sync.${name}/${cfg?.hubUrl ?? ""}/${me ?? ""}`;
 
 export default class Pane extends View {
   init(p, cx) {
@@ -104,7 +108,7 @@ export default class Pane extends View {
       this.model.seq = seq;
       this.model.sync = sync;
       this.copyAt = Date.now();
-      this.onSnapshot?.();
+      if (!shared(this.doneSeenKey())) setShared(this.doneSeenKey(), new Date().toISOString());
     } catch (e) {
       if (e instanceof AuthError) this.setConn("refused");
       else if (!(e instanceof UnreachableError)) console.log(`herdr-gh-sync: snapshot failed: ${e.message}`);
@@ -128,6 +132,8 @@ export default class Pane extends View {
     });
   }
 
+  doneSeenKey() { return perPerson("doneSeen", this.cfg, this.model.me); }
+
   login() { run("terminal.open", { argv: ["hgs", "login"], place: "down" }); }
 
   async close() { this.stopLive(); }
@@ -150,13 +156,91 @@ export default class Pane extends View {
     const title = this.model.meta?.project?.title || "herdr-gh-sync";
     let root = v_flex().id("root").size_full().min_h(0).overflow_hidden().bg(s.r.paneBg).text_color(s.r.text).text_size(s.ts(13))
       .on_size_change((size, cx) => { this.size = size; cx.notify(); })
-      .track_focus(this.handle);
+      .track_focus(this.handle)
+      .on_key_down((e, cx) => this.onKey(e, cx));
     if (this.role === "main") root = root.rounded(s.rad(10)).border_1().border_color(s.r.divider);
     return root
       .child(header(s, h, { title, subtitle: "· Board", onIcon: (name, e, cx) => this.onIcon(name, e, cx), cycleTip: sync ? cycleText(sync, "wide", this.now) : "" }))
       .when(h.cycle === "strip", (x) => x.child(cycleStrip(s, cycleText(sync, L.bp, this.now), this.connection)))
       .child(banners(s, bannerList))
-      .child(this.body(s, screen, L, cx));
+      .child(this.body(s, screen, L, { used: 44 + (h.cycle === "strip" ? 28 : 0) + bannerList.reduce((n, b) => n + (b.oneLine ? 28 : 52), 0) }, cx));
+  }
+
+  // ------------------------------------------------------------------ board
+
+  boardItems(L) {
+    const sections = this.model.sections(this.filters ?? {});
+    const folds = this.nav.board.folds;
+    const all = agents();
+    const seen = shared(this.doneSeenKey());
+    const sel = this.nav.board.selection;
+    this.rows = boardRows(sections, folds);
+    const me = this.model.me;
+    return this.rows.map((r) => {
+      if (r.kind === "header") return { kind: "header", key: r.key, selected: sel === r.key, sv: sectionView(r.section, { folded: folds.has(r.status ?? "__none"), doneBadge: this.model.doneBadge(seen) }) };
+      if (r.kind === "empty") return r;
+      const i = r.issue;
+      const agent = i.claim ? matchAgent(i.claim, all, this.hostnames) : null;
+      const parent = this.model.parent(i);
+      const rv = rowView(i, { bp: L.bp, width: L.w, me, agent, now: this.now, progress: this.model.progress(i), parent: parent ? { id: `#${parent.number ?? parent.id}`, title: parent.fields.title } : null, fresh: this.model.isFresh(i.id), selected: sel === i.id });
+      return { kind: "issue", key: i.id, rv, tips: { sync: syncTooltip(i, this.now, this.model.sync?.nextCycleAt), worker: i.claim ? agentTooltip(i.claim, me, agent) : null } };
+    });
+  }
+
+  fold(status, cx) {
+    const key = status ?? "__none";
+    const f = this.nav.board.folds;
+    if (f.has(key)) { f.delete(key); if (status === "Done") setShared(this.doneSeenKey(), new Date().toISOString()); }
+    else f.add(key);
+    cx.notify();
+  }
+
+  open(id, cx, beside = false) {
+    if (beside) { run("pane.split", { direction: "right", mod: "herdr-gh-sync", props: { issue: id } }); return; }
+    this.nav.board.selection = id;
+    this.model.clearFresh(id);
+    this.nav.push({ kind: "issue", id });
+    cx.notify();
+  }
+
+  editing() { return false; }
+
+  onKey(e, cx) {
+    const view = this.nav.top();
+    const a = keyAction(view, e, { editing: this.editing() });
+    if (!a) return;
+    if (this.boardKey(view, a, cx) === false) return;
+    cx.stop_propagation();
+    cx.notify();
+  }
+
+  /** Board actions; false when the key isn't handled here. */
+  boardKey(view, a, cx) {
+    if (view.kind !== "board") {
+      if (a === "back") { this.nav.back(); return true; }
+      if (a === "settings") { this.nav.push({ kind: "settings" }); return true; }
+      return false;
+    }
+    const b = this.nav.board;
+    if (["down", "up", "first", "last", "left"].includes(a)) {
+      const sel = b.selection;
+      if (a === "left" && sel?.startsWith("§")) { b.folds.add(sel.slice(1) || "__none"); return true; }
+      b.selection = moveSelection(this.rows ?? [], sel, a);
+      if (b.selection && !b.selection.startsWith("§")) this.model.clearFresh(b.selection);
+      return true;
+    }
+    if (a === "right" || a === "fold") {
+      const sel = b.selection;
+      if (!sel?.startsWith("§")) return a === "fold" ? false : true;
+      const status = sel.slice(1) || null;
+      if (a === "right" && !b.folds.has(status ?? "__none")) return true;
+      this.fold(status, cx);
+      return true;
+    }
+    if (a === "open" || a === "openBeside") { if (b.selection && !b.selection.startsWith("§")) this.open(b.selection, cx, a === "openBeside"); return true; }
+    if (a === "escape") { if (this.filters?.q) this.filters = { ...this.filters, q: "" }; else b.selection = null; return true; }
+    if (a === "settings") { this.nav.push({ kind: "settings" }); return true; }
+    return false;
   }
 
   onIcon(name, _e, cx) {
@@ -165,14 +249,18 @@ export default class Pane extends View {
     cx.notify();
   }
 
-  body(s, screen, L, cx) {
+  body(s, screen, L, o, cx) {
     switch (screen) {
       case "signedOut": return states.signedOut(s, () => this.login());
       case "refused": return states.refused(s, () => this.login());
       case "unreachable": return states.unreachable(s, this.retryIn != null ? `Reconnecting · next try in ${this.retryIn} s` : "Reconnecting…");
       case "loading": return states.skeleton(s);
-      default: return v_flex().flex_1().p(14).gap(4).text_color(s.r.textMuted)
-        .children(this.model.all().slice(0, 20).map((i) => div().truncate().child(`${issueId(i)} ${i.fields.title}`)));
+      case "board": return board(s, this.boardItems(L), {
+        height: Math.max(60, L.h - o.used),
+        onFold: (sv, cx) => this.fold(sv.status, cx), onOpen: (id, e, cx) => this.open(id, cx, e?.modifiers?.shift),
+        onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx), onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); },
+      });
+      default: return v_flex().flex_1().p(14).text_color(s.r.textMuted).child(div().child(`Issue ${this.nav.top().id}`));
     }
   }
 }

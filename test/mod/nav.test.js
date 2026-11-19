@@ -70,3 +70,41 @@ test("nonces are unique per request", () => {
   const p = createPicks("a");
   expect(p.request("status", "1", 1, "Status")).not.toBe(p.request("status", "1", 1, "Status"));
 });
+
+import { boardRows, moveSelection, headerKey } from "../../mod/lib/nav.js";
+
+const secs = [
+  { status: "Backlog", count: 2, issues: [{ id: "1" }, { id: "2" }] },
+  { status: "Ready", count: 0, issues: [] },
+  { status: "In progress", count: 1, issues: [{ id: "3" }] },
+  { status: "Done", count: 2, issues: [{ id: "8" }, { id: "9" }] },
+];
+
+test("boardRows: headers, issues, 'No issues' for empty unfolded sections; folded sections show only their header", () => {
+  const rows = boardRows(secs, new Set(["Done"]));
+  expect(rows.map((r) => r.key)).toEqual([headerKey("Backlog"), "1", "2", headerKey("Ready"), "empty:Ready", headerKey("In progress"), "3", headerKey("Done")]);
+  expect(rows.find((r) => r.key === "3")).toMatchObject({ kind: "issue", status: "In progress" });
+});
+
+test("moveSelection walks issues across sections and skips folded ones", () => {
+  const rows = boardRows(secs, new Set(["Done"]));
+  expect(moveSelection(rows, null, "down")).toBe("1");
+  expect(moveSelection(rows, "2", "down")).toBe("3");
+  expect(moveSelection(rows, "3", "down")).toBe("3");
+  expect(moveSelection(rows, "3", "up")).toBe("2");
+  expect(moveSelection(rows, "1", "up")).toBe("1");
+  expect(moveSelection(rows, "2", "first")).toBe("1");
+  expect(moveSelection(rows, "1", "last")).toBe("3");
+  expect(moveSelection(rows, null, "up")).toBe("3");
+});
+
+test("← on a row jumps to its header; ↓ from a header goes to the next issue", () => {
+  const rows = boardRows(secs, new Set());
+  expect(moveSelection(rows, "3", "left")).toBe(headerKey("In progress"));
+  expect(moveSelection(rows, headerKey("In progress"), "down")).toBe("3");
+  expect(moveSelection(rows, headerKey("Done"), "up")).toBe("3");
+});
+
+test("a selection that left the board starts over at the top", () => {
+  expect(moveSelection(boardRows(secs, new Set()), "77", "down")).toBe("1");
+});
