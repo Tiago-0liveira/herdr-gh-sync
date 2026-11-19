@@ -2,7 +2,8 @@
 // `herdr-app do mod.clone '{"name":"pane","as":"hgs-pane"}'` from ~/.config/herdr-app/mods/pane).
 // Installed as mods/hgs-pane by scripts/link-mod.sh; it does not get Herdr's later updates to `pane`.
 // The one change: on herdr-gh-sync's Board tab pane (lib/kind.js headerKind) it draws the board's title
-// bar (renderBoard below). Every other pane gets Herdr's header exactly as shipped.
+// bar (renderBoard below): its name and project on the left, the connection dot and Herdr's own pane
+// buttons on the right. Every other pane gets Herdr's header exactly as shipped.
 //
 // A pane's header, for layouts that frame their panes:
 //   { "tab": "active", "pane": { "header": { "content": { "mod": "hgs-pane" } } } }
@@ -13,7 +14,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { panes, props, run, theme, home, layout, shared } from "herdr";
-import { headerKind, boardBarView, settingsCommand, BOARDS_KEY, HEADS_KEY } from "./lib/kind.js";
+import { headerKind, boardBarView, paneButtons, BOARDS_KEY, HEADS_KEY } from "./lib/kind.js";
 
 // Match the first visible tab frame, including the active child of a stack.
 function paneFrame(node) {
@@ -99,7 +100,8 @@ export default class Pane extends View {
         .child(this.button(t, `ph-x-${pane}`, "close", "pane.close", { pane })));
   }
 
-  /** The Board tab's title bar: issues icon, "Issue board · <Project> · N issues", connection dot, Settings gear. */
+  /** The Board tab's title bar: issues icon, "Issue board · <Project> · N issues", then the connection dot
+   *  and, on hover, Herdr's split, zoom and close buttons (paneButtons), as on any other pane. */
   renderBoard(t, p) {
     const v = boardBarView(shared(HEADS_KEY)?.[p.tab]);
     const pane = p.pane;
@@ -118,22 +120,12 @@ export default class Pane extends View {
       .when(!bottom, el => el.border_b(1))
       .border_color(t.border)
       .text_size(12)
+      .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })
       .on_click(() => run("pane.focus", { pane }))
       .child(svg(v.icon).size(14).flex_none().text_color(t.foreground))
       .child(div().flex_none().font_medium().text_color(t.foreground).child(v.title))
       .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(v.sub ?? ""))
       .child(dot)
-      .child(div()
-        .id(`ph-settings-${pane}`)
-        .p(3)
-        .rounded(4)
-        .text_color(t.dim)
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .tooltip("Settings")
-        .on_click((_e, cx) => {
-          cx.stop_propagation();
-          run(settingsCommand(p.tab));
-        })
-        .child(svg("mods/workspace-chrome/settings.svg").size(14)));
+      .when(this.hovered, el => el.children(paneButtons(p).map((b) => this.button(t, b.id, b.icon, b.command, b.args))));
   }
 }

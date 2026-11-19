@@ -11,11 +11,11 @@ export function boardBody({ w, view, detailId }) {
 }
 
 /** Header rows 1-2 of the Board tab (design §6, §6a). titleBar: the hgs-pane header above shows the
- *  title, count and gear (titleBarShown), so this row leaves them out. */
+ *  title and count (titleBarShown), so this row leaves them out; its gear stays, right of New issue. */
 export function boardHeaderView({ w, title, count, sync, now, titleBar = false }) {
   const wide = w >= 1100;
   return {
-    title: titleBar ? null : title, count: wide && !titleBar ? `${count} ${count === 1 ? "issue" : "issues"}` : null, settings: !titleBar,
+    title: titleBar ? null : title, count: wide && !titleBar ? `${count} ${count === 1 ? "issue" : "issues"}` : null,
     cycle: sync ? cycleStrip(sync, wide ? "board" : "narrow", now) : null,
     searchW: wide ? 320 : w >= 800 ? 240 : 180, wrap: w < 760,
   };

@@ -53,11 +53,12 @@ test("with the detail pane open, columns may shrink to 200 before scrolling", ()
 });
 
 import { boardHeadsUpdate, titleBarShown, HEADS_KEY } from "../../mod/lib/board-tab.js";
-test("with the hgs-pane title bar above it, the Board tab's own row drops the title, count and gear", () => {
+test("with the hgs-pane title bar above it, the Board tab's own row drops the title and count but keeps the gear", () => {
   const h = boardHeaderView({ w: 1500, title: "hgs-sandbox", count: 32, sync: SYNC, now: NOW, titleBar: true });
-  expect(h).toMatchObject({ title: null, count: null, settings: false, searchW: 320, wrap: false });
+  expect(h).toMatchObject({ title: null, count: null, searchW: 320, wrap: false });
+  expect(h).not.toHaveProperty("settings"); // the gear always shows, right of New issue
   expect(h.cycle).toMatch(/^Last cycle/);
-  expect(boardHeaderView({ w: 1500, title: "hgs-sandbox", count: 32, sync: SYNC, now: NOW })).toMatchObject({ title: "hgs-sandbox", count: "32 issues", settings: true });
+  expect(boardHeaderView({ w: 1500, title: "hgs-sandbox", count: 32, sync: SYNC, now: NOW })).toMatchObject({ title: "hgs-sandbox", count: "32 issues" });
 });
 
 const frame = (header, lone = true) => ({ type: "column", children: [{ id: "x", type: "block", content: { tab: "active", pane: { header, lone } } }] });

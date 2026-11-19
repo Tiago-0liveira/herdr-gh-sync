@@ -59,7 +59,7 @@ export const tabs = {
   registerBoardTab() {
     const own = ownBoardTab(focused(), panes(), shared(BOARDS_KEY));
     if (!own) return;
-    this.boardTabId = own.tab; // the hgs-pane gear's settings:<tab> command names it (commandAction)
+    this.boardTabId = own.tab; // keys its herdr-gh-sync.boardHeads entry (reportHead)
     if (own.registry) setShared(BOARDS_KEY, own.registry);
   },
 

@@ -18,7 +18,7 @@ export function boardHeader(s, hv, o) {
       .hover((x) => x.bg(s.r.rowHover).text_color(s.r.text)).on_click((e, cx) => o.onAgents(e, cx))
       .child(`My agents ${o.agentsCount ?? 0}`).child(icon(s, "chevron-down", 11, s.r.sec)))
     .child(button(s, "bt-new", "New issue", (e, cx) => o.onNew(e, cx), { h: 28, icon: "plus", tooltip: "New issue ( n )" }))
-    .when(hv.settings !== false, (x) => x.child(iconButton(s, "bt-settings", "settings", (e, cx) => o.onSettings(e, cx), { tooltip: TIPS.settings })));
+    .child(iconButton(s, "bt-settings", "settings", (e, cx) => o.onSettings(e, cx), { tooltip: TIPS.settings }));
 }
 
 /** "‹ Board · #21 Title": the Board tab's header while an issue replaces the main view (below 1100). */

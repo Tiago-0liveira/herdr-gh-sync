@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { headerKind, boardBarView, settingsCommand, BOARDS_KEY, HEADS_KEY, BOARD_MOD } from "../../mod-header/lib/kind.js";
+import * as kind from "../../mod-header/lib/kind.js";
+import { headerKind, boardBarView, paneButtons, BOARDS_KEY, HEADS_KEY, BOARD_MOD } from "../../mod-header/lib/kind.js";
 import * as boardTab from "../../mod/lib/board-tab.js";
 
 const REG = { sp1: "tbBoard", sp2: "tbOther" };
@@ -27,8 +28,15 @@ test("before the board copy reports, the title bar shows only its name and a con
   expect(boardBarView(undefined)).toMatchObject({ title: "Issue board", sub: null, dot: "connecting" });
 });
 
-test("the gear names its own tab in the command", () => {
-  expect(settingsCommand("tbBoard")).toBe("herdr-gh-sync.settings:tbBoard");
+test("the title bar's right side is Herdr's own pane buttons, shown on hover, with Herdr's commands; no gear", () => {
+  expect(paneButtons({ pane: "p1", zoomed: false })).toEqual([
+    { id: "ph-r-p1", icon: "split-right", command: "pane.split", args: { direction: "right", pane: "p1" } },
+    { id: "ph-d-p1", icon: "split-down", command: "pane.split", args: { direction: "down", pane: "p1" } },
+    { id: "ph-z-p1", icon: "zoom", command: "pane.zoom", args: { pane: "p1" } },
+    { id: "ph-x-p1", icon: "close", command: "pane.close", args: { pane: "p1" } },
+  ]);
+  expect(paneButtons({ pane: "p1", zoomed: true })[2].icon).toBe("unzoom");
+  expect(kind.settingsCommand).toBeUndefined();
 });
 
 test("the header copy and the board copy agree on the shared keys and the mod's name", () => {

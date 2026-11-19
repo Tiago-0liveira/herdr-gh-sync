@@ -82,9 +82,8 @@ class Pane extends View {
   commands(cx) {
     cx.spawn(async (cx) => {
       for (;;) {
-        const a = commandAction(await nextCommand(), this.role, { tab: this.boardTabId });
+        const a = commandAction(await nextCommand(), this.role);
         if (a?.kind === "focus") this.handle?.focus();
-        else if (a?.kind === "settings") { if (this.nav.top().kind !== "settings") this.openSettings(cx); this.handle.focus(); }
         else if (a?.kind === "boardTab") this.openBoardTab();
         else if (a?.kind === "filterMenu") this.openFilterMenu(a.menu);
         else if (a?.kind === "boardView") this.setBoardView(a.view);

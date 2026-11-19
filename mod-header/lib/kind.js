@@ -1,4 +1,5 @@
-// Pure: which header a pane gets, and what the Board tab's title bar shows. No "herdr" imports.
+// Pure: which header a pane gets, and what the Board tab's title bar shows (left: name and project; right:
+// the connection dot, then Herdr's pane buttons). No "herdr" imports.
 // The keys below are written by the herdr-gh-sync mod (mod/lib/board-tab.js); test/mod-header checks they match.
 export const BOARDS_KEY = "herdr-gh-sync.boards"; // { [spaceId]: tabId }
 export const HEADS_KEY = "herdr-gh-sync.boardHeads"; // { [tabId]: { title, count, connection } }
@@ -21,5 +22,14 @@ export function boardBarView(head) {
   };
 }
 
-/** The gear's command: only the board copy in that tab takes it (mod/lib/nav.js commandAction). */
-export function settingsCommand(tab) { return `${BOARD_MOD}.settings:${tab}`; }
+/** The hover buttons Herdr's shipped header draws on a pane's right, in its order, with its commands.
+ *  main.js draws them on the Board tab's title bar too (its default render keeps Herdr's own code). */
+export function paneButtons(p) {
+  const pane = p.pane;
+  return [
+    { id: `ph-r-${pane}`, icon: "split-right", command: "pane.split", args: { direction: "right", pane } },
+    { id: `ph-d-${pane}`, icon: "split-down", command: "pane.split", args: { direction: "down", pane } },
+    { id: `ph-z-${pane}`, icon: p.zoomed ? "unzoom" : "zoom", command: "pane.zoom", args: { pane } },
+    { id: `ph-x-${pane}`, icon: "close", command: "pane.close", args: { pane } },
+  ];
+}
