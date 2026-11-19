@@ -1,0 +1,47 @@
+// Client config (config.json, shared by hgs and the pane) and hub config (hub.json).
+// Paths are passed in: only the two main.ts files read the environment.
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { ScopeError, ValidationError } from "./errors.ts";
+
+export interface ClientConfig { hubUrl?: string; token?: string }
+export interface HubConfig { repo: string; repoId: string; projectId: string; port: number; dbPath: string; intervalMs: number }
+
+export const DEFAULT_PORT = 7417;
+export const DEFAULT_INTERVAL_MS = 300_000;
+
+export function configPaths(env: Record<string, string | undefined>, home: string) {
+  const dir = join(home, ".config", "herdr-gh-sync");
+  const hub = env.HGS_HUB_CONFIG ?? join(dir, "hub.json");
+  return { client: env.HGS_CONFIG ?? join(dir, "config.json"), hub, ghToken: join(dirname(hub), "gh-token") };
+}
+
+export function loadClientConfig(path: string): ClientConfig {
+  if (!existsSync(path)) return {};
+  const raw = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+  const out: ClientConfig = {};
+  if (typeof raw.hubUrl === "string") out.hubUrl = raw.hubUrl;
+  if (typeof raw.token === "string") out.token = raw.token;
+  return out;
+}
+
+/** Merges `patch` into the file and writes it with mode 600. */
+export function saveClientConfig(path: string, patch: ClientConfig): ClientConfig {
+  const next = { ...loadClientConfig(path), ...patch };
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  writeFileSync(path, JSON.stringify(next, null, 2) + "\n", { mode: 0o600 });
+  chmodSync(path, 0o600);
+  return next;
+}
+
+export function loadHubConfig(path: string, home: string): HubConfig {
+  if (!existsSync(path)) throw new ValidationError(`hub config not found: ${path}`);
+  const raw = JSON.parse(readFileSync(path, "utf8")) as Partial<HubConfig>;
+  if (!raw.repo || !raw.repoId || !raw.projectId) throw new ScopeError(`${path} must name repo, repoId and projectId`);
+  return {
+    repo: raw.repo, repoId: raw.repoId, projectId: raw.projectId,
+    port: raw.port ?? DEFAULT_PORT,
+    dbPath: raw.dbPath ?? join(home, ".local", "share", "herdr-gh-sync", "hub.sqlite"),
+    intervalMs: raw.intervalMs ?? DEFAULT_INTERVAL_MS,
+  };
+}

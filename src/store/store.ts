@@ -50,6 +50,8 @@ export class Store {
   }
 
   close() { this.db.close(); }
+  /** A consistent copy of the whole store (SQLite VACUUM INTO). */
+  backupTo(path: string) { this.db.query("VACUUM INTO ?").run(path); }
   private iso() { return this.now().toISOString(); }
   tx<T>(fn: () => T): T { return this.db.transaction(fn)(); }
 
