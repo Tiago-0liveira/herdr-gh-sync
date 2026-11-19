@@ -5,12 +5,14 @@ const ISSUE_EVENTS = new Set(["issue.updated", "issue.created", "comment.created
 const FRESH_MS = 60_000;
 const DONE = "Done";
 
-export function createModel({ me, owner = me, now = () => Date.now() }) {
+export function createModel({ me = null, owner = me, now = () => Date.now() } = {}) {
   let issues = new Map(); // insertion order is board order; ids never change (L-3 stays L-3)
   let meta = null;
   const fresh = new Map(); // id → when it changed
   const m = {
-    seq: 0, state: "connecting", sync: null,
+    seq: 0, state: "connecting", sync: null, me, owner,
+    /** From GET /meta's `me` ({ name, owner }). */
+    setMe(identity) { m.me = identity.name; m.owner = identity.owner ?? identity.name; },
     get hasSnapshot() { return meta !== null; },
     get meta() { return meta; },
 
@@ -30,7 +32,7 @@ export function createModel({ me, owner = me, now = () => Date.now() }) {
       const { issue, by } = ev.data;
       if (issue.gone) { issues.delete(issue.id); fresh.delete(issue.id); return { changedIds: [issue.id] }; }
       issues.set(issue.id, issue);
-      if (by !== me) fresh.set(issue.id, now());
+      if (by !== m.me) fresh.set(issue.id, now());
       return { changedIds: [issue.id] };
     },
 
@@ -87,7 +89,7 @@ export function createModel({ me, owner = me, now = () => Date.now() }) {
     },
 
     myClaims() {
-      return [...issues.values()].filter((i) => i.claim && i.claim.owner === owner)
+      return [...issues.values()].filter((i) => i.claim && i.claim.owner === m.owner)
         .sort((a, b) => Date.parse(b.claim.since) - Date.parse(a.claim.since));
     },
 

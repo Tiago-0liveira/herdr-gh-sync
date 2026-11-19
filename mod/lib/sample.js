@@ -1,0 +1,28 @@
+// A small board for `herdr-app check` only: the check renders once with no hub, and this lets it
+// materialize the board, issue and settings trees instead of only the loading state.
+const at = (m) => new Date(Date.UTC(2026, 10, 19, 12, m)).toISOString();
+const sync = (state, o = {}) => ({ state, matchedAt: at(30), pendingFields: [], conflicts: [], errors: [], ...o });
+const issue = (n, title, Status, o = {}) => ({
+  id: String(n), nodeId: `I_${n}`, number: typeof n === "number" ? n : null, itemId: null, version: 1,
+  fields: { title, body: "Body with **markdown**.", state: "OPEN", labels: [], assignees: [], milestone: null, Status, Priority: null, Size: null, Estimate: null, Iteration: null, Worker: null, "Created by": "tiago", ...o.fields },
+  comments: o.comments ?? [], links: [], prs: o.prs ?? [], author: "tiago", createdAt: at(1), updatedAt: at(20), statusChangedAt: at(25),
+  claim: o.claim ?? null, sync: o.sync ?? sync("synced"),
+});
+export const SAMPLE_META = {
+  me: { name: "tiago", role: "admin", owner: "tiago" }, repo: "o/hgs-sandbox", project: { title: "hgs-sandbox", number: 5, url: "" },
+  fields: [
+    { name: "Status", dataType: "SINGLE_SELECT", options: [{ name: "Backlog", color: "GREEN" }, { name: "Ready", color: "BLUE" }, { name: "In progress", color: "YELLOW" }, { name: "In review", color: "PURPLE" }, { name: "Done", color: "ORANGE" }] },
+    { name: "Priority", dataType: "SINGLE_SELECT", options: [{ name: "P0", color: "RED" }, { name: "P1", color: "ORANGE" }, { name: "P2", color: "GRAY" }] },
+    { name: "Size", dataType: "SINGLE_SELECT", options: ["XS", "S", "M", "L", "XL"].map((name) => ({ name, color: "GRAY" })) },
+  ],
+  assignable: ["tiago", "jma"], labels: ["bug", "chore"], milestones: ["v0.1"],
+};
+export const SAMPLE_SYNC = { repo: "o/hgs-sandbox", project: "hgs-sandbox", lastCycle: { startedAt: at(40), finishedAt: at(41), durationMs: 900, points: 3, pulled: 1, pushed: 1 }, nextCycleAt: at(46), running: false, queueLength: 3, errors: [{ issue: "12", field: "assignees", message: "no access" }], budget: null, paused: null };
+export const SAMPLE_ISSUES = [
+  issue(108, "Fix the slug parser for unicode titles 🚀", "In progress", { fields: { Priority: "P0", Size: "M", labels: ["bug"], Worker: "mbp/claude-1", assignees: ["tiago"] }, claim: { worker: "mbp/claude-1", owner: "tiago", since: at(10), host: "sample", terminal: "t1" }, sync: sync("pending", { pendingFields: ["title"] }),
+    comments: [{ id: 1, ghId: 5, author: "jma", hubUser: null, viaHub: false, state: "posted", deleted: false, body: "Looks good", createdAt: at(5), updatedAt: at(5) }], prs: [{ number: 57, url: "", title: "Slug fix", state: "OPEN" }] }),
+  issue(12, "Assignee push fails", "Ready", { fields: { Priority: "P1" }, sync: sync("error", { errors: [{ field: "assignees", message: "no access", attempts: 3, firstFailedAt: at(20), nextTryAt: at(46), permanent: false }] }) }),
+  issue(13, "Status conflict", "In review", { sync: sync("conflict", { conflicts: [{ field: "Status", ghValue: "In review", detectedAt: at(38), commentId: 1 }] }) }),
+  issue("L-3", "Hub-born issue", "Backlog", { sync: sync("pending", { matchedAt: null, pendingFields: ["create"] }) }),
+  issue(1, "Done thing", "Done"),
+];

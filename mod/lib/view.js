@@ -149,3 +149,12 @@ export function issueView(issue, ctx) {
     editable: ctx.connection !== "unreachable",
   };
 }
+
+/** What the pane body shows. The settings view works signed out; a kept snapshot shows through unreachable. */
+export function screenFor({ connection, hasSnapshot, view }) {
+  if (view.kind === "settings") return "settings";
+  if (connection === "signedOut") return "signedOut";
+  if (connection === "refused") return "refused";
+  if (!hasSnapshot) return connection === "unreachable" ? "unreachable" : "loading";
+  return view.kind === "issue" ? "issue" : "board";
+}

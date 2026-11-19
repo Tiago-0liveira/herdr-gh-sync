@@ -202,3 +202,25 @@ test("editing is off while the hub is unreachable", () => {
   expect(issueView(full(), { bp: "default", h: 900, connection: "unreachable" }).editable).toBe(false);
   expect(issueView(full(), { bp: "default", h: 900, connection: "live" }).editable).toBe(true);
 });
+
+import { screenFor } from "../../mod/lib/view.js";
+import { parseConfig } from "../../mod/lib/api.js";
+
+test("screenFor: what the pane body shows", () => {
+  const board = { kind: "board" };
+  expect(screenFor({ connection: "signedOut", hasSnapshot: false, view: board })).toBe("signedOut");
+  expect(screenFor({ connection: "refused", hasSnapshot: true, view: board })).toBe("refused");
+  expect(screenFor({ connection: "connecting", hasSnapshot: false, view: board })).toBe("loading");
+  expect(screenFor({ connection: "live", hasSnapshot: false, view: board })).toBe("loading");
+  expect(screenFor({ connection: "unreachable", hasSnapshot: false, view: board })).toBe("unreachable");
+  expect(screenFor({ connection: "unreachable", hasSnapshot: true, view: board })).toBe("board"); // Review Focus 1
+  expect(screenFor({ connection: "live", hasSnapshot: true, view: { kind: "issue", id: "1" } })).toBe("issue");
+  expect(screenFor({ connection: "signedOut", hasSnapshot: false, view: { kind: "settings" } })).toBe("settings");
+});
+
+test("parseConfig reads { hubUrl, token } and nothing else", () => {
+  expect(parseConfig('{"hubUrl":"http://127.0.0.1:7418","token":"hgs_x","extra":1}')).toEqual({ hubUrl: "http://127.0.0.1:7418", token: "hgs_x" });
+  expect(parseConfig('{"hubUrl":"http://x"}')).toBeNull();
+  expect(parseConfig("not json")).toBeNull();
+  expect(parseConfig(null)).toBeNull();
+});

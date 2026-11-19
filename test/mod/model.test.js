@@ -158,3 +158,12 @@ test("grouping and filtering 500 issues takes under 20 ms", () => {
   m.sections({ label: "bug", q: "slug", worker: "any" });
   expect(performance.now() - t).toBeLessThan(20);
 });
+
+test("who I am can be set after the first /meta", () => {
+  const m = createModel({});
+  m.applySnapshot([hubIssue(1), hubIssue(2, { claim: { worker: "mbp/a", owner: "tiago", since: "2026-11-19T11:00:00Z", host: null, terminal: null } })], META);
+  m.setMe(META.me);
+  m.applyEvent(ev(1, "issue.updated", hubIssue(1, { version: 2 }), "tiago"));
+  expect(m.isFresh("1")).toBe(false);
+  expect(m.myClaims().map((i) => i.id)).toEqual(["2"]);
+});

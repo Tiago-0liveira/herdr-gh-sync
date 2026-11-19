@@ -1,0 +1,126 @@
+// Small shared elements: icons, icon buttons, chips, pills, kickers, buttons, dots, avatars.
+// `s` is the style context from style(): theme tokens, roles, win98 switches.
+import { div, svg } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { settings, layout, theme } from "herdr";
+import { alpha, isWin98, roles, statusColor, syncStyle, agentStateColor } from "../lib/tokens.js";
+import { wellIn, raised } from "./win98.js";
+
+const OWN = new Set(["filter", "git-pull-request", "link", "ban", "more", "key", "unplug", "corner-down-right", "pause-circle"]);
+export const iconPath = (name) => (OWN.has(name) ? `mods/herdr-gh-sync/icons/${name}.svg` : name === "agent" ? "icons/agent.svg" : `mods/workspace-chrome/${name}.svg`);
+
+export function style() {
+  const t = theme(), st = settings() ?? {};
+  const themeName = typeof st.theme === "string" ? st.theme : layout()?.theme;
+  const win98 = isWin98({ layoutName: layout()?.theme === "win98" ? "win98" : null, themeName: typeof themeName === "string" ? themeName : null });
+  const zoom = Number(st.zoom) || 1;
+  return {
+    t, r: roles(t, win98), win98, zoom,
+    mono: win98 ? null : (st.font_family ?? "JetBrains Mono"),
+    rad: (n) => (win98 ? 0 : n),
+    ts: (n) => (win98 ? 11 / zoom : n),
+    alpha, statusColor: (c) => statusColor(t, c), sync: (state) => syncStyle(t, state, win98), agentColor: (st2) => agentStateColor(t, st2),
+  };
+}
+
+export const icon = (s, name, size = 14, color) => svg(iconPath(name)).size(size).flex_none().text_color(color ?? s.r.textMuted);
+
+export function spinner(s, color, size = 12) {
+  return svg("mods/workspace-chrome/spinner.svg").size(size).flex_none().text_color(color ?? s.r.textMuted).spin(900);
+}
+
+/** 24×24 icon button: muted, hover fills. */
+export function iconButton(s, id, name, onClick, o = {}) {
+  let b = div().id(id).size(24).flex().flex_none().items_center().justify_center().rounded(s.rad(6)).cursor_pointer()
+    .text_color(s.r.textMuted).hover((x) => x.bg(s.r.rowHover).text_color(s.r.text))
+    .child(svg(iconPath(name)).size(o.size ?? 14))
+    .on_click((e, cx) => { cx.stop_propagation(); onClick?.(e, cx); });
+  if (o.tooltip) b = b.tooltip(o.tooltip);
+  if (o.badge) b = b.relative().child(div().absolute().top(1).right(0).min_w(12).h(12).px(2).rounded(6).bg(s.t.accent).text_color(s.t.accent_foreground).text_size(9).font_bold().flex().items_center().justify_center().child(String(o.badge)));
+  return b;
+}
+
+export const kicker = (s, text) => div().text_size(s.ts(11.5)).font_medium().text_color(s.r.sec).child(text);
+export const dot = (color, size = 8) => div().size(size).flex_none().rounded(size).bg(color);
+export const sep = (s) => div().text_color(s.r.sec).child("·");
+
+/** The status dot + label. */
+export const statusDot = (s, ghColor, size = 8) => dot(s.statusColor(ghColor), size);
+
+/** Pills and badges: h18 radius 5, 10.5 semibold. */
+export const pill = (s, text, bg, fg) => div().flex_none().px(6).h(18).rounded(s.rad(5)).bg(bg).text_size(s.ts(10.5)).font_semibold().text_color(fg).flex().items_center().child(text);
+
+/** The 14×14 "!" pill (the agents mod's compact Needs you). */
+export const bang = (s) => div().size(14).flex_none().rounded(s.rad(4)).bg(alpha(s.t.blocked, 16)).text_size(s.ts(10.5)).font_bold().text_color(s.r.errorText).flex().items_center().justify_center().child("!");
+
+/** Card sync glyph: check / clock / compare, or the error pill. */
+export function syncGlyph(s, id, state, tooltip) {
+  const y = s.sync(state);
+  const el = y.pill ? bang(s) : svg(iconPath(y.glyph)).size(12).flex_none().text_color(y.color);
+  return tooltip ? div().id(id).flex_none().child(el).tooltip(tooltip) : el;
+}
+
+export function syncBadge(s, state, text) {
+  const y = s.sync(state);
+  return pill(s, text, y.badgeBg, y.badgeFg);
+}
+
+/** Label tag: 11 muted, 1 px border, radius 4. */
+export const tag = (s, text, h = 16) => div().flex_none().px(5).h(h).rounded(s.rad(4)).border_1().border_color(s.r.divider).text_size(s.ts(11)).text_color(s.r.textMuted).flex().items_center().child(text);
+
+/** Size XS..XL: mono, input border. */
+export const sizeTag = (s, text) => {
+  let el = div().flex_none().px(4).h(16).rounded(s.rad(4)).border_1().border_color(s.r.inputBorder).text_size(s.ts(11)).text_color(s.r.textMuted).flex().items_center().child(text);
+  return s.mono ? el.font_family(s.mono) : el;
+};
+
+export function priority(s, text) {
+  const color = text === "P0" ? s.r.p0 : text === "P1" ? s.r.workingText : s.r.sec;
+  let el = div().flex_none().text_size(s.ts(11)).font_semibold().text_color(color).child(text);
+  return s.mono ? el.font_family(s.mono) : el;
+}
+
+export function idText(s, text, color) {
+  let el = div().flex_none().text_size(s.ts(11)).text_color(color ?? s.r.sec).child(text);
+  return s.mono ? el.font_family(s.mono) : el;
+}
+
+/** Worker chip: h16 px5 radius 4, working tint, a dot in the live agent's color. */
+export function workerChip(s, id, part, tooltip) {
+  const color = s.agentColor(part.state);
+  let el = h_flex().id(id).flex_none().min_w(0).h(16).px(5).gap(4).rounded(s.rad(4)).bg(alpha(s.t.working, 16)).items_center()
+    .child(dot(color, 5)).child(div().min_w(0).truncate().text_size(s.ts(11)).text_color(s.r.text).child(part.text));
+  return tooltip ? el.tooltip(tooltip) : el;
+}
+
+export function progress(s, part, w = 22) {
+  return h_flex().flex_none().gap(4).items_center()
+    .child(div().w(w).h(3).rounded(2).bg(s.r.inputBorder).child(div().h_full().rounded(2).bg(s.r.textMuted).w(Math.round(w * part.done / Math.max(1, part.total))).transition("width", { duration: 240 })))
+    .child(div().text_size(s.ts(11)).text_color(s.r.sec).child(part.text));
+}
+
+export function avatar(s, initials, size = 16) {
+  if (!initials) return div().size(size).flex_none().rounded(size).border_1().border_dashed().border_color(s.r.inputBorder);
+  return div().size(size).flex_none().rounded(size).bg(s.r.avatarBg).text_color(s.r.avatarFg).text_size(s.ts(size >= 20 ? 8.5 : 8)).font_bold().flex().items_center().justify_center().child(initials);
+}
+
+/** Buttons: primary (one per view), secondary, plain. h24 in the pane, h32 in dialogs. */
+export function button(s, id, text, onClick, o = {}) {
+  const h = o.h ?? 24, kind = o.kind ?? "secondary", disabled = !!o.disabled;
+  if (s.win98) return raised(s, id, text, disabled ? null : onClick, { h, primary: kind === "primary", disabled });
+  let b = div().id(id).h(h).px(o.px ?? 10).flex().flex_none().items_center().justify_center().gap(6).rounded(s.rad(6)).text_size(s.ts(12));
+  if (kind === "primary") b = disabled ? b.bg(s.t.raised).text_color(s.t.dim) : b.bg(s.r.primaryBg).text_color(s.r.primaryFg).cursor_pointer();
+  else if (kind === "secondary") b = b.bg(s.r.secondaryBg).border_1().border_color(s.r.inputBorder).text_color(disabled ? s.t.dim : s.r.text).when(!disabled, (x) => x.cursor_pointer().hover((y) => y.bg(s.r.rowHover)));
+  else b = b.text_color(s.r.textMuted).when(!disabled, (x) => x.cursor_pointer().hover((y) => y.bg(s.r.rowHover).text_color(s.r.text)));
+  if (o.icon) b = b.child(svg(iconPath(o.icon)).size(13));
+  b = b.child(text);
+  if (o.tooltip) b = b.tooltip(o.tooltip);
+  return disabled ? b : b.on_click((e, cx) => { cx.stop_propagation(); onClick?.(e, cx); });
+}
+
+/** A list area: none normally, the white sunken well in win98. */
+export function well(s, el) {
+  return s.win98 ? wellIn(s, el) : el;
+}
+
+export { div, svg, h_flex, v_flex };

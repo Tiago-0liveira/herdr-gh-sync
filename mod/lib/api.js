@@ -63,3 +63,12 @@ export function createApi({ fetch, baseUrl, token }) {
     sync: () => call("GET", "/sync"),
   };
 }
+
+/** ~/.config/herdr-gh-sync/config.json → { hubUrl, token }, or null when signed out. */
+export function parseConfig(text) {
+  if (!text) return null;
+  try {
+    const c = JSON.parse(text);
+    return typeof c.hubUrl === "string" && c.hubUrl && typeof c.token === "string" && c.token ? { hubUrl: c.hubUrl, token: c.token } : null;
+  } catch { return null; }
+}
