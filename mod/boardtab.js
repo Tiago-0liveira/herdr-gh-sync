@@ -1,10 +1,11 @@
 // The Board tab copy (props.board): header rows, the main view (columns, or the table of §6a), the
 // in-tab detail pane at ≥ 1100, and the issue in place below that (pane-design.md §6, §6a, §7).
 // Mixed into the Pane class; the decisions are in ./lib/board-tab.js and ./lib/layout.js.
+import { settings } from "herdr";
 import { boardBody, boardHeaderView } from "./lib/board-tab.js";
 import { screenFor, bannerView, isEmptyResult } from "./lib/view.js";
 import { boardRows } from "./lib/nav.js";
-import { screenBreakpoint, heightMode, columns as columnWidth } from "./lib/layout.js";
+import { screenBreakpoint, heightMode, logicalSize, columns as columnWidth } from "./lib/layout.js";
 import { issueId } from "./lib/format.js";
 import { style, v_flex, h_flex, div } from "./ui/kit.js";
 import { boardHeader, boardBackHeader, detailHeader } from "./ui/header.js";
@@ -23,7 +24,7 @@ export const boardTab = {
     const sync = this.model.sync;
     const title = this.model.meta?.project?.title || "herdr-gh-sync";
     let root = v_flex().id("root").size_full().min_h(0).overflow_hidden().bg(s.t.background).text_color(s.r.text).text_size(s.ts(13))
-      .on_size_change((size, cx) => { this.size = size; cx.notify(); })
+      .on_size_change((size, cx) => { this.size = logicalSize(size, settings()?.zoom); cx.notify(); })
       .track_focus(this.handle)
       .on_mouse_down("left", () => this.handle.focus())
       .on_key_down((e, cx) => this.onKey(e, cx));
@@ -44,8 +45,14 @@ export const boardTab = {
     }
     const hv = boardHeaderView({ w: L.w, title, count: this.model.all().length, sync, now: this.now });
     const used = 48 + (hv.wrap ? 76 : 40) + bannersH;
-    const main = this.boardMainEl(s, { ...L, w: b.mainWidth, h: L.h - used, detail: !!b.detail }, cx);
-    let bodyRow = h_flex().flex_1().min_h(0).w_full().items_start().child(v_flex().h(L.h - used).flex_1().min_w(0).child(main));
+    // The main area measures itself: columns and the table's T come from what it actually gets.
+    const measured = this.mainSize && this.mainSize.detail === !!b.detail ? this.mainSize : null;
+    const MW = measured?.width ?? b.mainWidth, MH = measured?.height ?? L.h - used;
+    const main = this.boardMainEl(s, { ...L, w: MW, h: MH, detail: !!b.detail }, cx);
+    let bodyRow = h_flex().flex_1().min_h(0).w_full().items_start()
+      .child(v_flex().id("bt-main").h_full().flex_1().min_w(0).overflow_hidden()
+        .on_size_change((size, cx) => { this.mainSize = { ...logicalSize(size, settings()?.zoom), detail: !!b.detail }; cx.notify(); })
+        .child(main));
     if (b.detail) bodyRow = bodyRow.child(this.detailEl(s, b.detail, L.h - used));
     return root.child(boardHeader(s, hv, this.boardHeaderOpts()))
       .child(this.filterBarEl(s, { ...L, bp: "board" }, { tab: true, searchW: hv.searchW, wrap: hv.wrap }))
@@ -69,7 +76,7 @@ export const boardTab = {
     this.rows = boardRows(this.model.sections(this.filters ?? {}), new Set());
     const cols = this.columnItems(), cw = columnWidth(M.w, cols.length, { min: M.detail ? 200 : 220 });
     return columns(s, cols, {
-      width: cw.width, scroll: cw.scroll, height: Math.max(80, M.h),
+      widths: cw.widths, lead: cw.lead, scroll: cw.scroll, width: M.w, height: Math.max(80, M.h),
       onOpen: (id, e, cx) => this.openFromTab(id, e, cx), onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx),
       onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); },
       onNew: (status, cx) => this.newIssue?.(status, cx), onMore: (status, cx) => { this.expanded.add(status); cx.notify(); },

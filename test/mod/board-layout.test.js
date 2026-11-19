@@ -36,7 +36,18 @@ test("a panel copy starting late still takes a fresh request, but not a stale on
   expect(takeOpen({ issue: "21", nonce: "a", at: 1000 }, null, 60_000)).toBeNull();
 });
 
+import { logicalSize } from "../../mod/lib/layout.js";
+test("on_size_change reports device px (zoom applied): measured 1386 × 1167 at zoom 1.4 is 990 × 834 logical", () => {
+  expect(logicalSize({ width: 1386, height: 1167 }, 1.4)).toEqual({ width: 990, height: 834 });
+  expect(logicalSize({ width: 340, height: 800 }, undefined)).toEqual({ width: 340, height: 800 });
+});
+test("the detail pane turns on only from the measured (logical) tab width", () => {
+  const w = logicalSize({ width: 1386, height: 1167 }, 1.4).width;
+  expect(boardBody({ w, view: { kind: "board" }, detailId: "4" }).detail).toBeNull();
+  expect(boardBody({ w: logicalSize({ width: 2100, height: 900 }, 1.4).width, view: { kind: "board" }, detailId: "4" }).detail).toEqual({ id: "4", width: 480 });
+});
+
 test("with the detail pane open, columns may shrink to 200 before scrolling", () => {
-  expect(columns(1100, 5, { min: 200 })).toEqual({ width: 210, scroll: false });
-  expect(columns(1100, 5)).toEqual({ width: 240, scroll: true });
+  expect(columns(1100, 5, { min: 200 })).toMatchObject({ width: 210, scroll: false });
+  expect(columns(1100, 5)).toMatchObject({ width: 220, scroll: true });
 });

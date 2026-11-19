@@ -13,11 +13,19 @@ export function heightMode(h) {
   return h < 260 ? "tiny" : h < 420 ? "short" : "full";
 }
 
-/** Board column width: clamp(floor((w − 16 − 8·(n−1)) / n), 220, 300); too many → 240 and scroll. */
-export function columns(w, n, { min = 220 } = {}) {
-  const gaps = 16 + 8 * (n - 1);
-  if (n * min + gaps > w) return { width: 240, scroll: true };
-  return { width: Math.max(min, Math.min(300, Math.floor((w - gaps) / n))), scroll: false };
+/**
+ * Board columns in an area of A px (measured, logical): they fill it exactly, A = Σwidths + (n−1)·gap + 2·pad + 2·lead.
+ * Each gets floor(inner / n) and the last the remainder. Below `min` they are all `min` and the row scrolls;
+ * above `max` they are `max` and the leftover is split either side (`lead`), never left on the right.
+ */
+export function columns(A, n, { min = 220, max = 480, gap = 8, pad = 8 } = {}) {
+  const inner = Math.floor(A) - 2 * pad - gap * (n - 1);
+  const each = Math.floor(inner / Math.max(1, n));
+  if (each < min) return { widths: Array(n).fill(min), width: min, scroll: true, lead: 0 };
+  if (each > max) return { widths: Array(n).fill(max), width: max, scroll: false, lead: (inner - max * n) / 2 };
+  const widths = Array(n).fill(each);
+  if (n) widths[n - 1] += inner - each * n;
+  return { widths, width: each, scroll: false, lead: 0 };
 }
 
 export const DROP_ORDER = ["labels", "parent", "age", "size", "progress", "priority", "worker", "avatar"];
@@ -44,6 +52,13 @@ export function fitRow(bp, parts, available) {
   if (bp === "narrow") for (const k of DROP_ORDER) drop(k);
   else for (const k of DROP_ORDER) { if (width() <= available) break; drop(k); }
   return { shown: shown.map((p) => p.key), dropped };
+}
+
+/** on_size_change reports device px with zoom applied (measured 19 Nov: 1386 px at zoom 1.4 for a pane
+ *  whose elements lay out at 990); every layout value in this mod is logical, so divide. */
+export function logicalSize(size, zoom) {
+  const z = Number(zoom) || 1;
+  return { width: Math.round(size.width / z), height: Math.round(size.height / z) };
 }
 
 /** The width to compare against breakpoints, whether or not Herdr already applied zoom. */

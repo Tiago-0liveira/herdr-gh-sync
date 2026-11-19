@@ -4,10 +4,37 @@ import { breakpoint, columns, fitRow, heightMode, unzoom, NEVER_DROP, DROP_ORDER
 test.each([[200, "narrow"], [299, "narrow"], [300, "default"], [340, "default"], [459, "default"], [460, "wide"], [759, "wide"], [760, "board"], [1680, "board"]])("breakpoint(%i) = %s", (w, b) => expect(breakpoint(w)).toBe(b));
 test.each([[900, "full"], [420, "full"], [419, "short"], [260, "short"], [259, "tiny"]])("heightMode(%i) = %s", (h, m) => expect(heightMode(h)).toBe(m));
 
-test("five columns at 1680 clamp to 300", () => expect(columns(1680, 5)).toEqual({ width: 300, scroll: false }));
-test("five columns at 1100 are 240 and scroll", () => expect(columns(1100, 5)).toEqual({ width: 240, scroll: true }));
-test("five columns at 1200 share the width", () => expect(columns(1200, 5)).toEqual({ width: 230, scroll: false }));
-test("columns never go under 220 without scrolling", () => expect(columns(1148, 5)).toEqual({ width: 220, scroll: false }));
+const G = 8, P = 8;
+const filled = (A, c) => c.widths.reduce((n, w) => n + w, 0) + (c.widths.length - 1) * G + 2 * P + 2 * c.lead;
+test.each([[990, 4], [1386, 5], [1500, 5], [1148, 5], [2400, 5], [1201, 3]])("columns fill %i px exactly with %i columns (no empty space)", (A, n) => {
+  const c = columns(A, n);
+  expect(c.scroll).toBe(false);
+  expect(c.widths).toHaveLength(n);
+  expect(filled(A, c)).toBe(A);
+  for (const w of c.widths) expect(w).toBeGreaterThanOrEqual(220);
+});
+test("the last column takes the rounding remainder; the others share the floor", () => {
+  const c = columns(1201, 3);
+  expect(c.widths).toEqual([389, 389, 391]);
+  expect(c.lead).toBe(0);
+});
+test("a very wide area caps columns at 480 and centers the leftover rather than leaving it on the right", () => {
+  const c = columns(2400, 3);
+  expect(c.widths).toEqual([480, 480, 480]);
+  expect(c.lead).toBe((2400 - 16 - 16 - 1440) / 2);
+});
+test("scroll is true exactly when a column would fall below 220; then every column is 220", () => {
+  const need = (n) => n * 220 + (n - 1) * G + 2 * P;
+  expect(columns(need(5), 5).scroll).toBe(false);
+  expect(columns(need(5) - 1, 5)).toEqual({ widths: [220, 220, 220, 220, 220], width: 220, scroll: true, lead: 0 });
+  expect(columns(990, 5).scroll).toBe(true);
+});
+test("the board copy at the author's 1386 device px / zoom 1.4 = 990 logical px scrolls 5 columns and has no detail pane", () => {
+  const w = unzoom(1386, 1.4, false);
+  expect(Math.round(w)).toBe(990);
+  expect(columns(w, 5).scroll).toBe(true);
+  expect(columns(w, 4).scroll).toBe(false);
+});
 
 const parts = [
   { key: "id", w: 34 }, { key: "worker", w: 90 }, { key: "priority", w: 18 }, { key: "progress", w: 40 },

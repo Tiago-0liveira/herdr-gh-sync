@@ -11,7 +11,7 @@ import { createModel } from "./lib/model.js";
 import { createNav, createPicks, boardRows, moveSelection, headerKey, pushErrorToast, copyRole, commandAction } from "./lib/nav.js";
 import { keyAction } from "./lib/keys.js";
 import { matchAgent, agentTooltip, myAgentsView } from "./lib/agents.js";
-import { breakpoint, heightMode, unzoom, columns as columnWidth, screenBreakpoint } from "./lib/layout.js";
+import { breakpoint, heightMode, logicalSize, columns as columnWidth, screenBreakpoint } from "./lib/layout.js";
 import { bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterChips, filterGroups, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText, settingsView } from "./lib/view.js";
 import { cycleStrip as cycleText, syncTooltip, syncBadge, issueId, clock } from "./lib/format.js";
 import { statusColor } from "./lib/tokens.js";
@@ -35,8 +35,6 @@ import { boardTab } from "./boardtab.js";
 import { issuesButton } from "./ui/button.js";
 import { buttonView, takeOpen } from "./lib/board-tab.js";
 
-/** on_size_change reports logical px; Task 1 could not measure zoom (see the plan's Deviations). */
-const WIDTH_INCLUDES_ZOOM = true;
 const CONFIG = () => `${home()}/.config/herdr-gh-sync/config.json`;
 const perPerson = (name, cfg, me) => `herdr-gh-sync.${name}/${cfg?.hubUrl ?? ""}/${me ?? ""}`;
 
@@ -236,8 +234,8 @@ class Pane extends View {
   // ------------------------------------------------------------------ render
 
   layoutInfo() {
-    const w = unzoom(this.size.width, Number(settings()?.zoom) || 1, WIDTH_INCLUDES_ZOOM);
-    return { w, h: this.size.height, bp: breakpoint(w), hm: heightMode(this.size.height) };
+    const { width: w, height: h } = this.size; // logical px (logicalSize in on_size_change)
+    return { w, h, bp: breakpoint(w), hm: heightMode(h) };
   }
 
   render(cx) {
@@ -301,7 +299,7 @@ class Pane extends View {
     const title = this.model.meta?.project?.title || "herdr-gh-sync";
     const agentsV = this.agentsView(L);
     let root = v_flex().id("root").size_full().min_h(0).overflow_hidden().bg(s.r.paneBg).text_color(s.r.text).text_size(s.ts(13))
-      .on_size_change((size, cx) => { this.size = size; cx.notify(); })
+      .on_size_change((size, cx) => { this.size = logicalSize(size, settings()?.zoom); cx.notify(); })
       .track_focus(this.handle)
       .on_mouse_down("left", () => this.handle.focus())
       .on_key_down((e, cx) => this.onKey(e, cx));
@@ -585,7 +583,7 @@ class Pane extends View {
       if (L.bp === "board") {
         const cols = this.columnItems(), cw = columnWidth(L.w, cols.length);
         return columns(s, cols, {
-          width: cw.width, scroll: cw.scroll, height: Math.max(80, L.h - o.used),
+          widths: cw.widths, lead: cw.lead, width: L.w, scroll: cw.scroll, height: Math.max(80, L.h - o.used),
           onOpen: (id, e, cx) => this.open(id, cx, e?.modifiers?.shift), onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx),
           onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); },
           onNew: (status, cx) => this.newIssue?.(status, cx), onMore: (status, cx) => { this.expanded.add(status); cx.notify(); },
