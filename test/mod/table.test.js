@@ -94,6 +94,14 @@ test("a parent loop in the data can't hang the table: each issue shows once", ()
   expect(v.rows.map((r) => r.key).sort()).toEqual(["A", "B"]);
 });
 
+import { commandAction } from "../../mod/lib/nav.js";
+test("herdr-gh-sync.view:table|board switches the Board tab's view", () => {
+  expect(commandAction("view:table", "board")).toEqual({ kind: "boardView", view: "table" });
+  expect(commandAction("view:board", "board")).toEqual({ kind: "boardView", view: "board" });
+  expect(commandAction("view:x", "board")).toBeNull();
+  expect(commandAction("view:table", "main")).toBeNull();
+});
+
 test("the default view is table, and ⇧T toggles it", () => {
   expect(boardViewOf(undefined)).toBe("table");
   expect(boardViewOf("board")).toBe("board");

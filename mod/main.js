@@ -12,7 +12,7 @@ import { createNav, createPicks, boardRows, moveSelection, headerKey, pushErrorT
 import { keyAction } from "./lib/keys.js";
 import { matchAgent, agentTooltip, myAgentsView } from "./lib/agents.js";
 import { breakpoint, heightMode, logicalSize, columns as columnWidth, screenBreakpoint } from "./lib/layout.js";
-import { bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterButtons, filterMenu, filterMenuHeight, filterButtonText, FILTER_KINDS, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText, settingsView } from "./lib/view.js";
+import { bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterButtons, filterMenu, filterMenuHeight, filterButtonText, menuLabels, FILTER_KINDS, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText, settingsView } from "./lib/view.js";
 import { cycleStrip as cycleText, syncTooltip, syncBadge, issueId, clock } from "./lib/format.js";
 import { statusColor } from "./lib/tokens.js";
 import { SAMPLE_ISSUES, SAMPLE_META, SAMPLE_SYNC } from "./lib/sample.js";
@@ -81,6 +81,7 @@ class Pane extends View {
         if (a?.kind === "focus") this.handle?.focus();
         else if (a?.kind === "boardTab") this.openBoardTab();
         else if (a?.kind === "filterMenu") this.openFilterMenu(a.menu);
+        else if (a?.kind === "boardView") this.setBoardView(a.view);
         else if (a?.kind === "open" && this.role === "board" && this.layoutInfo().w >= 1100) { this.nav.board.selection = a.id; this.detailId = a.id; this.handle.focus(); }
         else if (a?.kind === "open") { this.nav.push({ kind: "issue", id: a.id }); this.handle.focus(); }
         cx.notify();
@@ -246,8 +247,8 @@ class Pane extends View {
   /** The menus' rows: users, labels (with colors) and workers from the hub, loaded with the snapshot. */
   filterData() {
     const meta = this.model.meta;
-    const labels = this.hubLabels ?? (meta?.labels ?? []).map((l) => (typeof l === "string" ? { name: l, color: null, description: null } : l));
-    const users = this.hubUsers ?? (meta?.assignable ?? []).map((login) => ({ login, hubUser: null }));
+    const labels = menuLabels(this.hubLabels, meta?.labels);
+    const users = this.hubUsers?.length ? this.hubUsers : (meta?.assignable ?? []).map((login) => ({ login, hubUser: null }));
     const workers = (this.hubWorkers ?? this.model.all().filter((i) => i.claim).map((i) => ({ worker: i.claim.worker, issue: i.number ?? i.id, since: i.claim.since, owner: i.claim.owner })))
       .map((w) => ({ ...w, title: w.title ?? this.model.issue(String(w.issue))?.fields.title ?? null }));
     return { me: this.model.me, users, labels, workers };

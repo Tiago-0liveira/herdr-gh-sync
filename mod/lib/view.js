@@ -223,6 +223,12 @@ export function filterMenu(kind, data, current = {}, query = "") {
   return { kind, search, multi, rows, selectedCount: selected.length };
 }
 
+/** The Label menu's labels: GET /labels when it has any, else /meta's names (no colors yet). */
+export function menuLabels(hubLabels, metaLabels) {
+  if (Array.isArray(hubLabels) && hubLabels.length) return hubLabels;
+  return (metaLabels ?? []).map((l) => (typeof l === "string" ? { name: l, color: null, description: null } : l));
+}
+
 /** Row height in a filter menu: 44 for labels and agents (a second line), else 32. */
 export const filterRowH = (kind) => (kind === "label" || kind === "worker" ? 44 : 32);
 

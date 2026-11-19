@@ -64,13 +64,13 @@ export function filterMenuView(s, m, o) {
     return r.hint ? el.child(div().flex_none().text_size(s.ts(11)).text_color(s.r.sec).child(r.hint)) : el;
   };
   const items = m.rows.flatMap((r, n) => [...(m.selectedCount && n === m.selectedCount ? [div().h(1).my(4).bg(s.r.divider)] : []), row(r, n)]);
-  return v_flex().id("filter-menu").track_focus(o.handle).on_key_down((e, cx) => o.onKey(e, cx)).size_full().p(5).bg(s.r.popoverBg).text_size(s.ts(13))
+  return v_flex().id("filter-menu").track_focus(o.handle).on_key_down((e, cx) => o.onKey(e, cx)).w_full().p(5).bg(s.r.popoverBg).text_size(s.ts(13))
     .child(h_flex().h(30).flex_none().px(8).items_center()
       .child(div().flex_1().text_size(s.ts(12)).font_semibold().text_color(s.r.text).child(o.title))
       .when(o.set, (x) => x.child(div().id("fm-clear").px(6).h(22).flex().items_center().rounded(s.rad(6)).cursor_pointer().text_size(s.ts(12)).text_color(s.r.textMuted)
         .hover((y) => y.bg(s.r.rowHover).text_color(s.r.text)).on_click((_e, cx) => o.onClear(cx)).child("Clear"))))
     .when(Boolean(o.input), (x) => x.child(div().mx(3).mb(8).h(28).flex_none().px(8).flex().items_center().rounded(s.rad(7)).border_1().border_color(s.t.accent)
       .child(Input.new(o.input).h_full().text_size(s.ts(12.8)))))
-    .child(v_flex().id("fm-list").flex_1().min_h(0).max_h(320).overflow_y_scrollbar().children(items)
+    .child(v_flex().id("fm-list").w_full().flex_none().h(Math.max(32, Math.min(320, m.rows.length * H + (m.selectedCount ? 9 : 0)))).overflow_y_scrollbar().children(items)
       .when(m.rows.length === 0, (x) => x.child(div().px(8).h(32).flex().items_center().text_color(s.r.sec).child("No matches"))));
 }

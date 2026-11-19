@@ -96,7 +96,7 @@ function bodyCell(s, col, r, o) {
     case "progress": {
       if (!r.progress) return [];
       const p = r.progress, compact = col.mode === "compact";
-      return [mono(s, div().w(34).flex_none().text_size(s.ts(11.5)).text_color(s.r.textMuted).child(`${p.done} / ${p.total}`)), bar(s, p, compact),
+      return [mono(s, div().min_w(34).flex_none().whitespace_nowrap().text_size(s.ts(11.5)).text_color(s.r.textMuted).child(`${p.done} / ${p.total}`)), bar(s, p, compact),
         ...(compact ? [] : [div().w(34).flex_none().text_size(s.ts(11.5)).text_color(s.r.sec).text_right().child(`${p.pct}%`)])];
     }
     default: return [];

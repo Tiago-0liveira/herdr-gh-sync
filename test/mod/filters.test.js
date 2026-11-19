@@ -30,6 +30,13 @@ test("herdr-gh-sync.filter:<kind> opens that filter menu in the panel or Board t
   expect(commandAction("filter:label", "split")).toBeNull();
 });
 
+import { menuLabels } from "../../mod/lib/view.js";
+test("the Label menu uses GET /labels, or /meta's names while the hub has no colors yet (an empty list)", () => {
+  expect(menuLabels([{ name: "bug", color: "d73a4a", description: null }], ["x"])).toEqual([{ name: "bug", color: "d73a4a", description: null }]);
+  expect(menuLabels([], ["bug", "docs"])).toEqual([{ name: "bug", color: null, description: null }, { name: "docs", color: null, description: null }]);
+  expect(menuLabels(null, undefined)).toEqual([]);
+});
+
 test("Assignee menu: single-select, 'Assigned to nobody' first, then everyone with access, me marked", () => {
   const m = filterMenu("assignee", DATA, {}, "");
   expect(m).toMatchObject({ search: true, multi: false, selectedCount: 0 });
