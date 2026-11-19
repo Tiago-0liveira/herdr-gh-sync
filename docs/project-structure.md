@@ -59,6 +59,10 @@ herdr-gh-sync/
       layout.js              breakpoints from {width, height}
       format.js              "synced 4 min ago", ids, counts
       tokens.js              semantic role → theme() token name (from pane-design.md)
+      view.js                view models: what each component shows at each breakpoint
+      agents.js              claim → live Herdr agent (host + terminal → agents() address)
+      nav.js                 view stack, drafts, popup picks (one writer)
+      keys.js                key → action per view
     ui/                      render functions, one file per component in pane-design.md
     icons/                   16 px stroke SVGs not shipped by Herdr
 
@@ -73,6 +77,7 @@ herdr-gh-sync/
   scripts/
     record-fixtures.ts       read-only, ≤ 15 points; refreshes test/fixtures/github
     link-mod.sh              links mod/ into ~/.config/herdr-app/mods/herdr-gh-sync, runs herdr-app check
+    dev-hub.ts               the real hub on FakeGitHub (127.0.0.1:7418) for pane work; never calls GitHub
 
   sandbox/                   seed.py, state.json, README.md (the test repo and Project)
   docs/                      spec, spec changes, pane-design.md, this file, superpowers/plans/
