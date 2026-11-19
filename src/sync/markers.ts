@@ -16,8 +16,18 @@ export function findIssueMarker(body: string): string | null {
   return ISSUE_RE.exec(body)?.[1] ?? null;
 }
 
-export const hubComment = (user: string, body: string, commentId: number) =>
-  `**@${user} via hub:** ${body}\n\n<!-- hub:c${commentId} -->`;
+const PREFIX_RE = /^\*\*@([^ *]+) via hub(?: \(([^)]+)\))?:\*\* /;
+
+/** `login` is a GitHub login (a person, or a machine token's owner); `via` names the machine/agent when an agent wrote it. */
+export const hubComment = (login: string, body: string, commentId: number, via?: string) =>
+  `**@${login} via hub${via ? ` (${via})` : ""}:** ${body}\n\n<!-- hub:c${commentId} -->`;
+
+export function parseHubPrefix(body: string): { login: string; via: string | null } | null {
+  const m = PREFIX_RE.exec(body);
+  return m ? { login: m[1]!, via: m[2] ?? null } : null;
+}
+
+export const stripHubPrefix = (body: string) => body.replace(PREFIX_RE, "");
 
 export function findCommentMarker(body: string): number | null {
   const m = COMMENT_RE.exec(body);

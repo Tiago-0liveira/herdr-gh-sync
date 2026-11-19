@@ -120,16 +120,24 @@ test("user add prints a token once", async () => {
   const dir = mkdtempSync(join(tmpdir(), "hgs-hub-"));
   const hubJson = join(dir, "hub.json");
   writeFileSync(hubJson, JSON.stringify({ repo: "Tiago-0liveira/herdr-gh-sync-sandbox", repoId: "R_kgDOV0Sneg", projectId: "PVT_kwHOAMdnz84BsVcV", dbPath: join(dir, "hub.sqlite") }));
-  const p = Bun.spawnSync(["bun", "bin/herdr-gh-sync", "user", "add", "mbp", "--role", "write", "--owner", "tiago"], {
+  const add = (owner: string) => Bun.spawnSync(["bun", "bin/herdr-gh-sync", "user", "add", "mbp", "--role", "write", "--owner", owner], {
     cwd: join(import.meta.dir, "../.."), env: { ...process.env, HGS_HUB_CONFIG: hubJson, GH_TOKEN: "" },
   });
+  const before = add("Tiago-0liveira");
+  expect(before.exitCode).toBe(1);
+  expect(before.stderr.toString()).toContain("run `herdr-gh-sync init` first");
+  const { Store } = await import("../../src/store/store.ts");
+  const seed = new Store(join(dir, "hub.sqlite"));
+  seed.meta.set("assignable", JSON.stringify(["Tiago-0liveira"]));
+  seed.close();
+  expect(add("tiago").exitCode).toBe(1);
+  const p = add("Tiago-0liveira");
   const out = p.stdout.toString();
   expect(p.exitCode).toBe(0);
   const tokens = out.match(/hgs_[A-Za-z0-9_-]{20,}/g) ?? [];
   expect(tokens).toHaveLength(1);
-  const { Store } = await import("../../src/store/store.ts");
   const store = new Store(join(dir, "hub.sqlite"));
-  expect(new Auth(store).verify(tokens[0]!)).toEqual({ name: "mbp", role: "write", owner: "tiago" });
+  expect(new Auth(store).verify(tokens[0]!)).toEqual({ name: "mbp", role: "write", owner: "Tiago-0liveira" });
   store.close();
 });
 

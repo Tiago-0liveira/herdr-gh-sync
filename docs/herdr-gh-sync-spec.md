@@ -77,7 +77,7 @@ The hub serves its own small JSON API plus a live event stream, and a CLI wraps 
 
 **Attribution on GitHub.** All GitHub writes use one token: the author's own login while testing, a bot account later. GitHub therefore shows that account as the actor. The hub keeps the real person in three places:
 
-- comments posted from the hub start with `**@<user> via hub:**`
+- comments posted from the hub start with `**@<login> via hub:**`; an agent's comment credits its machine token's owner and names the agent: `**@<owner> via hub (<machine/agent>):**`. The prefix is a real @-mention, so a person's hub name is their GitHub login and a machine token carries its owner's login; the hub refuses any other name (decided 19 Nov)
 - issues created in the hub get the Project text field `Created by` = the hub user
 - the hub's `history` table holds who changed every field
 
@@ -119,7 +119,7 @@ Every field syncs both ways, and the hub wins only when both sides changed the s
 
 **Comments**
 
-- **From the hub.** Queued and posted at the next cycle as `**@<user> via hub:** …`, ending with `<!-- hub:c<id> -->`. The marker stops a retried post from doubling, and the returned GitHub id is stored.
+- **From the hub.** Queued and posted at the next cycle as `**@<login> via hub:** …` (an agent's: `**@<owner> via hub (<machine/agent>):** …`), ending with `<!-- hub:c<id> -->`. The marker stops a retried post from doubling, and the returned GitHub id is stored.
 - **From GitHub.** Each cycle reads the last 100 comments of every changed issue; longer threads page.
 - **Edits and deletes.** A person can edit or delete their own hub comments, and the hub pushes it. A deletion on GitHub marks the hub copy deleted but keeps it.
 - **Mentions.** `@login` passes through, so GitHub notifies that person.

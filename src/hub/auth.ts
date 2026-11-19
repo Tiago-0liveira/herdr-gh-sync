@@ -1,5 +1,14 @@
 import type { Store } from "../store/store.ts";
 import type { Role } from "../shared/types.ts";
+import { ValidationError } from "../shared/errors.ts";
+
+/** Hub comments @-mention on GitHub, so a person's hub name (or a machine token's owner) must be a GitHub login with repo access. */
+export function checkIdentity(name: string, owner: string | undefined, assignable: string[]) {
+  const login = owner ?? name;
+  if (!assignable.length) throw new ValidationError("the hub has no GitHub user list yet: run `herdr-gh-sync init` first", { field: owner ? "owner" : "name" });
+  if (!assignable.includes(login))
+    throw new ValidationError(`${login} is not a GitHub login with access to the repo`, { field: owner ? "owner" : "name", allowed: assignable });
+}
 
 export interface Identity { name: string; role: Role; owner: string }
 

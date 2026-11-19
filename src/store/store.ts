@@ -8,7 +8,7 @@ import { ALL_FIELDS, isFieldName } from "../shared/types.ts";
 import { ForbiddenError, NotFoundError, StaleVersionError, ValidationError } from "../shared/errors.ts";
 import { fullFieldMap, ghFieldMap, normalize, sameValue } from "../sync/fields.ts";
 import { canonLink, linkKey } from "../sync/links.ts";
-import { findCommentMarker, hubComment, stripMarkers } from "../sync/markers.ts";
+import { findCommentMarker, hubComment, parseHubPrefix, stripHubPrefix, stripMarkers } from "../sync/markers.ts";
 
 const CONFLICT_TTL_MS = 24 * 3600_000;
 const j = (v: Json | undefined) => JSON.stringify(v ?? null);
@@ -200,7 +200,7 @@ export class Store {
         const ex = this.db.query("SELECT * FROM comments WHERE gh_id = ?").get(c.id) as CommentRow | null;
         if (ex) {
           if (queued.has(ex.id)) continue;
-          const expected = ex.via_hub && ex.hub_user ? hubComment(ex.hub_user, ex.body, ex.id) : ex.body;
+          const expected = ex.via_hub && ex.hub_user ? this.hubCommentText(ex.hub_user, issue, ex.body, ex.id) : ex.body;
           if (expected.replace(/\r\n/g, "\n") !== c.body.replace(/\r\n/g, "\n") && stripMarkers(c.body) !== ex.body) {
             const body = ex.via_hub ? stripHubPrefix(stripMarkers(c.body)) : stripMarkers(c.body);
             if (body !== ex.body) {
@@ -216,7 +216,8 @@ export class Store {
           this.db.query("UPDATE comments SET gh_id = ?, node_id = ?, state = 'posted' WHERE id = ?").run(c.id, c.nodeId, mine.id);
           continue;
         }
-        const hubUser = c.author === hubLogin ? /^\*\*@([^ *]+) via hub:\*\*/.exec(c.body)?.[1] ?? null : null;
+        const prefix = c.author === hubLogin ? parseHubPrefix(c.body) : null;
+        const hubUser = prefix ? (prefix.via ? prefix.via.split("/")[0]! : prefix.login) : null;
         const body = hubUser ? stripHubPrefix(stripMarkers(c.body)) : stripMarkers(c.body);
         const res = this.db.query(`INSERT INTO comments (issue, gh_id, node_id, author, hub_user, via_hub, state, body, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, 'posted', ?, ?, ?)`).run(issue, c.id, c.nodeId, hubUser ?? c.author, hubUser, hubUser ? 1 : 0, body, c.createdAt, c.updatedAt);
@@ -506,6 +507,14 @@ export class Store {
     this.db.query("INSERT INTO users (name, hash, role, owner, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(name) DO UPDATE SET hash = excluded.hash, role = excluded.role, owner = excluded.owner, revoked = 0")
       .run(u.name, u.hash, u.role, u.owner, this.iso());
   }
+  /** The GitHub text of a hub comment. A person is credited by their login; a machine token by its owner's
+   *  login plus the claiming machine/agent on this issue (else the token name). */
+  hubCommentText(hubUser: string, issue: IssueId, body: string, commentId: number): string {
+    const u = this.db.query("SELECT owner FROM users WHERE name = ?").get(hubUser) as { owner: string } | null;
+    if (!u || u.owner === hubUser) return hubComment(hubUser, body, commentId);
+    const worker = this.getIssue(issue)?.claim?.worker;
+    return hubComment(u.owner, body, commentId, worker?.startsWith(`${hubUser}/`) ? worker : hubUser);
+  }
   userByHash(hash: string): { name: string; role: Role; owner: string } | null {
     return this.db.query("SELECT name, role, owner FROM users WHERE hash = ? AND revoked = 0").get(hash) as { name: string; role: Role; owner: string } | null;
   }
@@ -523,7 +532,6 @@ function toChange(r: ChangeRow): Change {
   if (r.error) c.error = r.error;
   return c;
 }
-function stripHubPrefix(body: string): string { return body.replace(/^\*\*@[^ *]+ via hub:\*\* /, ""); }
 function byId(a: HubIssue, b: HubIssue): number {
   const na = a.number ?? Number.MAX_SAFE_INTEGER, nb = b.number ?? Number.MAX_SAFE_INTEGER;
   return na - nb || a.id.localeCompare(b.id, undefined, { numeric: true });

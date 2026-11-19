@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { issueMarker, withIssueMarker, findIssueMarker, hubComment, findCommentMarker, stripMarkers, conflictComment } from "../../src/sync/markers.ts";
+import { issueMarker, withIssueMarker, findIssueMarker, hubComment, findCommentMarker, stripMarkers, conflictComment, parseHubPrefix, stripHubPrefix } from "../../src/sync/markers.ts";
 
 test("issueMarker", () => expect(issueMarker("L-3")).toBe("<!-- hub:L-3 -->"));
 test("withIssueMarker appends two newlines and the marker", () => expect(withIssueMarker("body", "L-3")).toBe("body\n\n<!-- hub:L-3 -->"));
@@ -22,3 +22,15 @@ test("conflict comment shows lists and empty values readably", () =>
   expect(conflictComment([{ field: "labels", gh: ["a", "b"] }, { field: "Worker", gh: null }])).toBe("Overwritten by hub; GitHub had:\n- **labels:** a, b\n- **Worker:** (empty)"));
 test("conflict comment dedupes a field listed twice", () =>
   expect(conflictComment([{ field: "Status", gh: "Done" }, { field: "Status", gh: "Done" }])).toBe("Overwritten by hub; GitHub had:\n- **Status:** Done"));
+
+test("hubComment credits a machine token's owner and names the agent", () =>
+  expect(hubComment("Tiago-0liveira", "done", 9, "mbp/claude-1")).toBe("**@Tiago-0liveira via hub (mbp/claude-1):** done\n\n<!-- hub:c9 -->"));
+test("parseHubPrefix reads both prefix forms", () => {
+  expect(parseHubPrefix("**@tiago via hub:** hi")).toEqual({ login: "tiago", via: null });
+  expect(parseHubPrefix("**@Tiago-0liveira via hub (mbp/claude-1):** hi")).toEqual({ login: "Tiago-0liveira", via: "mbp/claude-1" });
+  expect(parseHubPrefix("hi **@x via hub:**")).toBeNull();
+});
+test("stripHubPrefix removes both prefix forms", () => {
+  expect(stripHubPrefix("**@tiago via hub:** hi")).toBe("hi");
+  expect(stripHubPrefix("**@Tiago-0liveira via hub (mbp):** hi")).toBe("hi");
+});

@@ -10,7 +10,7 @@ import { diffIssue } from "./diff.ts";
 import { canonLink, linkKey, mergeLinks } from "./links.ts";
 import { coalesce, type Push } from "./coalesce.ts";
 import { applyGuard } from "./guard.ts";
-import { conflictComment, findIssueMarker, hubComment, withIssueMarker } from "./markers.ts";
+import { conflictComment, findIssueMarker, withIssueMarker } from "./markers.ts";
 
 export interface Clock { now(): Date; sleep(ms: number): Promise<void> }
 export interface CycleDeps {
@@ -349,7 +349,7 @@ async function pushComment(deps: CycleDeps, p: Push, mutate: Mutate, attempt: At
   const c = store.getComment(v.commentId);
   const issue = store.getIssue(c.issue)!;
   if (!issue.nodeId) return; // waits for its issue's create
-  const text = () => hubComment(c.hubUser ?? c.author, c.body, c.id);
+  const text = () => store.hubCommentText(c.hubUser ?? c.author, c.issue, c.body, c.id);
   await attempt(p, async () => {
     if (v.op === "create") {
       if (c.ghId || c.deleted) return;

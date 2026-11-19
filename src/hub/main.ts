@@ -9,7 +9,7 @@ import { Store } from "../store/store.ts";
 import { GraphQLGitHub } from "../sync/graphql.ts";
 import { ScopedGitHub, checkScope } from "../sync/scope.ts";
 import { initHub } from "../sync/init.ts";
-import { Auth } from "./auth.ts";
+import { Auth, checkIdentity } from "./auth.ts";
 import { EventHub } from "./events.ts";
 import { StoreOptions } from "./options.ts";
 import { SyncLoop, startServer } from "./server.ts";
@@ -52,6 +52,8 @@ async function main(argv: string[]): Promise<number> {
     const { cfg } = config();
     const store = openStore(cfg);
     const owner = flag(rest, "--owner");
+    try { checkIdentity(name, owner, new StoreOptions(store).assignable()); }
+    catch (e) { console.error(`refusing: ${(e as Error).message}`); store.close(); return 1; }
     const token = new Auth(store).issue(name, role, owner);
     if (rest.includes("--json")) console.log(JSON.stringify({ name, role, owner: owner ?? name, token }));
     else console.log(`token for ${name} (${role}), shown once:\n${token}`);

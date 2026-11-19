@@ -25,6 +25,16 @@ issue hub on the VPS with its own API, CLI (`hgs`) and a herdr pane.
 | Sync | Polling every 5 minutes for now; no webhooks yet |
 | herdr-task | Issues are not imported into shepherdr's herdr-task, and no agent is spawned per open issue (non-goal) |
 
+## Decided later on 19 Nov
+
+| Topic | Decision |
+| --- | --- |
+| Hub user names | A person's hub name is their GitHub login; a machine token carries its owner's login. The hub refuses other names, because `**@<name> via hub:**` is a real @-mention |
+| Agent comments | Credited to the token's owner and name the agent: `**@<owner> via hub (<machine/agent>):**` (the claiming worker on that issue, else the token name) |
+| Live agent state | `hgs start` records host + `HC_TERMINAL_ID`; the pane shows the matching Herdr agent's working / needs-you / done / idle state |
+| Done column | Folded by default; while folded it shows "+N" for issues that finished since the person last opened it |
+| Themes | The pane supports only the six themes that ship with Herdr |
+
 ## Sections changed in the spec
 
 - **Under the title:** two new decision paragraphs (the decisions above).

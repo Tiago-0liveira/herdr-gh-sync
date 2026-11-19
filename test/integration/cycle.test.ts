@@ -370,3 +370,30 @@ test("each pushed or pulled change writes one JSON log line", async () => {
   expect(changes.map((l) => [l.dir, l.issue, l.field])).toEqual([["pull", "9", "title"], ["push", "8", "Priority"]]);
   for (const l of t.logs) expect(() => JSON.stringify(l)).not.toThrow();
 });
+
+test("an agent's comment credits the machine token's owner and names the claiming agent", async () => {
+  const t = await setupCycle();
+  t.store.putUser({ name: "mbp", hash: "h-mbp", role: "write", owner: HUB_LOGIN });
+  t.store.claim("8", { worker: "mbp/claude-1", owner: HUB_LOGIN, since: t.clock.now().toISOString(), host: null, terminal: null });
+  const c = t.store.addComment("8", "fixed in the worktree", "mbp");
+  await t.run();
+  const posted = t.fake.issue(8).comments.filter((x) => x.body.includes(`<!-- hub:c${c.id} -->`));
+  expect(posted.map((x) => x.body)).toEqual([`**@${HUB_LOGIN} via hub (mbp/claude-1):** fixed in the worktree\n\n<!-- hub:c${c.id} -->`]);
+  await t.run();
+  expect(t.store.getIssue("8")!.comments.find((x) => x.id === c.id)).toMatchObject({ hubUser: "mbp", viaHub: true, body: "fixed in the worktree" });
+});
+
+test("a machine token without a claim on the issue is named by its token", async () => {
+  const t = await setupCycle();
+  t.store.putUser({ name: "mbp", hash: "h-mbp", role: "write", owner: HUB_LOGIN });
+  const c = t.store.addComment("8", "looked at it", "mbp");
+  await t.run();
+  expect(t.fake.issue(8).comments.some((x) => x.body === `**@${HUB_LOGIN} via hub (mbp):** looked at it\n\n<!-- hub:c${c.id} -->`)).toBe(true);
+});
+
+test("a credited agent comment found on GitHub without its hub row is read back as the token's comment", async () => {
+  const t = await setupCycle();
+  t.fake.commentOnGitHub(8, HUB_LOGIN, `**@${HUB_LOGIN} via hub (mbp/claude-1):** from before a store loss`);
+  await t.run();
+  expect(t.store.getIssue("8")!.comments.at(-1)).toMatchObject({ hubUser: "mbp", viaHub: true, body: "from before a store loss" });
+});

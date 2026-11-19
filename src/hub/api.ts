@@ -1,6 +1,6 @@
 import type { Store } from "../store/store.ts";
 import type { Auth, Identity } from "./auth.ts";
-import { ROLE_RANK } from "./auth.ts";
+import { ROLE_RANK, checkIdentity } from "./auth.ts";
 import type { EventHub } from "./events.ts";
 import type { CycleReport, EventType, FieldMap, FieldName, HubIssue, Json, Link, ProjectFieldDef, Role, SyncStatus } from "../shared/types.ts";
 import { isFieldName } from "../shared/types.ts";
@@ -197,7 +197,9 @@ const TABLE: Route[] = [
     const { name, role, owner } = c.body ?? {};
     if (typeof name !== "string" || !/^[a-z0-9._-]{1,40}$/i.test(name)) throw new ValidationError("name must match ^[a-z0-9._-]{1,40}$", { field: "name" });
     if (!["read", "write", "admin"].includes(role)) throw new ValidationError("role must be read, write or admin", { field: "role", allowed: ["read", "write", "admin"] });
-    return json(201, { name, role, owner: owner ?? name, token: d.auth.issue(name, role, typeof owner === "string" ? owner : undefined) });
+    const o = typeof owner === "string" ? owner : undefined;
+    checkIdentity(name, o, d.options.assignable());
+    return json(201, { name, role, owner: o ?? name, token: d.auth.issue(name, role, o) });
   } },
   { method: "DELETE", path: "/users/:name", role: "admin", handler: (d, c) => {
     if (!d.auth.revoke(c.params.name!)) throw new NotFoundError(`user ${c.params.name} not found`);

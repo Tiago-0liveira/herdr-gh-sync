@@ -162,9 +162,9 @@ test("every write publishes one event whose data is { issue, by }", async () => 
 });
 test("admin can add and revoke users; the new token works", async () => {
   const h = makeHub();
-  const r = await h.call("POST", "/users", h.tokens.admin, { name: "linux-box", role: "write", owner: "jma" });
+  const r = await h.call("POST", "/users", h.tokens.admin, { name: "linux-box", role: "write", owner: "Tiago-0liveira" });
   expect(r.status).toBe(201);
-  expect((await h.call("GET", "/meta", r.body.token)).body.me).toEqual({ name: "linux-box", role: "write", owner: "jma" });
+  expect((await h.call("GET", "/meta", r.body.token)).body.me).toEqual({ name: "linux-box", role: "write", owner: "Tiago-0liveira" });
   expect((await h.call("POST", "/users", h.tokens.write, { name: "x", role: "read" })).status).toBe(403);
   expect((await h.call("DELETE", "/users/linux-box", h.tokens.admin)).status).toBe(200);
   expect((await h.call("GET", "/meta", r.body.token)).status).toBe(401);
@@ -175,4 +175,13 @@ test("ROUTES lists every route as METHOD /path and unknown routes → 404", asyn
   expect(ROUTES).toContain("GET /meta");
   expect(ROUTES).toContain("GET /events");
   expect((await h.call("GET", "/nope", h.tokens.read)).status).toBe(404);
+});
+
+test("a person's hub name, or a machine token's owner, must be a GitHub login with access to the repo", async () => {
+  const h = makeHub();
+  const add = (body: object) => h.call("POST", "/users", h.tokens.admin, body);
+  expect((await add({ name: "jma", role: "write" })).status).toBe(422);
+  expect((await add({ name: "linux-box", role: "write", owner: "jma" })).status).toBe(422);
+  expect((await add({ name: "Tiago-0liveira", role: "write" })).status).toBe(201);
+  expect((await add({ name: "mbp", role: "write", owner: "Tiago-0liveira" })).status).toBe(201);
 });

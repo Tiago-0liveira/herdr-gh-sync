@@ -120,9 +120,13 @@ test("hgs sync status and sync run --dry-run", async () => {
 });
 
 test("hgs user add prints the new token once", async () => {
-  const r = await hgs(["user", "add", "box2", "--role", "write", "--json"]);
+  const r = await hgs(["user", "add", "box2", "--role", "write", "--owner", "Tiago-0liveira", "--json"]);
   expect(r.code).toBe(0);
   expect(JSON.parse(r.out).token).toMatch(/^hgs_/);
+});
+
+test("hgs user add refuses a hub name that is not a GitHub login", async () => {
+  expect((await hgs(["user", "add", "box3", "--role", "write"])).code).not.toBe(0);
 });
 
 test("hgs login writes config.json with mode 600", async () => {
