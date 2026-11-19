@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { breakpoint, columns, fitRow, heightMode, unzoom, NEVER_DROP, DROP_ORDER } from "../../mod/lib/layout.js";
+import { breakpoint, columns, fitRow, heightMode, unzoom, NEVER_DROP, DROP_ORDER, screenBreakpoint } from "../../mod/lib/layout.js";
 
 test.each([[200, "narrow"], [299, "narrow"], [300, "default"], [340, "default"], [459, "default"], [460, "wide"], [759, "wide"], [760, "board"], [1680, "board"]])("breakpoint(%i) = %s", (w, b) => expect(breakpoint(w)).toBe(b));
 test.each([[900, "full"], [420, "full"], [419, "short"], [260, "short"], [259, "tiny"]])("heightMode(%i) = %s", (h, m) => expect(heightMode(h)).toBe(m));
@@ -56,4 +56,12 @@ test("unzoom divides only when the width doesn't include zoom", () => {
   expect(unzoom(408, 1.2, true)).toBe(408);
   expect(unzoom(408, 1.2, false)).toBe(340);
   expect(unzoom(340, undefined, false)).toBe(340);
+});
+
+test("the panel's list never turns into columns, but its issue page still gets the wide GitHub layout", () => {
+  expect(screenBreakpoint(1200, "main", "board")).toBe("wide");
+  expect(screenBreakpoint(1200, "main", "issue")).toBe("board");
+  expect(screenBreakpoint(400, "main", "board")).toBe("default");
+  expect(screenBreakpoint(1200, "split", "issue")).toBe("board");
+  expect(screenBreakpoint(1200, "board", "board")).toBe("board");
 });

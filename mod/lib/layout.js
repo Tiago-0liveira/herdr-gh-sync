@@ -45,3 +45,11 @@ export function fitRow(bp, parts, available) {
 export function unzoom(w, zoom, includesZoom) {
   return includesZoom || !zoom ? w : w / zoom;
 }
+
+/** The breakpoint a screen lays out at. The right panel ("main") keeps its list as a list at any width, so
+ *  growing the panel never swaps in the column board (author, 19 Nov); its issue page still uses the full
+ *  rules, so a wide panel gets the GitHub-style issue page (main column + properties sidebar). */
+export function screenBreakpoint(w, role, screen) {
+  const bp = breakpoint(w);
+  return role === "main" && screen !== "issue" && bp === "board" ? "wide" : bp;
+}

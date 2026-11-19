@@ -11,7 +11,7 @@ import { createModel } from "./lib/model.js";
 import { createNav, createPicks, boardRows, moveSelection, headerKey, pushErrorToast, copyRole, commandAction } from "./lib/nav.js";
 import { keyAction } from "./lib/keys.js";
 import { matchAgent, agentTooltip, myAgentsView } from "./lib/agents.js";
-import { breakpoint, heightMode, unzoom, columns as columnWidth } from "./lib/layout.js";
+import { breakpoint, heightMode, unzoom, columns as columnWidth, screenBreakpoint } from "./lib/layout.js";
 import { bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterChips, filterGroups, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText, settingsView } from "./lib/view.js";
 import { cycleStrip as cycleText, syncTooltip, syncBadge, issueId, clock } from "./lib/format.js";
 import { statusColor } from "./lib/tokens.js";
@@ -274,6 +274,7 @@ class Pane extends View {
     const L = this.layoutInfo();
     const view = this.nav.top();
     const screen = screenFor({ connection: this.connection, hasSnapshot: this.model.hasSnapshot, view });
+    L.bp = screenBreakpoint(L.w, this.role, screen);
     const sync = this.model.sync;
     const h = headerView({ view, bp: L.bp, h: L.h, filtersActive: activeFilters(this.filters), sync: screen === "board" || screen === "issue" ? sync : null, connection: this.connection, split: this.role === "split" });
     const bannerList = this.model.hasSnapshot ? bannerView(sync, this.connection, L.h, { copyAt: this.copyAt, retryIn: this.retryIn }) : [];
