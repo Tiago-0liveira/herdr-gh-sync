@@ -518,9 +518,12 @@ class Pane extends View {
   /** What markdown needs from the copy: who I am, and #refs that open in this copy (or on github.com). */
   mdContext() {
     const repo = this.model.meta?.repo;
+    this.mdOpen ??= new Set();
     return {
-      me: this.model.me,
+      me: this.model.owner ?? this.model.me, repo,
       refTitle: (n) => this.model.issue(String(n))?.fields.title ?? null,
+      isOpen: (k) => this.mdOpen.has(k),
+      toggle: (k, cx) => { if (this.mdOpen.has(k)) this.mdOpen.delete(k); else this.mdOpen.add(k); cx.notify(); },
       onRef: (n, cx) => { if (this.model.issue(String(n))) this.open(String(n), cx); else if (repo) exec("open", [`https://github.com/${repo}/issues/${n}`]); },
       onLink: (url) => exec("open", [url]),
     };
