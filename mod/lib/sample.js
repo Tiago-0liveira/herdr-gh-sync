@@ -15,7 +15,7 @@ export const SAMPLE_META = {
     { name: "Priority", dataType: "SINGLE_SELECT", options: [{ name: "P0", color: "RED" }, { name: "P1", color: "ORANGE" }, { name: "P2", color: "GRAY" }] },
     { name: "Size", dataType: "SINGLE_SELECT", options: ["XS", "S", "M", "L", "XL"].map((name) => ({ name, color: "GRAY" })) },
   ],
-  assignable: ["tiago", "jma"], labels: ["bug", "chore"], milestones: ["v0.1"],
+  assignable: ["tiago", "jma"], labels: ["bug", "chore"], labelColors: { bug: "d73a4a", chore: "ededed" }, milestones: ["v0.1"],
 };
 export const SAMPLE_SYNC = { repo: "o/hgs-sandbox", project: "hgs-sandbox", lastCycle: { startedAt: at(40), finishedAt: at(41), durationMs: 900, points: 3, pulled: 1, pushed: 1 }, nextCycleAt: at(46), running: false, queueLength: 3, errors: [{ issue: "12", field: "assignees", message: "no access" }], budget: null, paused: null };
 export const SAMPLE_ISSUES = [

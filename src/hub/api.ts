@@ -106,6 +106,7 @@ const TABLE: Route[] = [
     me: { ...c.me, needsYou: d.store.needsYou(c.me.name) }, repo: d.options.repo(), project: d.options.project(),
     fields: d.options.fieldDefs().map((f) => ({ name: f.name, dataType: f.dataType, options: f.options.map((o) => ({ name: o.name, color: o.color })) })),
     assignable: d.options.assignable(), labels: d.options.labels(), milestones: d.options.milestones(),
+    labelColors: Object.fromEntries(d.options.labelInfo().map((l) => [l.name, l.color])),
   }) },
   { method: "GET", path: "/issues", role: "read", handler: (d, c) => {
     const q = c.url.searchParams, f: Record<string, string | string[]> = {};

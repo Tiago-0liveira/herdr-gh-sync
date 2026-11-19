@@ -1,6 +1,7 @@
 // One issue row of the stacked board (pane-design.md §5, §6): one line under 300 px, two lines above.
 import { alpha } from "../lib/tokens.js";
-import { div, h_flex, v_flex, avatar, dot, idText, priority, progress, sizeTag, syncGlyph, tag, workerChip } from "./kit.js";
+import { div, h_flex, v_flex, avatar, dot, idText, priority, progress, sizeTag, syncGlyph, workerChip } from "./kit.js";
+import { label } from "./label.js";
 
 export const ROW_H = { 1: 30, 2: 52 };
 
@@ -11,7 +12,7 @@ function part(s, rv, p, tips) {
     case "priority": return priority(s, p.text);
     case "progress": return progress(s, p);
     case "size": return sizeTag(s, p.text);
-    case "labels": return h_flex().flex_none().gap(4).children(p.items.map((l) => tag(s, l))).when(p.more > 0, (x) => x.child(div().text_size(s.ts(11)).text_color(s.r.sec).child(`+${p.more}`)));
+    case "labels": return h_flex().flex_none().gap(4).children(p.items.map((l) => label(s, l, { small: true, selected: rv.selected }))).when(p.more > 0, (x) => x.child(div().text_size(s.ts(11)).text_color(s.r.sec).child(`+${p.more}`)));
     case "parent": return div().min_w(0).max_w(140).truncate().text_size(s.ts(11)).text_color(s.r.sec).child(p.text);
     case "note": return div().flex_none().text_size(s.ts(11)).text_color(s.r.sec).child(p.text);
     default: return div();

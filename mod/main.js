@@ -26,6 +26,7 @@ import { columns } from "./ui/columns.js";
 import { filterBar } from "./ui/filters.js";
 import { PopupCopy, PICK_KEY } from "./ui/popup.js";
 import { issueBody } from "./ui/issue.js";
+import { setLabelColors } from "./ui/label.js";
 import { TextPopup, NewIssueDialog } from "./ui/editors.js";
 import { actions } from "./actions.js";
 import { myAgents, myAgentsHeight } from "./ui/agents.js";
@@ -83,6 +84,7 @@ class Pane extends View {
 
   loadSample() {
     this.model.applySnapshot(SAMPLE_ISSUES, SAMPLE_META);
+    setLabelColors(SAMPLE_META.labelColors);
     this.model.setMe(SAMPLE_META.me);
     this.model.sync = SAMPLE_SYNC;
     this.model.connection("live");
@@ -149,6 +151,7 @@ class Pane extends View {
     try {
       const [meta, issues, sync] = await Promise.all([this.api.meta(), this.api.list({}), this.api.sync()]);
       this.model.applySnapshot(issues, meta);
+      setLabelColors(meta.labelColors);
       this.model.setMe(meta.me);
       this.model.seq = seq;
       this.model.sync = sync;

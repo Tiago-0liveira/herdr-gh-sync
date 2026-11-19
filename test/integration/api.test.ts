@@ -196,6 +196,11 @@ test("GET /labels returns the repo's labels with color and description, sorted b
     { name: "enhancement", color: "a2eeef", description: "New feature or request" },
   ]);
 });
+test("GET /meta carries labelColors: label name → GitHub color", async () => {
+  const h = makeHub();
+  const r = await h.call("GET", "/meta", h.tokens.read);
+  expect(r.body.labelColors).toEqual({ bug: "d73a4a", chore: "ededed", enhancement: "a2eeef" });
+});
 test("GET /users lists assignable users with the hub user named after their login", async () => {
   const h = makeHub();
   h.auth.issue("Tiago-0liveira", "admin");
