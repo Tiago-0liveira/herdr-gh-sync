@@ -500,3 +500,4 @@ Choices made during implementation where the plan was silent, ambiguous, or in c
     - *Dry run* pulls into the store (reads only) and returns `planned` (one line per push, plus conflict comments) without sending anything or settling the queue.
     - *Broadcast:* pulled issues get `issue.created` / `issue.updated` / `comment.*` with `by: null`; issues whose pushes finished get one `issue.updated` (their sync state changed). `cycle` events are published by the hub process around `runCycle` (Task 16), carrying the `GET /sync` body.
     - *matchedAt:* after a cycle that reached GitHub, every issue with nothing queued or failed is stamped matched.
+25. **Task 14 — init** also stores the hub login (`viewerLogin`), board metadata (`refreshBoardMeta`, shared with the nightly run), each item's timestamp (`seen`), and the pull marks. A second `init` re-imports everything as base (it is a rebuild, not a merge: anything still queued is overwritten by GitHub's values).
