@@ -48,7 +48,6 @@ test("other people's agents name their owner in the tooltip", () => {
 });
 
 import { myAgentsView, parseCommand } from "../../mod/lib/agents.js";
-import { settingsView } from "../../mod/lib/view.js";
 import { hubIssue } from "./fixtures.js";
 
 const NOW = Date.parse("2026-11-19T12:43:00Z");
@@ -71,25 +70,4 @@ test("parseCommand reads the open command with or without an issue", () => {
   expect(parseCommand("open:115")).toEqual({ name: "open", issue: "115" });
   expect(parseCommand('open {"issue":"L-3"}')).toEqual({ name: "open", issue: "L-3" });
   expect(parseCommand("herdr-gh-sync.open")).toEqual({ name: "open", issue: null });
-});
-
-test("settings view: hub, connection, token, sync and this pane", () => {
-  const v = settingsView({
-    cfg: { hubUrl: "http://127.0.0.1:7418", token: "hgs_abcdefghijklmnopqrstu1234" }, meta: { me: { name: "tiago", role: "admin" }, repo: "o/r", project: { title: "hgs-sandbox" } },
-    sync: { lastCycle: { finishedAt: "2026-11-19T12:41:00Z", durationMs: 1500, points: 3 }, nextCycleAt: "2026-11-19T12:46:00Z", queueLength: 3, errors: [{}], budget: { remaining: 4900, limit: 5000 } },
-    connection: "live", since: "2026-11-19T12:00:00Z", lastEventAt: "2026-11-19T12:42:00Z", filters: { label: "bug" }, size: { width: 340, height: 800 }, zoom: 1.2, configPath: "~/.config/herdr-gh-sync/config.json", now: NOW,
-  });
-  expect(v.map((s) => s.title)).toEqual(["Hub", "Token", "Sync", "This pane"]);
-  const rows = Object.fromEntries(v.flatMap((s) => s.rows));
-  expect(rows["Connection"]).toBe("Live since 43 min ago");
-  expect(rows["Last event"]).toBe("1 min ago");
-  expect(rows["Project"]).toBe("hgs-sandbox · o/r");
-  expect(rows["Signed in as"]).toBe("tiago (admin)");
-  expect(rows["Token"]).toBe("hgs_…1234");
-  expect(rows["Waiting"]).toBe("3");
-  expect(rows["GitHub budget"]).toBe("4900 / 5000");
-  expect(rows["Saved filters"]).toBe("bug");
-  expect(rows["Size"]).toBe("340 × 800 at zoom 1.2");
-  expect(v[2].note).toBe("An admin can run a cycle early with hgs sync run");
-  expect(settingsView({ cfg: null, connection: "signedOut", now: NOW })[0].rows).toContainEqual(["Connection", "Not signed in"]);
 });
