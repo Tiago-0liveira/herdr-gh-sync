@@ -1,0 +1,103 @@
+// The board as the pane holds it: snapshot + live events, filters, Status sections (pane-design.md §8, §13).
+
+export const EVENTS_HANDLED = ["issue.updated", "issue.created", "comment.created", "comment.updated", "comment.deleted", "cycle", "sync.state"];
+const ISSUE_EVENTS = new Set(["issue.updated", "issue.created", "comment.created", "comment.updated", "comment.deleted"]);
+const FRESH_MS = 60_000;
+const DONE = "Done";
+
+export function createModel({ me, owner = me, now = () => Date.now() }) {
+  let issues = new Map(); // insertion order is board order; ids never change (L-3 stays L-3)
+  let meta = null;
+  const fresh = new Map(); // id → when it changed
+  const m = {
+    seq: 0, state: "connecting", sync: null,
+    get hasSnapshot() { return meta !== null; },
+    get meta() { return meta; },
+
+    applySnapshot(list, metaBody) {
+      issues = new Map(list.filter((i) => !i.gone).map((i) => [i.id, i]));
+      meta = metaBody;
+      fresh.clear();
+    },
+
+    applyEvent(ev) {
+      if (typeof ev.seq === "number") {
+        if (ev.seq <= m.seq) return { changedIds: [] };
+        m.seq = ev.seq;
+      }
+      if (ev.type === "cycle" || ev.type === "sync.state") { m.sync = ev.data; return { changedIds: [] }; }
+      if (!ISSUE_EVENTS.has(ev.type)) return { changedIds: [] };
+      const { issue, by } = ev.data;
+      if (issue.gone) { issues.delete(issue.id); fresh.delete(issue.id); return { changedIds: [issue.id] }; }
+      issues.set(issue.id, issue);
+      if (by !== me) fresh.set(issue.id, now());
+      return { changedIds: [issue.id] };
+    },
+
+    connection(state) {
+      m.state = state;
+      if (state === "signedOut") { issues = new Map(); meta = null; fresh.clear(); m.sync = null; m.seq = 0; }
+    },
+
+    issue: (id) => issues.get(id) ?? null,
+    all: () => [...issues.values()],
+    statusOptions: () => meta?.fields?.find((f) => f.name === "Status")?.options ?? [],
+
+    matches(issue, f) {
+      const fl = issue.fields;
+      if (f.assignee) {
+        const as = fl.assignees ?? [];
+        if (f.assignee === "none" ? as.length > 0 : !as.includes(f.assignee)) return false;
+      }
+      if (f.label && !(fl.labels ?? []).includes(f.label)) return false;
+      if (f.worker) {
+        const w = fl.Worker ?? issue.claim?.worker ?? null;
+        if (f.worker === "any" ? !w : w !== f.worker) return false;
+      }
+      if (f.q) {
+        const q = f.q.toLowerCase();
+        const hay = `${issue.number != null ? `#${issue.number}` : ""} ${issue.id}\n${fl.title ?? ""}\n${fl.body ?? ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    },
+
+    sections(f = {}) {
+      const opts = m.statusOptions();
+      const out = opts.map((o) => ({ status: o.name, color: o.color, count: 0, issues: [] }));
+      const by = new Map(out.map((s) => [s.status, s]));
+      let none = null;
+      for (const i of issues.values()) {
+        if (!m.matches(i, f)) continue;
+        let s = by.get(i.fields.Status);
+        if (!s) s = none ??= { status: null, color: "GRAY", count: 0, issues: [] };
+        s.issues.push(i);
+        s.count++;
+      }
+      if (none) out.push(none);
+      return out;
+    },
+
+    doneBadge(seenAt) {
+      if (!seenAt) return 0;
+      const seen = Date.parse(seenAt);
+      let n = 0;
+      for (const i of issues.values()) if (i.fields.Status === DONE && i.statusChangedAt && Date.parse(i.statusChangedAt) > seen) n++;
+      return n;
+    },
+
+    myClaims() {
+      return [...issues.values()].filter((i) => i.claim && i.claim.owner === owner)
+        .sort((a, b) => Date.parse(b.claim.since) - Date.parse(a.claim.since));
+    },
+
+    isFresh: (id) => fresh.has(id),
+    freshIds: () => [...fresh.keys()],
+    clearFresh(id) { return fresh.delete(id); },
+    tick() {
+      const t = now();
+      for (const [id, at] of fresh) if (t - at >= FRESH_MS) fresh.delete(id);
+    },
+  };
+  return m;
+}
