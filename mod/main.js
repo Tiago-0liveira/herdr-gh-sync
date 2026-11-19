@@ -2,7 +2,8 @@
 // (props.issue: one issue), and popup/dialog copies (props.menu / props.dialog) that return
 // results through setShared. Every decision is in ./lib (tested with bun); ./ui only draws.
 import { View } from "gpui-kit";
-import { checking, readTextFile, home, exec, machines, agents, props, shared, setShared, run, settings } from "herdr";
+import { checking, readTextFile, home, exec, machines, agents, props, shared, setShared, run, settings, openOverlay } from "herdr";
+import { InputState } from "gpui-base";
 import { WebSocket } from "websocket";
 import { createApi, parseConfig, AuthError, UnreachableError } from "./lib/api.js";
 import { createLive, wsUrl } from "./lib/live.js";
@@ -11,7 +12,7 @@ import { createNav, createPicks, boardRows, moveSelection, headerKey } from "./l
 import { keyAction } from "./lib/keys.js";
 import { matchAgent, agentTooltip } from "./lib/agents.js";
 import { breakpoint, heightMode, unzoom, columns as columnWidth } from "./lib/layout.js";
-import { bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView } from "./lib/view.js";
+import { bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterChips, filterGroups, setFilter, isEmptyResult, popupHeight } from "./lib/view.js";
 import { cycleStrip as cycleText, syncTooltip } from "./lib/format.js";
 import { SAMPLE_ISSUES, SAMPLE_META, SAMPLE_SYNC } from "./lib/sample.js";
 import { style, v_flex, div } from "./ui/kit.js";
@@ -21,11 +22,12 @@ import { banners } from "./ui/banner.js";
 import * as states from "./ui/states.js";
 import { board } from "./ui/board.js";
 import { columns } from "./ui/columns.js";
+import { filterBar } from "./ui/filters.js";
+import { PopupCopy, PICK_KEY } from "./ui/popup.js";
 
 /** on_size_change reports logical px; Task 1 could not measure zoom (see the plan's Deviations). */
 const WIDTH_INCLUDES_ZOOM = true;
 const CONFIG = () => `${home()}/.config/herdr-gh-sync/config.json`;
-export const PICK_KEY = "herdr-gh-sync.pick";
 const perPerson = (name, cfg, me) => `herdr-gh-sync.${name}/${cfg?.hubUrl ?? ""}/${me ?? ""}`;
 
 export default class Pane extends View {
@@ -34,7 +36,8 @@ export default class Pane extends View {
     this.role = this.props.menu ? "menu" : this.props.dialog ? "dialog" : this.props.issue ? "split" : "main";
     this.handle = cx.focus_handle();
     this.size = { width: 340, height: 800 };
-    if (this.role === "menu" || this.role === "dialog") return;
+    if (this.role === "menu") { this.popup = new PopupCopy(cx, this.handle); return; }
+    if (this.role === "dialog") return;
     this.owner = `${this.role}-${Math.random().toString(36).slice(2, 10)}`;
     this.nav = createNav();
     if (this.role === "split") this.nav.push({ kind: "issue", id: String(this.props.issue) });
@@ -43,6 +46,11 @@ export default class Pane extends View {
     this.connection = "connecting";
     this.hostnames = new Map();
     this.now = Date.now();
+    this.filters = {};
+    this.search = InputState.new({ placeholder: "Search issues" });
+    this.search.on("change", (_e, cx) => { this.setFilters({ ...this.filters, q: this.search.value() }); cx.notify(); });
+    this.search.on("focus", (_e, cx) => { this.searchFocused = true; cx.notify(); });
+    this.search.on("blur", (_e, cx) => { this.searchFocused = false; cx.notify(); });
     if (checking()) { this.loadSample(); return; }
     cx.timer.every(60_000, (cx) => { this.model.tick(); this.now = Date.now(); cx.notify(); });
     cx.timer.every(10_000, (cx) => { if (!this.cfg || this.connection === "refused") this.loadConfig(cx); });
@@ -110,6 +118,8 @@ export default class Pane extends View {
       this.model.sync = sync;
       this.copyAt = Date.now();
       if (!shared(this.doneSeenKey())) setShared(this.doneSeenKey(), new Date().toISOString());
+      const saved = shared(this.filtersKey());
+      if (saved && typeof saved === "object") { this.filters = { ...saved }; if (saved.q) this.search.set_value(saved.q); }
     } catch (e) {
       if (e instanceof AuthError) this.setConn("refused");
       else if (!(e instanceof UnreachableError)) console.log(`herdr-gh-sync: snapshot failed: ${e.message}`);
@@ -134,6 +144,38 @@ export default class Pane extends View {
   }
 
   doneSeenKey() { return perPerson("doneSeen", this.cfg, this.model.me); }
+  filtersKey() { return perPerson("filters", this.cfg, this.model.me); }
+
+  /** Filters are per person, shared by the docked copy and splits (never localStorage). */
+  setFilters(f) {
+    this.filters = f;
+    if (this.model.me) setShared(this.filtersKey(), f);
+  }
+
+  // ------------------------------------------------------------------ popups (one writer: results come back here)
+
+  openPick(kind, spec, { issue = null, field = null, viaKey = false, width = 260 } = {}) {
+    const nonce = this.picks.request(kind, issue?.id ?? null, issue?.version ?? null, field, { multi: !!spec.multi });
+    const size = { width, height: popupHeight(spec) };
+    openOverlay({ mod: "herdr-gh-sync", ...(viaKey ? { kind: "dialog", modal: false } : { kind: "popup", at: "pointer" }), ...size, props: { menu: kind, nonce, owner: this.owner, ...spec } });
+  }
+
+  takePicks(cx) {
+    const pick = this.picks.accept(shared(PICK_KEY));
+    if (pick) cx.spawn(async (cx) => { await this.applyPick(pick, cx); cx.notify(); });
+  }
+
+  async applyPick(pick, cx) {
+    if (pick.kind === "filters" || pick.kind === "filter") { this.setFilters(setFilter(this.filters, pick.value.key, pick.value.value)); return; }
+  }
+
+  openFilters(viaKey, group = null) {
+    const groups = filterGroups(this.model.meta, this.model.all(), this.filters);
+    const spec = group ? { groups: groups.filter((g) => g.key === group), title: groups.find((g) => g.key === group)?.label, search: group !== "worker" }
+      : { groups, multi: true, groupsAreFilters: true, footnote: "Saved for you on this hub" };
+    if (group) this.openPick("filter", spec, { viaKey, width: 280 });
+    else this.openPick("filters", spec, { viaKey, width: 280 });
+  }
 
   login() { run("terminal.open", { argv: ["hgs", "login"], place: "down" }); }
 
@@ -148,11 +190,13 @@ export default class Pane extends View {
 
   render(cx) {
     const s = style();
+    if (this.role === "menu") return this.popup.render(s);
+    this.takePicks(cx);
     const L = this.layoutInfo();
     const view = this.nav.top();
     const screen = screenFor({ connection: this.connection, hasSnapshot: this.model.hasSnapshot, view });
     const sync = this.model.sync;
-    const h = headerView({ view, bp: L.bp, h: L.h, filtersActive: 0, sync: screen === "board" || screen === "issue" ? sync : null, connection: this.connection, split: this.role === "split" });
+    const h = headerView({ view, bp: L.bp, h: L.h, filtersActive: activeFilters(this.filters), sync: screen === "board" || screen === "issue" ? sync : null, connection: this.connection, split: this.role === "split" });
     const bannerList = this.model.hasSnapshot ? bannerView(sync, this.connection, L.h, { copyAt: this.copyAt, retryIn: this.retryIn }) : [];
     const title = this.model.meta?.project?.title || "herdr-gh-sync";
     let root = v_flex().id("root").size_full().min_h(0).overflow_hidden().bg(s.r.paneBg).text_color(s.r.text).text_size(s.ts(13))
@@ -164,7 +208,27 @@ export default class Pane extends View {
       .child(header(s, h, { title, subtitle: "· Board", onIcon: (name, e, cx) => this.onIcon(name, e, cx), cycleTip: sync ? cycleText(sync, "wide", this.now) : "" }))
       .when(h.cycle === "strip", (x) => x.child(cycleStrip(s, cycleText(sync, L.bp, this.now), this.connection)))
       .child(banners(s, bannerList))
-      .child(this.body(s, screen, L, { used: 44 + (h.cycle === "strip" ? 28 : 0) + bannerList.reduce((n, b) => n + (b.oneLine ? 28 : 52), 0) }, cx));
+      .when(screen === "board" && L.hm !== "tiny" && L.bp !== "narrow", (x) => x.child(this.filterBarEl(s, L)))
+      .when(screen === "board" && (L.bp === "narrow" || L.hm === "tiny") && (this.searchOpen || this.filters.q), (x) => x.child(this.filterBarEl(s, L)))
+      .child(this.body(s, screen, L, { used: 44 + (h.cycle === "strip" ? 28 : 0) + bannerList.reduce((n, b) => n + (b.oneLine ? 28 : 52), 0) + (screen === "board" ? this.filterBarH(L) : 0) }, cx));
+  }
+
+  filterBarH(L) {
+    const shown = (L.hm !== "tiny" && L.bp !== "narrow") || this.searchOpen || this.filters.q;
+    if (!shown) return 0;
+    const chips = L.bp !== "wide" && L.bp !== "board" && L.hm === "full" && filterChips(this.filters).length ? 28 : 0;
+    return 40 + chips;
+  }
+
+  filterBarEl(s, L) {
+    return filterBar(s, {
+      bp: L.bp, hm: L.hm, input: this.search, q: this.filters.q, searchFocused: this.searchFocused,
+      chips: filterChips(this.filters), groups: filterGroups(this.model.meta, this.model.all(), this.filters),
+      onFocus: () => this.search.focus(),
+      onClearQ: (cx) => { this.search.set_value(""); this.setFilters({ ...this.filters, q: "" }); cx.notify(); },
+      onChip: (key, cx) => { this.setFilters(setFilter(this.filters, key, null)); cx.notify(); },
+      onDropdown: (g) => this.openFilters(false, g.key),
+    });
   }
 
   // ------------------------------------------------------------------ board
@@ -217,12 +281,16 @@ export default class Pane extends View {
     cx.notify();
   }
 
-  editing() { return false; }
+  editing() { return !!this.searchFocused; }
 
   onKey(e, cx) {
     const view = this.nav.top();
     const a = keyAction(view, e, { editing: this.editing() });
     if (!a) return;
+    if (a === "cancel" && this.searchFocused) {
+      this.search.set_value(""); this.setFilters({ ...this.filters, q: "" }); this.searchOpen = false; this.searchFocused = false; this.handle.focus();
+      cx.stop_propagation(); cx.notify(); return;
+    }
     if (this.boardKey(view, a, cx) === false) return;
     cx.stop_propagation();
     cx.notify();
@@ -252,7 +320,9 @@ export default class Pane extends View {
       return true;
     }
     if (a === "open" || a === "openBeside") { if (b.selection && !b.selection.startsWith("§")) this.open(b.selection, cx, a === "openBeside"); return true; }
-    if (a === "escape") { if (this.filters?.q) this.filters = { ...this.filters, q: "" }; else b.selection = null; return true; }
+    if (a === "escape") { if (this.filters?.q) { this.search.set_value(""); this.setFilters({ ...this.filters, q: "" }); } else b.selection = null; return true; }
+    if (a === "search") { this.searchOpen = true; this.search.focus(); return true; }
+    if (a === "filters") { this.openFilters(true); return true; }
     if (a === "settings") { this.nav.push({ kind: "settings" }); return true; }
     return false;
   }
@@ -260,6 +330,8 @@ export default class Pane extends View {
   onIcon(name, _e, cx) {
     if (name === "back") this.nav.back();
     else if (name === "settings") this.nav.push({ kind: "settings" });
+    else if (name === "filter") this.openFilters(false);
+    else if (name === "search") { this.searchOpen = true; this.search.focus(); }
     cx.notify();
   }
 
@@ -269,7 +341,10 @@ export default class Pane extends View {
       case "refused": return states.refused(s, () => this.login());
       case "unreachable": return states.unreachable(s, this.retryIn != null ? `Reconnecting · next try in ${this.retryIn} s` : "Reconnecting…");
       case "loading": return states.skeleton(s);
-      case "board": if (L.bp === "board") {
+      case "board": if (isEmptyResult(this.model.sections(this.filters), this.filters)) {
+        return states.emptySearch(s, this.filters.q, (_e, cx) => { this.search.set_value(""); this.setFilters({ ...this.filters, q: "" }); cx.notify(); }, (_e, cx) => { this.search.set_value(""); this.setFilters({}); cx.notify(); });
+      }
+      if (L.bp === "board") {
         const cols = this.columnItems(), cw = columnWidth(L.w, cols.length);
         return columns(s, cols, {
           width: cw.width, scroll: cw.scroll, height: Math.max(80, L.h - o.used),

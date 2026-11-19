@@ -1,0 +1,102 @@
+// Popup and small-dialog copies of this mod (props.menu): pickers, the filter popup, the row and comment
+// menus, the cycle and My agents popups. They never call the hub: a choice goes back to the copy that
+// asked through setShared("herdr-gh-sync.pick", { nonce, owner, seq, value }).
+import { Input } from "gpui-base";
+import { div, h_flex, v_flex, icon, kicker, statusDot, avatar } from "./kit.js";
+
+/**
+ * p (props): { menu, title?, groups: [{ key?, label?, options: [{ value, text, dot?, icon?, avatar?, hint?, on?, danger? }] }],
+ *   multi?, search?, footnote?, lines? (read-only text) }
+ * st: { at, query, input, chosen: Map<groupKey, Set> }
+ */
+export function popup(s, p, st, o) {
+  const q = (st.query ?? "").toLowerCase();
+  const groups = (p.groups ?? []).map((g) => ({ ...g, options: g.options.filter((x) => !q || x.text.toLowerCase().includes(q)) }));
+  const flat = groups.flatMap((g) => g.options.map((x) => ({ g, x })));
+  let i = -1;
+  const optionRow = (g, x) => {
+    i++;
+    const n = i, on = st.chosen?.get(g.key ?? "")?.has(x.value) ?? x.on;
+    return h_flex().id(`pop-${g.key ?? ""}-${x.value}`).h(31).px(8).gap(9).flex_none().items_center().rounded(s.rad(7)).cursor_pointer()
+      .text_color(x.danger ? s.r.errorText : s.r.text)
+      .when(n === st.at, (el) => el.bg(s.win98 ? s.r.selectedBg : s.r.rowHover).when(s.win98, (y) => y.text_color(s.r.selectedFg)))
+      .hover((el) => el.bg(s.r.rowHover))
+      .on_click((_e, cx) => o.choose(g, x, cx))
+      .when(Boolean(x.dot), (el) => el.child(statusDot(s, x.dot)))
+      .when(Boolean(x.icon), (el) => el.child(icon(s, x.icon, 14)))
+      .when(x.avatar !== undefined, (el) => el.child(avatar(s, x.avatar)))
+      .when(Boolean(p.multi), (el) => el.child(div().size(14).flex_none().rounded(s.rad(4)).border_1().border_color(on ? s.t.accent : s.r.inputBorder).when(on, (y) => y.bg(s.t.accent)).flex().items_center().justify_center()
+        .when(on, (y) => y.child(icon(s, "check", 11, s.t.accent_foreground)))))
+      .child(div().flex_1().min_w(0).truncate().child(x.text))
+      .when(Boolean(x.hint), (el) => el.child(div().text_size(s.ts(11)).text_color(s.r.sec).child(x.hint)))
+      .when(!p.multi && on, (el) => el.child(icon(s, "check", 14, s.r.text)));
+  };
+  return v_flex().id("popup").track_focus(o.handle).on_key_down((e, cx) => o.key(e, flat, cx)).w_full().p(5).bg(s.r.popoverBg).text_size(s.ts(12.8))
+    .when(Boolean(p.search), (el) => el.child(div().mx(3).mb(4).h(28).px(8).flex().items_center().rounded(s.rad(7)).border_1().border_color(s.t.accent).child(Input.new(st.input).h_full().text_size(s.ts(12.8)))))
+    .when(Boolean(p.title), (el) => el.child(div().px(8).pt(4).pb(6).text_size(s.ts(11)).text_color(s.r.sec).child(p.title)))
+    .children((p.lines ?? []).map((l, n) => h_flex().id(`pl-${n}`).min_h(24).px(8).gap(9).items_center().text_size(s.ts(12))
+      .child(div().w(96).flex_none().text_color(s.r.textMuted).child(l[0])).child(div().flex_1().min_w(0).truncate().text_color(s.r.text).child(l[1]))))
+    .children(groups.flatMap((g, gi) => [
+      ...(gi > 0 && g.label ? [div().h(1).my(4).bg(s.r.divider)] : []),
+      ...(g.label && groups.length > 1 ? [div().px(8).pt(4).pb(6).child(kicker(s, g.label))] : []),
+      ...g.options.map((x) => optionRow(g, x)),
+      ...(g.options.length === 0 ? [div().px(8).h(28).flex().items_center().text_color(s.r.sec).child("No matches")] : []),
+    ]))
+    .when(Boolean(p.footnote), (el) => el.child(div().px(8).pt(6).pb(2).text_size(s.ts(11)).text_color(s.r.sec).whitespace_normal().child(p.footnote)));
+}
+
+import { InputState } from "gpui-base";
+import { props, setShared, closeOverlay } from "herdr";
+
+export const PICK_KEY = "herdr-gh-sync.pick";
+
+/** The state and handlers of a popup copy; main.js delegates its init/render to this. */
+export class PopupCopy {
+  constructor(cx, handle) {
+    const p = props() ?? {};
+    this.p = p;
+    this.handle = handle;
+    this.seq = 0;
+    this.st = { at: 0, query: "", chosen: new Map() };
+    for (const g of p.groups ?? []) this.st.chosen.set(g.key ?? "", new Set(g.options.filter((x) => x.on).map((x) => x.value)));
+    if (p.search) {
+      this.st.input = InputState.new({ placeholder: p.searchPlaceholder ?? "Search" });
+      this.st.input.on("change", (_e, cx) => { this.st.query = this.st.input.value(); this.st.at = 0; cx.notify(); });
+      this.st.input.focus();
+    } else handle.focus();
+  }
+
+  send(value) { setShared(PICK_KEY, { nonce: this.p.nonce, owner: this.p.owner, seq: ++this.seq, value }); }
+
+  choose(g, x, cx) {
+    if (this.p.multi) {
+      const set = this.st.chosen.get(g.key ?? "") ?? new Set();
+      const was = set.has(x.value);
+      if (this.p.groupsAreFilters) set.clear(); // a filter holds one value per group
+      if (was) set.delete(x.value); else set.add(x.value);
+      this.st.chosen.set(g.key ?? "", set);
+      this.send(this.p.groupsAreFilters ? { key: g.key, value: x.value } : [...set]);
+      cx.notify();
+      return;
+    }
+    this.send(g.key ? { key: g.key, value: x.value } : x.value);
+    closeOverlay(this.p.overlay);
+  }
+
+  key(e, flat, cx) {
+    const k = e.keystroke ?? e.key;
+    if (k === "down") this.st.at = Math.min(flat.length - 1, this.st.at + 1);
+    else if (k === "up") this.st.at = Math.max(0, this.st.at - 1);
+    else if (k === "enter" && flat[this.st.at]) { if (this.p.multi) { closeOverlay(this.p.overlay); return; } this.choose(flat[this.st.at].g, flat[this.st.at].x, cx); return; }
+    else if (k === "space" && this.p.multi && flat[this.st.at]) this.choose(flat[this.st.at].g, flat[this.st.at].x, cx);
+    else if (/^[1-9]$/.test(k) && this.p.digits && flat[Number(k) - 1]) { this.choose(flat[Number(k) - 1].g, flat[Number(k) - 1].x, cx); return; }
+    else if (k === "escape") { closeOverlay(this.p.overlay); return; }
+    else return;
+    cx.stop_propagation();
+    cx.notify();
+  }
+
+  render(s) {
+    return popup(s, this.p, this.st, { handle: this.handle, choose: (g, x, cx) => this.choose(g, x, cx), key: (e, flat, cx) => this.key(e, flat, cx) });
+  }
+}

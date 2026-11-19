@@ -32,16 +32,21 @@ export function createPicks(ownerId) {
   const pending = new Map();
   return {
     owner: ownerId,
-    request(kind, issue, version, field) {
+    /** { multi: true }: the popup may send several results (seq 1, 2, …) before it closes. */
+    request(kind, issue, version, field, { multi = false } = {}) {
       const nonce = `${ownerId}:${++counter}:${Math.random().toString(36).slice(2, 8)}`;
-      pending.set(nonce, { kind, issue, version, field });
+      pending.set(nonce, { req: { kind, issue, version, field }, multi, seq: 0 });
       return nonce;
     },
     accept(shared) {
       if (!shared || shared.owner !== ownerId || !pending.has(shared.nonce)) return null;
-      const req = pending.get(shared.nonce);
-      pending.delete(shared.nonce);
-      return { ...req, value: shared.value };
+      const p = pending.get(shared.nonce);
+      if (p.multi) {
+        const seq = shared.seq ?? 0;
+        if (seq <= p.seq) return null;
+        p.seq = seq;
+      } else pending.delete(shared.nonce);
+      return { ...p.req, value: shared.value };
     },
     cancel(nonce) { pending.delete(nonce); },
   };

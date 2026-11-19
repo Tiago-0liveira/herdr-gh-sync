@@ -171,3 +171,43 @@ export function columnView(section, { expanded = false } = {}) {
     empty: section.count === 0 ? "No issues" : null, newLabel: `+ New in ${section.status ?? "No Status"}`,
   };
 }
+
+// ------------------------------------------------------------------ filters (GET /issues?assignee=&label=&worker=&q=)
+
+const FILTER_KEYS = ["assignee", "label", "worker"];
+export const activeFilters = (f) => FILTER_KEYS.filter((k) => f?.[k]).length;
+
+const chipText = (k, v) => (k === "assignee" ? (v === "none" ? "Unassigned" : `@${v}`) : k === "worker" && v === "any" ? "Any agent" : v);
+export function filterChips(f) {
+  return FILTER_KEYS.filter((k) => f?.[k]).map((k) => ({ key: k, text: chipText(k, f[k]) }));
+}
+
+/** The popup groups: Assignee (people + Unassigned), Label, Worker (agents on the board + Any agent). */
+export function filterGroups(meta, issues, f = {}) {
+  const workers = [...new Set(issues.map((i) => i.fields.Worker ?? i.claim?.worker).filter(Boolean))].sort();
+  const g = (key, label, values) => ({ key, label, options: values.map((v) => ({ value: v, text: chipText(key, v), on: f[key] === v })) });
+  return [
+    g("assignee", "Assignee", [...(meta?.assignable ?? []), "none"]),
+    g("label", "Label", meta?.labels ?? []),
+    g("worker", "Worker", ["any", ...workers]),
+  ].map((x) => ({ ...x, options: x.options.map((o) => (o.on ? o : { value: o.value, text: o.text })) }));
+}
+
+/** One value per group: picking the set value (or null) clears it. */
+export function setFilter(f, key, value) {
+  const next = { ...f };
+  if (value == null || next[key] === value) delete next[key];
+  else next[key] = value;
+  return next;
+}
+
+export const isEmptyResult = (sections, f) => (activeFilters(f) > 0 || !!f?.q) && sections.every((s) => s.count === 0);
+
+/** A popup's height from what it holds: rows 31, group kickers 27 (+9 separators), search 32, title 27, footnote 30. */
+export function popupHeight(spec, max = 420) {
+  const groups = spec.groups ?? [];
+  const multi = groups.length > 1;
+  let h = 10 + (spec.search ? 32 : 0) + (spec.title ? 27 : 0) + (spec.footnote ? 30 : 0) + (spec.lines?.length ?? 0) * 24;
+  groups.forEach((g, i) => { h += g.options.length * 31 + (multi && g.label ? 27 : 0) + (i > 0 && g.label ? 9 : 0); });
+  return Math.min(max, h);
+}

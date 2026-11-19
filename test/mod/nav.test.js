@@ -108,3 +108,11 @@ test("← on a row jumps to its header; ↓ from a header goes to the next issue
 test("a selection that left the board starts over at the top", () => {
   expect(moveSelection(boardRows(secs, new Set()), "77", "down")).toBe("1");
 });
+
+test("a multi-select popup can send several results under one nonce; each seq applies once", () => {
+  const p = createPicks("a");
+  const nonce = p.request("filter", null, null, "label", { multi: true });
+  expect(p.accept({ nonce, owner: "a", seq: 1, value: ["bug"] })).toMatchObject({ value: ["bug"] });
+  expect(p.accept({ nonce, owner: "a", seq: 1, value: ["bug"] })).toBeNull();
+  expect(p.accept({ nonce, owner: "a", seq: 2, value: ["bug", "ui"] })).toMatchObject({ value: ["bug", "ui"] });
+});

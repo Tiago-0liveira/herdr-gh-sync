@@ -238,3 +238,50 @@ test("a Done column shows its newest 5 and 'Show N more'; other columns show all
   expect(r.more).toBeNull();
   expect(columnView({ status: "Ready", color: "BLUE", count: 0, issues: [] }, {})).toMatchObject({ empty: "No issues", newLabel: "+ New in Ready" });
 });
+
+import { activeFilters, filterChips, filterGroups, isEmptyResult, setFilter } from "../../mod/lib/view.js";
+import { META } from "./fixtures.js";
+
+test("active filters count assignee, label and worker, not the search text", () => {
+  expect(activeFilters({})).toBe(0);
+  expect(activeFilters({ assignee: "jma", label: "bug", worker: "any", q: "x" })).toBe(3);
+});
+
+test("filter chips name each active filter", () => {
+  expect(filterChips({ assignee: "none", label: "bug", worker: "any", q: "slug" })).toEqual([
+    { key: "assignee", text: "Unassigned" }, { key: "label", text: "bug" }, { key: "worker", text: "Any agent" },
+  ]);
+  expect(filterChips({ assignee: "jma", worker: "mbp/claude-1" })).toEqual([{ key: "assignee", text: "@jma" }, { key: "worker", text: "mbp/claude-1" }]);
+});
+
+test("filter groups: people + Unassigned, labels, agents + Any agent", () => {
+  const g = filterGroups(META, [hubIssue(1, { fields: { Worker: "mbp/claude-1" } }), hubIssue(2, { fields: { Worker: "mbp/claude-1" } }), hubIssue(3, { fields: { Worker: "vps/codex" } })], { label: "bug" });
+  expect(g.map((x) => x.key)).toEqual(["assignee", "label", "worker"]);
+  expect(g[0].options).toEqual([{ value: "tiago", text: "@tiago" }, { value: "jma", text: "@jma" }, { value: "none", text: "Unassigned" }]);
+  expect(g[1].options.find((o) => o.value === "bug").on).toBe(true);
+  expect(g[2].options.map((o) => o.value)).toEqual(["any", "mbp/claude-1", "vps/codex"]);
+});
+
+test("setFilter toggles one value per group", () => {
+  expect(setFilter({ label: "bug" }, "label", "bug")).toEqual({});
+  expect(setFilter({ label: "bug" }, "label", "ui")).toEqual({ label: "ui" });
+  expect(setFilter({}, "assignee", "none")).toEqual({ assignee: "none" });
+  expect(setFilter({ q: "x", label: "bug" }, "label", null)).toEqual({ q: "x" });
+});
+
+test("an empty result is filters or search matching nothing", () => {
+  const empty = [{ count: 0 }, { count: 0 }];
+  expect(isEmptyResult(empty, { q: "zzz" })).toBe(true);
+  expect(isEmptyResult(empty, {})).toBe(false);
+  expect(isEmptyResult([{ count: 1 }], { label: "bug" })).toBe(false);
+});
+
+import { popupHeight } from "../../mod/lib/view.js";
+
+test("popupHeight fits rows, kickers, search, title and footnote, capped", () => {
+  expect(popupHeight({ groups: [{ options: [1, 2, 3] }] })).toBe(10 + 3 * 31);
+  expect(popupHeight({ title: "Status", groups: [{ options: [1, 2] }] })).toBe(10 + 27 + 62);
+  expect(popupHeight({ search: true, footnote: "x", groups: [{ label: "A", options: [1] }, { label: "B", options: [1] }] })).toBe(10 + 32 + 2 * 27 + 9 + 62 + 30);
+  expect(popupHeight({ groups: [{ options: new Array(40).fill(0) }] })).toBe(420);
+  expect(popupHeight({ lines: [1, 2, 3] })).toBe(10 + 72);
+});
