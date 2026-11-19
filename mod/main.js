@@ -3,7 +3,7 @@
 // results through setShared. Every decision is in ./lib (tested with bun); ./ui only draws.
 import { View } from "gpui-kit";
 import { checking, readTextFile, home, exec, machines, agents, props, shared, setShared, run, settings, openOverlay } from "herdr";
-import { InputState, ScrollHandle } from "gpui-base";
+import { InputState, TextareaState, ScrollHandle } from "gpui-base";
 import { WebSocket } from "websocket";
 import { createApi, parseConfig, AuthError, UnreachableError } from "./lib/api.js";
 import { createLive, wsUrl } from "./lib/live.js";
@@ -26,20 +26,22 @@ import { columns } from "./ui/columns.js";
 import { filterBar } from "./ui/filters.js";
 import { PopupCopy, PICK_KEY } from "./ui/popup.js";
 import { issueBody } from "./ui/issue.js";
+import { TextPopup, NewIssueDialog } from "./ui/editors.js";
+import { actions } from "./actions.js";
 
 /** on_size_change reports logical px; Task 1 could not measure zoom (see the plan's Deviations). */
 const WIDTH_INCLUDES_ZOOM = true;
 const CONFIG = () => `${home()}/.config/herdr-gh-sync/config.json`;
 const perPerson = (name, cfg, me) => `herdr-gh-sync.${name}/${cfg?.hubUrl ?? ""}/${me ?? ""}`;
 
-export default class Pane extends View {
+class Pane extends View {
   init(p, cx) {
     this.props = p ?? {};
     this.role = this.props.menu ? "menu" : this.props.dialog ? "dialog" : this.props.issue ? "split" : "main";
     this.handle = cx.focus_handle();
     this.size = { width: 340, height: 800 };
-    if (this.role === "menu") { this.popup = new PopupCopy(cx, this.handle); return; }
-    if (this.role === "dialog") return;
+    if (this.role === "menu") { this.popup = this.props.kind === "text" ? new TextPopup(this.handle) : new PopupCopy(cx, this.handle); return; }
+    if (this.role === "dialog") { this.popup = new NewIssueDialog(this.handle); return; }
     this.owner = `${this.role}-${Math.random().toString(36).slice(2, 10)}`;
     this.nav = createNav();
     if (this.role === "split") this.nav.push({ kind: "issue", id: String(this.props.issue) });
@@ -51,6 +53,7 @@ export default class Pane extends View {
     this.filters = {};
     this.ivScroll = ScrollHandle.new();
     this.ivState = { expanded: false, fieldsOpen: false };
+    this.initEditors();
     this.search = InputState.new({ placeholder: "Search issues" });
     this.search.on("change", (_e, cx) => { this.setFilters({ ...this.filters, q: this.search.value() }); cx.notify(); });
     this.search.on("focus", (_e, cx) => { this.searchFocused = true; cx.notify(); });
@@ -69,6 +72,20 @@ export default class Pane extends View {
     this.model.connection("live");
     this.connection = "live";
     this.cfg = { hubUrl: "http://127.0.0.1:7418", token: "sample" };
+    // Editor and popup states the gallery draws (they must be made here, not in render).
+    const i108 = this.model.issue("108"), i13 = this.model.issue("13");
+    this.sampleEditors = [
+      { issue: "108", field: "title", version: 1, before: i108, state: InputState.new({ value: i108.fields.title }) },
+      { issue: "13", field: "body", version: 1, before: i13, state: TextareaState.new({ value: i13.fields.body }) },
+    ];
+    this.sampleStale = { issue: "13", heading: "This issue changed while you were editing", text: "Title changed at 12:47. Your text is kept here; nothing was saved.", theirs: "Their body", version: 2, field: "body" };
+    this.samplePopups = [
+      new PopupCopy(null, this.handle, { menu: "field", kind: "select", title: "Status", digits: true, groups: [{ options: [{ value: "Ready", text: "Ready", dot: "BLUE", hint: "1", on: true }] }] }),
+      new PopupCopy(null, this.handle, { menu: "field", kind: "select", multi: true, search: true, footnote: "Only people with access", groups: [{ options: [{ value: "jma", text: "@jma", avatar: "JM", on: true }] }] }),
+      new PopupCopy(null, this.handle, { menu: "cycle", title: "Sync cycle", lines: [["Next", "12:46"]], groups: [] }),
+      new TextPopup(this.handle, { menu: "text", kind: "text", title: "Worker", value: "mbp/claude-1", clear: "Clear claim" }),
+      new NewIssueDialog(this.handle, { dialog: "new", status: "Ready", statuses: SAMPLE_META.fields[0].options, me: "tiago" }),
+    ];
   }
 
   // ------------------------------------------------------------------ connection
@@ -171,6 +188,7 @@ export default class Pane extends View {
 
   async applyPick(pick, cx) {
     if (pick.kind === "filters" || pick.kind === "filter") { this.setFilters(setFilter(this.filters, pick.value.key, pick.value.value)); return; }
+    await this.applyPickAction(pick, cx);
   }
 
   openFilters(viaKey, group = null) {
@@ -193,7 +211,7 @@ export default class Pane extends View {
   }
 
   render(cx) {
-    if (this.role === "menu") return this.popup.render(style());
+    if (this.role === "menu" || this.role === "dialog") return this.popup.render(style());
     if (checking() && this.role === "main") return this.gallery(cx);
     return this.renderPane(cx);
   }
@@ -208,21 +226,26 @@ export default class Pane extends View {
       this.connection = connection;
       extra();
       const el = v_flex().w(width).h(height).flex_none().child(this.renderPane(cx));
-      this.filters = {};
+      this.filters = {}; this.editor = null; this.stale = null;
       return el;
     };
     const panes = [
       shot(340, 800), shot(240, 500), shot(600, 380), shot(1200, 700), shot(340, 250),
       shot(340, 800, { kind: "issue", id: "108" }), shot(960, 700, { kind: "issue", id: "13" }), shot(360, 380, { kind: "issue", id: "12" }), shot(240, 600, { kind: "issue", id: "L-3" }),
       shot(340, 600, { kind: "settings" }),
+      shot(340, 800, { kind: "issue", id: "108" }, "live", () => { this.editor = this.sampleEditors[0]; }),
+      shot(960, 700, { kind: "issue", id: "13" }, "live", () => { this.editor = this.sampleEditors[1]; this.stale = this.sampleStale; }),
+      shot(340, 600, { kind: "issue", id: "108" }, "unreachable"),
       shot(340, 400, null, "signedOut"), shot(340, 400, null, "refused"), shot(340, 400, null, "live", () => { this.filters = { q: "zzz" }; }),
     ];
     Object.assign(this, keep);
-    return v_flex().id("gallery").children(panes);
+    const s = style();
+    return v_flex().id("gallery").children(panes).children(this.samplePopups.map((p) => v_flex().w(280).h(300).child(p.render(s))));
   }
 
   renderPane(cx) {
     const s = style();
+    this.styleNow = s;
     this.takePicks(cx);
     const L = this.layoutInfo();
     const view = this.nav.top();
@@ -314,12 +337,13 @@ export default class Pane extends View {
     cx.notify();
   }
 
-  editing() { return !!this.searchFocused; }
+  editing() { return this.isEditing(); }
 
   onKey(e, cx) {
     const view = this.nav.top();
     const a = keyAction(view, e, { editing: this.editing() });
     if (!a) return;
+    if ((a === "save" || a === "cancel") && !this.searchFocused && this.editKey(a, cx)) { cx.stop_propagation(); cx.notify(); return; }
     if (a === "cancel" && this.searchFocused) {
       this.search.set_value(""); this.setFilters({ ...this.filters, q: "" }); this.searchOpen = false; this.searchFocused = false; this.handle.focus();
       cx.stop_propagation(); cx.notify(); return;
@@ -359,6 +383,12 @@ export default class Pane extends View {
     if (a === "escape") { if (this.filters?.q) { this.search.set_value(""); this.setFilters({ ...this.filters, q: "" }); } else b.selection = null; return true; }
     if (a === "search") { this.searchOpen = true; this.search.focus(); return true; }
     if (a === "filters") { this.openFilters(true); return true; }
+    if (a === "new") { const r = (this.rows ?? []).find((x) => x.key === b.selection); this.newIssue(r?.status ?? null, cx); return true; }
+    if (a.startsWith("pick:")) {
+      const i = b.selection && this.model.issue(b.selection);
+      if (i) this.editField(i, { status: "Status", assignees: "assignees", labels: "labels", priority: "Priority" }[a.slice(5)], true, cx);
+      return true;
+    }
     if (a === "settings") { this.nav.push({ kind: "settings" }); return true; }
     return false;
   }
@@ -442,6 +472,8 @@ export default class Pane extends View {
     if (name === "back") this.nav.back();
     else if (name === "settings") this.nav.push({ kind: "settings" });
     else if (name === "filter") this.openFilters(false);
+    else if (name === "plus") this.newIssue(null, cx);
+    else if (name === "more") { const v = this.nav.top(); if (v.kind === "issue") this.rowMenu(v.id, _e, cx); }
     else if (name === "search") { this.searchOpen = true; this.search.focus(); }
     cx.notify();
   }
@@ -474,3 +506,6 @@ export default class Pane extends View {
     }
   }
 }
+
+Object.assign(Pane.prototype, actions);
+export default Pane;

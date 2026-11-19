@@ -15,6 +15,7 @@ function notice(s, n, o) {
   let body = v_flex().flex_1().min_w(0).gap(2).text_size(s.ts(12))
     .child(div().font_semibold().text_color(s.r.text).whitespace_normal().child(n.heading));
   for (const line of n.lines ?? []) body = body.child(div().text_color(s.r.textMuted).whitespace_normal().child(line));
+  if (n.theirs != null && n.theirs !== "") body = body.child(div().mt(4).px(8).py(6).rounded(s.rad(6)).bg(s.r.rowHover).text_color(s.r.text).whitespace_normal().max_h(120).overflow_hidden().child(String(n.theirs)));
   if (n.link) body = body.child(div().id(`nl-${n.kind}-${n.field}`).text_color(s.t.accent).cursor_pointer().hover((x) => x.text_color(s.r.text)).on_click((e, cx) => n.link.onClick(e, cx)).child(n.link.text));
   if (n.actions) body = body.child(h_flex().pt(4).gap(8).children(n.actions.map((a) => button(s, a.id, a.text, a.onClick, { kind: a.kind }))));
   return h_flex().id(`notice-${n.kind}-${n.field ?? ""}`).p(10).gap(9).items_start().rounded(s.rad(8)).bg(s.win98 ? s.t.input : alpha(color, 10)).border_1().border_color(alpha(color, 35))

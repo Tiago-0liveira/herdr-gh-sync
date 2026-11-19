@@ -52,8 +52,7 @@ export const PICK_KEY = "herdr-gh-sync.pick";
 
 /** The state and handlers of a popup copy; main.js delegates its init/render to this. */
 export class PopupCopy {
-  constructor(cx, handle) {
-    const p = props() ?? {};
+  constructor(cx, handle, p = props() ?? {}) {
     this.p = p;
     this.handle = handle;
     this.seq = 0;

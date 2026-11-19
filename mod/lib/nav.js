@@ -1,4 +1,5 @@
-// The in-pane view stack, drafts and popup picks (pane-design.md §7, §10).
+// The in-pane view stack, drafts, popup picks and edit decisions (pane-design.md §7, §9, §10).
+import { clock, fieldLabel, issueId } from "./format.js";
 
 /** Views: { kind: "board" } | { kind: "issue", id } | { kind: "settings" }. The board is the floor. */
 export function createNav() {
@@ -81,4 +82,88 @@ export function moveSelection(rows, sel, action) {
   if (action === "down") return rows.slice(at + 1).find((r) => r.kind === "issue")?.key ?? (rows[at].kind === "issue" ? sel : issues.at(-1).key);
   if (action === "up") return [...rows.slice(0, at)].reverse().find((r) => r.kind === "issue")?.key ?? (rows[at].kind === "issue" ? sel : issues[0].key);
   return sel;
+}
+
+// ------------------------------------------------------------------ edits: pickers, patches, 409s (pane-design.md §9)
+
+const optionsOf = (meta, name) => meta?.fields?.find((f) => f.name === name)?.options ?? [];
+const initials = (login) => login.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase();
+const mark = (o, on) => (on ? { ...o, on: true } : o);
+const clearRow = { value: null, text: "Clear" };
+const TEXT_FIELDS = { Worker: { placeholder: "machine/agent", clear: "Clear claim" }, Estimate: { placeholder: "Points", number: true, clear: "Clear" }, "Start date": { placeholder: "YYYY-MM-DD", clear: "Clear" }, "Target date": { placeholder: "YYYY-MM-DD", clear: "Clear" } };
+
+/** The popup a field opens: select (single or multi), text, or issue search; null when read-only. */
+export function pickerSpec(field, issue, meta) {
+  const v = issue.fields[field];
+  const title = fieldLabel(field);
+  if (field === "Created by") return null;
+  if (field === "parent") return { kind: "issue", title: "Parent" };
+  if (TEXT_FIELDS[field]) return { kind: "text", title, value: v == null ? "" : String(v), ...TEXT_FIELDS[field] };
+  if (field === "assignees" || field === "labels") {
+    const values = field === "assignees" ? meta?.assignable ?? [] : meta?.labels ?? [];
+    const on = new Set(v ?? []);
+    return {
+      kind: "select", title, multi: true, search: true,
+      ...(field === "assignees" ? { footnote: `Only people with access to ${meta?.repo ?? "the repo"}` } : {}),
+      groups: [{ options: values.map((x) => mark({ value: x, text: field === "assignees" ? `@${x}` : x, ...(field === "assignees" ? { avatar: initials(x) } : {}) }, on.has(x))) }],
+    };
+  }
+  const opts = field === "milestone" ? (meta?.milestones ?? []).map((name) => ({ name })) : optionsOf(meta, field);
+  if (field === "Status") return { kind: "select", title, digits: true, groups: [{ options: opts.map((o, i) => mark({ value: o.name, text: o.name, dot: o.color, hint: String(i + 1) }, o.name === v)) }] };
+  return { kind: "select", title, groups: [{ options: [...opts.map((o) => mark({ value: o.name, text: o.name }, o.name === v)), clearRow] }] };
+}
+
+/** A popup result → PATCH fields, or null when the value isn't valid for the field. */
+export function pickPatch(field, value) {
+  if (field === "Estimate") {
+    if (value === "" || value == null) return { Estimate: null };
+    const n = Number(value);
+    return Number.isFinite(n) ? { Estimate: n } : null;
+  }
+  if (field === "Start date" || field === "Target date") {
+    if (value === "" || value == null) return { [field]: null };
+    return /^\d{4}-\d{2}-\d{2}$/.test(value) ? { [field]: value } : null;
+  }
+  if (field === "Worker") return { Worker: typeof value === "string" && value.trim() ? value.trim() : null };
+  return { [field]: value };
+}
+
+const same = (a, b) => JSON.stringify(Array.isArray(a) ? [...a].sort() : a ?? null) === JSON.stringify(Array.isArray(b) ? [...b].sort() : b ?? null);
+
+/** A 409 on a picker change (no draft): re-apply against the new version only if that field didn't move. */
+export function resolveStale(field, before, current) {
+  if (same(before.fields[field], current.fields[field])) return { action: "reapply", version: current.version };
+  return { action: "toast", title: `${issueId(current)} ${fieldLabel(field)} changed on the hub`, body: "Your change wasn't saved." };
+}
+
+/** A 409 while an editor is open: the note above the kept draft, and their value. */
+export function staleNote(field, before, current) {
+  const changed = Object.keys({ ...before.fields, ...current.fields }).filter((k) => !same(before.fields[k], current.fields[k])).map(fieldLabel);
+  const names = changed.length <= 1 ? changed.join("") : `${changed.slice(0, -1).join(", ")} and ${changed.at(-1)}`;
+  return {
+    heading: "This issue changed while you were editing",
+    text: `${names || "It"} changed at ${clock(current.updatedAt)}. Your text is kept here; nothing was saved.`,
+    theirs: current.fields[field] ?? "", version: current.version, field,
+  };
+}
+
+export function rowMenuSpec(issue, repo) {
+  const o = [["open", "Open", "chevron-right"], ["openBeside", "Open beside", "panel-right"], ["pick:Status", "Status…"], ["pick:assignees", "Assignees…"], ["pick:labels", "Labels…"], ["pick:Priority", "Priority…"], ["copyLink", "Copy link", "link"]];
+  if (issue.number != null) o.push(["github", "Open on github.com", "git-pull-request"]);
+  o.push(["close", "Close issue", "x"]);
+  return { kind: "row", groups: [{ options: o.map(([value, text, icon]) => ({ value, text, ...(icon ? { icon } : {}), ...(value === "close" ? { danger: true } : {}) })) }] };
+}
+
+export function linkKinds() {
+  return { kind: "linkKind", title: "Link as", groups: [{ options: [["blocked_by", "Blocked by"], ["relates_to", "Relates to"], ["parent", "Parent"], ["sub", "Sub-issue"]].map(([value, text]) => ({ value, text })) }] };
+}
+
+/** Issues to pick from (parent, link, sub-issue): searchable by id or title, never the issue itself. */
+export function issueSearchSpec(issues, selfId, title) {
+  return { kind: "issue", title, search: true, searchPlaceholder: "Search by id or title", groups: [{ options: issues.filter((i) => i.id !== selfId).map((i) => ({ value: i.id, text: `${issueId(i)} ${i.fields.title}` })) }] };
+}
+
+/** "Clear claim" on a claimed issue goes through POST /stop (it clears Worker and the claim). */
+export function workerAction(issue, value) {
+  return issue.claim && !(typeof value === "string" && value.trim()) ? "stop" : "patch";
 }

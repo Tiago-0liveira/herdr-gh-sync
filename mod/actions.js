@@ -1,0 +1,265 @@
+// The main copy's writes (the one writer): field pickers, editors, comments, links, new issues,
+// 409s and toasts. Mixed into the Pane class in main.js; the decisions are in ./lib/nav.js.
+import { InputState, TextareaState } from "gpui-base";
+import { openOverlay, notify, exec } from "herdr";
+import { StaleError, UnreachableError, HubError } from "./lib/api.js";
+import { pickerSpec, pickPatch, resolveStale, staleNote, rowMenuSpec, linkKinds, issueSearchSpec, workerAction } from "./lib/nav.js";
+import { issueId } from "./lib/format.js";
+import { popupHeight } from "./lib/view.js";
+import { titleEditor, bodyEditor, composer, commentEditor, staleBlock } from "./ui/editors.js";
+
+const KEY_FIELD = { status: "Status", assignees: "assignees", labels: "labels", priority: "Priority", size: "Size", iteration: "Iteration" };
+const githubUrl = (repo, i) => `https://github.com/${repo}/issues/${i.number}`;
+
+export const actions = {
+  initEditors() {
+    this.composerArea = TextareaState.new({ placeholder: "Comment…" });
+    this.composerArea.set_auto_grow(1, 8);
+    this.composerArea.on("change", (_e, cx) => { const v = this.nav.top(); if (v.kind === "issue") this.nav.setDraft(v.id, "comment", this.composerArea.value()); cx.notify(); });
+    this.composerArea.on("focus", (_e, cx) => { this.composerFocused = true; this.composerOpen = true; cx.notify(); });
+    this.composerArea.on("blur", (_e, cx) => { this.composerFocused = false; cx.notify(); });
+    this.composerFor = null;
+  },
+
+  /** Takes the server's copy of an issue after my own write (the event will say the same). */
+  took(issue) { this.model.applyEvent({ type: "issue.updated", data: { issue, by: this.model.me } }); },
+
+  toast(title, body, level, id) {
+    notify({ title, body, level, ...(id ? { action: { name: "herdr-gh-sync.open", args: { issue: id } } } : {}) });
+  },
+
+  failed(e, i) {
+    if (e instanceof UnreachableError) this.toast("Can't reach the hub", "Your change wasn't saved.", "error", i?.id);
+    else this.toast(`${i ? issueId(i) : "Hub"}: ${e.message}`, e instanceof HubError && Array.isArray(e.body?.allowed) ? `Allowed: ${e.body.allowed.join(", ")}` : undefined, "error", i?.id);
+  },
+
+  /** A picker change: PATCH; on 409 re-apply only if that field didn't change, else a toast. */
+  async write(i, patch, field, cx) {
+    this.saving = true; cx.notify();
+    try {
+      this.took(await this.api.patch(i.id, patch, i.version));
+    } catch (e) {
+      if (e instanceof StaleError) {
+        this.took(e.current);
+        const r = resolveStale(field, i, e.current);
+        if (r.action === "reapply") { try { this.took(await this.api.patch(i.id, patch, r.version)); } catch (e2) { this.failed(e2, i); } }
+        else this.toast(r.title, r.body, "warning", i.id);
+      } else this.failed(e, i);
+    }
+    this.saving = false;
+  },
+
+  editField(i, key, viaKey, cx) {
+    if (this.connection === "unreachable") return;
+    const spec = pickerSpec(key, i, this.model.meta);
+    if (!spec) return;
+    if (spec.kind === "issue") { this.openPick("parent", issueSearchSpec(this.model.all(), i.id, "Parent"), { issue: i, field: "parent", viaKey }); return; }
+    this.openPick(spec.kind === "text" ? "text" : "field", spec, { issue: i, field: key, viaKey, width: key === "Status" ? 220 : 260 });
+  },
+
+  rowMenu(id, _e, cx) {
+    const i = this.model.issue(id);
+    if (i) this.openPick("row", rowMenuSpec(i, this.model.meta?.repo), { issue: i, width: 230 });
+  },
+
+  commentMenu(i, cv, cx) {
+    this.openPick("comment", { groups: [{ options: [{ value: "edit", text: "Edit", icon: "square-pen" }, { value: "copy", text: "Copy text" }, { value: "delete", text: "Delete…", danger: true }] }] }, { issue: i, field: String(cv.id), width: 200 });
+  },
+
+  newIssue(status, cx) {
+    if (!this.api || this.connection === "unreachable") return;
+    const nonce = this.picks.request("new", null, null, null);
+    openOverlay({ mod: "herdr-gh-sync", kind: "dialog", modal: true, width: 560, height: 560, props: { dialog: "new", nonce, owner: this.owner, status: status ?? this.model.statusOptions()[0]?.name, statuses: this.model.statusOptions(), me: this.model.me } });
+  },
+
+  /** Popup results, applied once by the copy that asked. */
+  async applyPickAction(pick, cx) {
+    const i = pick.issue ? this.model.issue(pick.issue) : null;
+    switch (pick.kind) {
+      case "field": case "text": {
+        if (!i) return;
+        if (pick.field === "Worker" && workerAction(i, pick.value) === "stop") { try { this.took(await this.api.stop(i.id)); } catch (e) { this.failed(e, i); } return; }
+        const patch = pickPatch(pick.field, pick.value);
+        if (!patch) { this.toast(`${issueId(i)}: that isn't a valid ${pick.field}`, undefined, "warning"); return; }
+        await this.write(i, patch, pick.field, cx);
+        return;
+      }
+      case "parent": case "link": {
+        if (!i) return;
+        const kind = pick.kind === "parent" ? "parent" : pick.field;
+        try { this.took(await this.api.link(i.id, kind, pick.value)); } catch (e) { this.failed(e, i); }
+        return;
+      }
+      case "linkKind":
+        if (i) this.openPick("link", issueSearchSpec(this.model.all(), i.id, "Link to"), { issue: i, field: pick.value });
+        return;
+      case "row": return this.rowAction(i, pick.value, cx);
+      case "comment": return this.commentAction(i, Number(pick.field), pick.value, cx);
+      case "agents": this.nav.push({ kind: "issue", id: pick.value }); return;
+      case "new": {
+        try {
+          const created = await this.api.create(pick.value);
+          this.model.applyEvent({ type: "issue.created", data: { issue: created, by: this.model.me } });
+          this.nav.board.selection = created.id;
+        } catch (e) { this.failed(e, null); }
+        return;
+      }
+    }
+  },
+
+  async rowAction(i, action, cx) {
+    if (!i) return;
+    if (action === "open" || action === "openBeside") return this.open(i.id, cx, action === "openBeside");
+    if (action.startsWith("pick:")) return this.editField(i, action.slice(5), false, cx);
+    if (action === "copyLink") { cx.write_to_clipboard(i.number != null ? githubUrl(this.model.meta?.repo, i) : `${this.cfg.hubUrl}/issues/${i.id}`); return; }
+    if (action === "github") { await exec("open", [githubUrl(this.model.meta?.repo, i)]); return; }
+    if (action === "close") await this.write(i, { state: "CLOSED", stateReason: "COMPLETED" }, "state", cx);
+  },
+
+  async commentAction(i, cid, action, cx) {
+    const c = i?.comments.find((x) => x.id === cid);
+    if (!c) return;
+    if (action === "copy") cx.write_to_clipboard(c.body);
+    else if (action === "delete") this.confirmDelete = cid;
+    else if (action === "edit") {
+      const area = TextareaState.new({ value: c.body });
+      area.set_auto_grow(2, 12);
+      area.focus();
+      this.commentEdit = { id: cid, issue: i.id, area };
+    }
+  },
+
+  async deleteComment(i, cv, cx) {
+    this.confirmDelete = null;
+    try { this.took(await this.api.deleteComment(cv.id)); } catch (e) { this.failed(e, i); }
+    cx.notify();
+  },
+
+  async saveCommentEdit(cx) {
+    const ed = this.commentEdit;
+    if (!ed) return;
+    const i = this.model.issue(ed.issue);
+    try { this.took(await this.api.editComment(ed.id, ed.area.value())); this.commentEdit = null; } catch (e) { this.failed(e, i); }
+    cx.notify();
+  },
+
+  async sendComment(i, cx) {
+    const body = this.composerArea.value();
+    if (!body.trim() || this.connection === "unreachable") return;
+    try {
+      this.took(await this.api.comment(i.id, body));
+      this.composerArea.set_value("");
+      this.nav.clearDraft(i.id, "comment");
+    } catch (e) { this.failed(e, i); }
+    cx.notify();
+  },
+
+  // ---------------------------------------------------------------- title and body editors
+
+  startEdit(i, field, cx) {
+    if (this.connection === "unreachable") return;
+    const draft = this.nav.draft(i.id, field);
+    const value = draft ?? i.fields[field] ?? "";
+    let state;
+    if (field === "title") {
+      state = InputState.new({ value });
+      state.on("submit", (_e, cx) => { void this.saveEditor(cx); });
+    } else {
+      state = TextareaState.new({ value });
+      state.set_auto_grow(6, 24);
+    }
+    state.on("change", (_e, cx) => { this.nav.setDraft(i.id, field, state.value()); cx.notify(); });
+    state.focus();
+    this.editor = { issue: i.id, field, version: i.version, before: i, state };
+    this.stale = null;
+    cx.notify();
+  },
+
+  cancelEditor(cx) {
+    if (!this.editor) return;
+    this.nav.clearDraft(this.editor.issue, this.editor.field);
+    this.editor = null; this.stale = null;
+    this.handle.focus();
+    cx.notify();
+  },
+
+  /** Saves the open editor against the version it started from; a 409 keeps the draft and shows both buttons. */
+  async saveEditor(cx, version) {
+    const ed = this.editor;
+    if (!ed || this.connection === "unreachable") return;
+    const value = ed.state.value();
+    if (ed.field === "title" && !value.trim()) return;
+    this.saving = true; cx.notify();
+    try {
+      this.took(await this.api.patch(ed.issue, { [ed.field]: value }, version ?? ed.version));
+      this.nav.clearDraft(ed.issue, ed.field);
+      this.editor = null; this.stale = null;
+      this.handle.focus();
+    } catch (e) {
+      if (e instanceof StaleError) {
+        this.took(e.current);
+        this.stale = { issue: ed.issue, ...staleNote(ed.field, ed.before, e.current) };
+      } else this.failed(e, this.model.issue(ed.issue));
+    }
+    this.saving = false;
+    cx.notify();
+  },
+
+  staleNotice(n, i) {
+    return {
+      kind: "stale", field: n.field, heading: n.heading, lines: [n.text],
+      actions: [
+        { id: "stale-theirs", text: "Use theirs", kind: "secondary", onClick: (_e, cx) => this.cancelEditor(cx) },
+        { id: "stale-mine", text: "Save mine", kind: "primary", onClick: (_e, cx) => { void this.saveEditor(cx, n.version); } },
+      ],
+      theirs: n.theirs,
+    };
+  },
+
+  /** The editor elements the issue view draws in place. */
+  editorsFor(i, iv) {
+    const s = this.styleNow;
+    const ed = this.editor?.issue === i.id ? this.editor : null;
+    if (this.composerFor !== i.id) { this.composerFor = i.id; this.composerArea.set_value(this.nav.draft(i.id, "comment") ?? ""); this.composerOpen = false; }
+    const out = { confirmDelete: this.confirmDelete, commentEditors: new Map() };
+    if (ed?.field === "title") out.titleEditor = titleEditor(s, ed.state, {});
+    if (ed?.field === "body") out.bodyEditor = bodyEditor(s, ed.state, { canSave: iv.editable, onCancel: (_e, cx) => this.cancelEditor(cx), onSave: (_e, cx) => { void this.saveEditor(cx); } });
+    if (this.commentEdit?.issue === i.id) out.commentEditors.set(this.commentEdit.id, commentEditor(s, this.commentEdit.area, { onCancel: (_e, cx) => { this.commentEdit = null; cx.notify(); }, onSave: (_e, cx) => { void this.saveCommentEdit(cx); } }));
+    out.composer = composer(s, this.composerArea, {
+      editable: iv.editable, mode: iv.composer, open: this.composerOpen, focused: this.composerFocused, me: this.model.me,
+      canSend: Boolean(this.composerArea.value().trim()), onOpen: (cx) => { this.composerOpen = true; this.composerArea.focus(); cx.notify(); }, onSend: (_e, cx) => { void this.sendComment(i, cx); },
+    });
+    return out;
+  },
+
+  /** Issue-view keys that edit. */
+  issueKey(view, a, cx) {
+    const i = this.model.issue(view.id);
+    if (!i) return false;
+    if (a === "editTitle") { this.startEdit(i, "title", cx); return true; }
+    if (a === "editBody") { this.startEdit(i, "body", cx); return true; }
+    if (a === "compose") { this.composerOpen = true; this.composerArea.focus(); return true; }
+    if (a.startsWith("pick:")) { this.editField(i, KEY_FIELD[a.slice(5)], true, cx); return true; }
+    return false;
+  },
+
+  /** ⌘↵ and Esc while something is being edited. */
+  editKey(a, cx) {
+    if (a === "save") {
+      if (this.editor) void this.saveEditor(cx);
+      else if (this.commentEdit) void this.saveCommentEdit(cx);
+      else if (this.composerFocused) { const v = this.nav.top(); const i = v.kind === "issue" && this.model.issue(v.id); if (i) void this.sendComment(i, cx); }
+      return true;
+    }
+    if (a === "cancel") {
+      if (this.editor) this.cancelEditor(cx);
+      else if (this.commentEdit) this.commentEdit = null;
+      else if (this.composerFocused) { this.composerFocused = false; this.handle.focus(); }
+      else return false;
+      return true;
+    }
+    return false;
+  },
+
+  isEditing() { return !!(this.searchFocused || this.editor || this.commentEdit || this.composerFocused); },
+};
