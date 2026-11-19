@@ -103,7 +103,7 @@ export class GraphQLGitHub implements GitHubClient {
     const labels: any[] = d.repository.labels.nodes, ms: any[] = d.repository.milestones.nodes;
     this.labelIds = new Map(labels.map((l) => [l.name, l.id]));
     this.milestoneIds = new Map(ms.map((m) => [m.title, m.id]));
-    return { labels: labels.map((l) => l.name), milestones: ms.map((m) => m.title), project: { title: d.node.title, number: d.node.number, url: d.node.url } };
+    return { labels: labels.map((l) => ({ name: l.name, color: String(l.color ?? "ededed").toLowerCase(), description: l.description || null })), milestones: ms.map((m) => m.title), project: { title: d.node.title, number: d.node.number, url: d.node.url } };
   }
 
   async listItems(opts: { query?: string; after?: string | null }): Promise<{ items: ItemRef[]; endCursor: string | null }> {

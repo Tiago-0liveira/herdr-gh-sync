@@ -1,6 +1,7 @@
 import type { Store } from "../store/store.ts";
 import type { GitHubClient } from "./github.ts";
-import type { GhIssue } from "../shared/types.ts";
+import type { GhIssue, RepoLabel } from "../shared/types.ts";
+import type { RepoMeta } from "./github.ts";
 import { linkKey } from "./links.ts";
 
 export const HUB_TEXT_FIELDS = ["Worker", "Created by"] as const;
@@ -18,11 +19,31 @@ export async function refreshBoardMeta(store: Store, gh: GitHubClient, opts: { c
   }
   store.meta.set("fieldDefs", JSON.stringify(fields));
   store.meta.set("assignable", JSON.stringify(await gh.assignableUsers()));
-  const meta = await gh.repoMeta();
+  saveRepoMeta(store, await gh.repoMeta());
+  return created;
+}
+
+export function saveRepoMeta(store: Store, meta: RepoMeta) {
   store.meta.set("labels", JSON.stringify(meta.labels));
   store.meta.set("milestones", JSON.stringify(meta.milestones));
   store.meta.set("project", JSON.stringify(meta.project));
-  return created;
+}
+
+/** The saved labels that carry a color. Labels saved before v2 were bare names: those count as unknown. */
+export function savedLabels(raw: string | null): RepoLabel[] {
+  const list = raw ? (JSON.parse(raw) as unknown[]) : [];
+  return list.filter((l): l is RepoLabel => !!l && typeof l === "object" && typeof (l as RepoLabel).color === "string");
+}
+
+/**
+ * True when a pulled issue carries a label the hub has no color for, or the saved list predates colors:
+ * the cases where a cycle that pulled something pays 1 point to re-read the labels.
+ */
+export function labelsStale(store: Store, snaps: GhIssue[]): boolean {
+  const raw = store.meta.get("labels");
+  const known = new Set(savedLabels(raw).map((l) => l.name));
+  const legacy = raw ? (JSON.parse(raw) as unknown[]).some((l) => typeof l === "string") : false;
+  return snaps.length > 0 && (legacy || snaps.some((s) => s.labels.some((l) => !known.has(l))));
 }
 
 /** Reads every Project item page, then details (pages of 10) and comments past 100. Writes nothing to GitHub but the two text fields. */

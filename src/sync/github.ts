@@ -1,10 +1,10 @@
-import type { FieldMap, FieldName, GhComment, GhIssue, Json, Link, ProjectFieldDef } from "../shared/types.ts";
+import type { FieldMap, FieldName, GhComment, GhIssue, Json, Link, ProjectFieldDef, RepoLabel } from "../shared/types.ts";
 
 export type { GhComment, GhIssue, ProjectFieldDef };
 
 export interface RateLimit { remaining: number; limit: number; resetAt: string }
 export interface ItemRef { itemId: string; issueNodeId: string; updatedAt: string }
-export interface RepoMeta { labels: string[]; milestones: string[]; project: { title: string; number: number; url: string } }
+export interface RepoMeta { labels: RepoLabel[]; milestones: string[]; project: { title: string; number: number; url: string } }
 
 /**
  * The only seam to GitHub. Implementations: GraphQLGitHub (real), ScopedGitHub (wrapper that refuses

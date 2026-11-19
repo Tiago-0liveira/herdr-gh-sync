@@ -185,3 +185,35 @@ test("a person's hub name, or a machine token's owner, must be a GitHub login wi
   expect((await add({ name: "Tiago-0liveira", role: "write" })).status).toBe(201);
   expect((await add({ name: "mbp", role: "write", owner: "Tiago-0liveira" })).status).toBe(201);
 });
+
+test("GET /labels returns the repo's labels with color and description, sorted by name", async () => {
+  const h = makeHub();
+  const r = await h.call("GET", "/labels", h.tokens.read);
+  expect(r.status).toBe(200);
+  expect(r.body).toEqual([
+    { name: "bug", color: "d73a4a", description: "Something isn't working" },
+    { name: "chore", color: "ededed", description: null },
+    { name: "enhancement", color: "a2eeef", description: "New feature or request" },
+  ]);
+});
+test("GET /users lists assignable users with the hub user named after their login", async () => {
+  const h = makeHub();
+  h.auth.issue("Tiago-0liveira", "admin");
+  const r = await h.call("GET", "/users", h.tokens.read);
+  expect(r.status).toBe(200);
+  expect(r.body).toEqual([{ login: "Tiago-0liveira", hubUser: "Tiago-0liveira" }]);
+});
+test("GET /users gives hubUser null for a login without a hub user", async () => {
+  const h = makeHub();
+  expect((await h.call("GET", "/users", h.tokens.read)).body).toEqual([{ login: "Tiago-0liveira", hubUser: null }]);
+});
+test("GET /workers lists a claim made by start", async () => {
+  const h = makeHub();
+  expect((await h.call("GET", "/workers", h.tokens.read)).body).toEqual([]);
+  await h.call("POST", "/issues/12/start", h.tokens.mbp, { agent: "claude-1" });
+  const r = await h.call("GET", "/workers", h.tokens.read);
+  expect(r.body).toEqual([{ worker: "mbp/claude-1", issue: "12", since: "2026-11-19T10:00:00.000Z", owner: "tiago" }]);
+});
+test("ROUTES has the v2 read endpoints", () => {
+  for (const r of ["GET /labels", "GET /users", "GET /workers"]) expect(ROUTES).toContain(r);
+});

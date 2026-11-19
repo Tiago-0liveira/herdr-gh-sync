@@ -26,7 +26,11 @@ export function makeHub(opts: { sync?: Partial<SyncControl> } = {}) {
   store.meta.set("project", JSON.stringify({ title: "herdr-gh-sync sandbox", number: 5, url: "https://github.com/users/Tiago-0liveira/projects/5" }));
   store.meta.set("fieldDefs", JSON.stringify(FIELD_DEFS));
   store.meta.set("assignable", JSON.stringify(["Tiago-0liveira"]));
-  store.meta.set("labels", JSON.stringify(["bug", "chore", "enhancement"]));
+  store.meta.set("labels", JSON.stringify([
+    { name: "chore", color: "ededed", description: null },
+    { name: "bug", color: "d73a4a", description: "Something isn't working" },
+    { name: "enhancement", color: "a2eeef", description: "New feature or request" },
+  ]));
   store.meta.set("milestones", JSON.stringify(["v0.1", "v0.2"]));
   store.upsertFromGitHub(ghIssue(7, { projectFields: { Status: "Backlog" } }), { asBase: true });
   store.upsertFromGitHub(ghIssue(12, { labels: ["bug"], projectFields: { Status: "Ready" } }), { asBase: true });

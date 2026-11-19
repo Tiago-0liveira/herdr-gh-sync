@@ -95,7 +95,9 @@ test("assignable users, labels and milestones parse", async () => {
   expect(await gh.assignableUsers()).toEqual(["Tiago-0liveira"]);
   const m = await gh.repoMeta();
   expect(m.milestones).toEqual(["v0.1", "v0.2"]);
-  expect(m.labels).toContain("epic");
+  const epic = m.labels.find((l) => l.name === "epic")!;
+  expect(epic.color).toMatch(/^[0-9a-f]{6}$/);
+  expect(m.labels.every((l) => /^[0-9a-f]{6}$/.test(l.color) && (l.description === null || typeof l.description === "string"))).toBe(true);
   expect(m.project).toEqual({ title: "herdr-gh-sync sandbox", number: 5, url: "https://github.com/users/Tiago-0liveira/projects/5" });
 });
 

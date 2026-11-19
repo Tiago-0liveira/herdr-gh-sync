@@ -518,6 +518,16 @@ export class Store {
   userByHash(hash: string): { name: string; role: Role; owner: string } | null {
     return this.db.query("SELECT name, role, owner FROM users WHERE hash = ? AND revoked = 0").get(hash) as { name: string; role: Role; owner: string } | null;
   }
+  /** Names of live person tokens (a person's token is its own owner; machine tokens are not people). */
+  people(): string[] {
+    return (this.db.query("SELECT name FROM users WHERE revoked = 0 AND owner = name ORDER BY name").all() as { name: string }[]).map((r) => r.name);
+  }
+  /** The current claims, oldest first. */
+  claims(): { worker: string; issue: IssueId; since: string; owner: string }[] {
+    const rows = this.db.query("SELECT id, claim FROM issues WHERE claim IS NOT NULL AND gone IS NULL").all() as { id: string; claim: string }[];
+    return rows.map((r) => { const c = JSON.parse(r.claim) as Claim; return { worker: c.worker, issue: r.id, since: c.since, owner: c.owner }; })
+      .sort((a, b) => a.since.localeCompare(b.since) || a.issue.localeCompare(b.issue));
+  }
   revokeUser(name: string): boolean { return this.db.query("UPDATE users SET revoked = 1 WHERE name = ?").run(name).changes > 0; }
 }
 

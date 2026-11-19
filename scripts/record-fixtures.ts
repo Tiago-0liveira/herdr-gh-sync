@@ -1,5 +1,5 @@
 // Records raw GraphQL responses from the sandbox into test/fixtures/github/. Read-only: queries only,
-// never a mutation. Budget: ≤ 15 points. Usage: GH_TOKEN=$(gh auth token) bun scripts/record-fixtures.ts
+// never a mutation. Budget: ≤ 15 points. Usage: GH_TOKEN=$(gh auth token) bun scripts/record-fixtures.ts [--only RepoMeta]
 import { Q, operationName } from "../src/sync/queries.ts";
 import { itemsQuery } from "../src/sync/github.ts";
 import state from "../sandbox/state.json";
@@ -26,6 +26,10 @@ async function run(doc: string, variables: Record<string, unknown>, file = opera
 }
 
 const node = (key: string) => (state as any)[`issue:${key}`].node as string;
+// `--only RepoMeta` re-records one query (1 point, no before/after budget reads).
+const only = process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1] : null;
+if (only === "RepoMeta") { await run(Q.RepoMeta, { owner, name, project: PROJECT }); process.exit(0); }
+if (only) throw new Error(`--only supports RepoMeta, not ${only}`);
 const before = (await run(Q.RateLimit, {}, "RateLimit")).data.rateLimit.remaining as number;
 await run(Q.ProjectFields, { project: PROJECT });
 await run(Q.Items, { project: PROJECT, query: itemsQuery("2026-11-19T00:05:00Z"), after: null });

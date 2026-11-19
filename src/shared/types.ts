@@ -46,6 +46,8 @@ export interface GhIssue {
   comments: GhComment[]; commentsEndCursor: string | null;
   links: Link[]; prs: GhPr[];
 }
+/** A repo label as GitHub gives it: color is 6-hex without "#". */
+export interface RepoLabel { name: string; color: string; description: string | null }
 export interface ProjectFieldOption { id: string; name: string; color: string }
 export interface ProjectFieldDef { id: string; name: string; dataType: string; options: ProjectFieldOption[] }
 

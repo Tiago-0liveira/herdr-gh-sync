@@ -10,6 +10,7 @@ import { diffIssue } from "./diff.ts";
 import { canonLink, linkKey, mergeLinks } from "./links.ts";
 import { coalesce, type Push } from "./coalesce.ts";
 import { applyGuard } from "./guard.ts";
+import { labelsStale, saveRepoMeta } from "./init.ts";
 import { conflictComment, findIssueMarker, withIssueMarker } from "./markers.ts";
 
 export interface Clock { now(): Date; sleep(ms: number): Promise<void> }
@@ -103,6 +104,7 @@ export async function runCycle(deps: CycleDeps, opts: { force?: boolean; dryRun?
         if (ts) store.setSeen(id, ts);
       }
     }
+    if (labelsStale(store, snaps)) saveRepoMeta(store, await gh.repoMeta());
     store.meta.set("lastItemsPull", startedAt);
     store.meta.set("lastSearchPull", startedAt);
   } catch (e) {

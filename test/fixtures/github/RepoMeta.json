@@ -11,60 +11,84 @@
   "data": {
    "rateLimit": {
     "cost": 1,
-    "remaining": 4922,
+    "remaining": 4904,
     "limit": 5000,
-    "resetAt": "2026-11-19T13:53:59Z"
+    "resetAt": "2026-11-19T15:54:02Z"
    },
    "repository": {
     "labels": {
      "nodes": [
       {
        "id": "LA_kwDOV0Snes8AAAADD3NdSw",
-       "name": "epic"
+       "name": "epic",
+       "color": "5319e7",
+       "description": "A large body of work split into stories"
       },
       {
        "id": "LA_kwDOV0Snes8AAAADD3NeTQ",
-       "name": "story"
+       "name": "story",
+       "color": "1d76db",
+       "description": "A user-facing slice of an epic"
       },
       {
        "id": "LA_kwDOV0Snes8AAAADD3NfWg",
-       "name": "chore"
+       "name": "chore",
+       "color": "c5def5",
+       "description": "Maintenance with no user-facing change"
       },
       {
        "id": "LA_kwDOV0Snes8AAAADD3NgjQ",
-       "name": "area:core"
+       "name": "area:core",
+       "color": "0e8a16",
+       "description": "The textkit library"
       },
       {
        "id": "LA_kwDOV0Snes8AAAADD3Nhjw",
-       "name": "area:cli"
+       "name": "area:cli",
+       "color": "fbca04",
+       "description": "The textkit command line"
       },
       {
        "id": "LA_kwDOV0Snes8AAAADD3Ni1A",
-       "name": "perf"
+       "name": "perf",
+       "color": "d93f0b",
+       "description": "Performance"
       },
       {
        "id": "LA_kwDOV0Snes8AAAADD3Nrxg",
-       "name": "documentation"
+       "name": "documentation",
+       "color": "ededed",
+       "description": null
       },
       {
        "id": "LA_kwDOV0Snes8AAAADD3Nv6A",
-       "name": "enhancement"
+       "name": "enhancement",
+       "color": "ededed",
+       "description": null
       },
       {
        "id": "LA_kwDOV0Snes8AAAADD3OIDg",
-       "name": "bug"
+       "name": "bug",
+       "color": "ededed",
+       "description": null
       },
       {
        "id": "LA_kwDOV0Snes8AAAADD3OQLw",
-       "name": "wontfix"
+       "name": "wontfix",
+       "color": "ededed",
+       "description": null
       },
       {
        "id": "LA_kwDOV0Snes8AAAADD3ORcw",
-       "name": "duplicate"
+       "name": "duplicate",
+       "color": "ededed",
+       "description": null
       },
       {
        "id": "LA_kwDOV0Snes8AAAADD3OTyQ",
-       "name": "question"
+       "name": "question",
+       "color": "ededed",
+       "description": null
       }
      ]
     },

@@ -50,7 +50,7 @@ export const Q = {
     } } } } }`,
   RepoMeta: `query RepoMeta($owner: String!, $name: String!, $project: ID!) { ${RATE}
   repository(owner: $owner, name: $name) {
-    labels(first: 100) { nodes { id name } }
+    labels(first: 100) { nodes { id name color description } }
     milestones(first: 50, states: [OPEN, CLOSED]) { nodes { id title } }
   }
   node(id: $project) { ... on ProjectV2 { title number url } } }`,

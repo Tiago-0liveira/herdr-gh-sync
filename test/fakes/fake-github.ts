@@ -1,6 +1,7 @@
 import seed from "../fixtures/github/sandbox-seed.json";
+import repoMetaFx from "../fixtures/github/RepoMeta.json";
 import type { GitHubClient, ItemRef, RateLimit, RepoMeta } from "../../src/sync/github.ts";
-import type { FieldMap, FieldName, GhComment, GhIssue, Json, Link, ProjectFieldDef } from "../../src/shared/types.ts";
+import type { FieldMap, FieldName, GhComment, GhIssue, Json, Link, ProjectFieldDef, RepoLabel } from "../../src/shared/types.ts";
 import { ISSUE_FIELDS, PROJECT_FIELDS } from "../../src/shared/types.ts";
 import { GitHubError } from "../../src/shared/errors.ts";
 import { FakeClock } from "./clock.ts";
@@ -23,7 +24,11 @@ export class FakeGitHub implements GitHubClient {
   private links: Link[] = [];
   private fields: ProjectFieldDef[] = clone(seed.fields as ProjectFieldDef[]);
   private assignable: string[] = [...seed.assignable];
-  private labels: string[] = [...seed.labels];
+  /** The seed's label names, with the colors and descriptions recorded from the sandbox (GitHub's grey otherwise). */
+  private labels: RepoLabel[] = seed.labels.map((name) => {
+    const r = (repoMetaFx.response.data.repository.labels.nodes as { name: string; color: string; description: string | null }[]).find((l) => l.name === name);
+    return { name, color: r?.color ?? "ededed", description: r?.description ?? null };
+  });
   private milestones: string[] = [...seed.milestones];
   private nextCommentId = 8_000_000_000;
   private nextItem = 1;
@@ -87,6 +92,8 @@ export class FakeGitHub implements GitHubClient {
     i.comments = i.comments.filter((c) => c.id !== commentId);
     this.touch(i);
   }
+  /** Someone adds a label to the repo on github.com. */
+  createLabelOnGitHub(name: string, color: string, description: string | null = null) { this.labels.push({ name, color, description }); }
   linkOnGitHub(l: Link, remove = false) {
     const c = canon(l);
     this.links = this.links.filter((x) => !linkEq(x, c));
@@ -168,7 +175,7 @@ export class FakeGitHub implements GitHubClient {
   async assignableUsers() { await this.call("assignableUsers", null, 1, false); return [...this.assignable]; }
   async repoMeta(): Promise<RepoMeta> {
     await this.call("repoMeta", null, 1, false);
-    return { labels: [...this.labels], milestones: [...this.milestones], project: clone(seed.project) };
+    return { labels: clone(this.labels), milestones: [...this.milestones], project: clone(seed.project) };
   }
 
   async listItems(opts: { query?: string; after?: string | null }) {
@@ -241,7 +248,7 @@ export class FakeGitHub implements GitHubClient {
     const i = this.byNode(nodeId);
     const bad = (k: string, v: unknown) => new GitHubError(`could not resolve ${k} ${String(v)}`, true);
     for (const u of (patch.assignees as string[] | undefined) ?? []) if (!this.assignable.includes(u)) throw bad("user", u);
-    for (const l of (patch.labels as string[] | undefined) ?? []) if (!this.labels.includes(l)) throw bad("label", l);
+    for (const l of (patch.labels as string[] | undefined) ?? []) if (!this.labels.some((x) => x.name === l)) throw bad("label", l);
     if (patch.milestone && !this.milestones.includes(patch.milestone as string)) throw bad("milestone", patch.milestone);
     this.applyPatch(i, patch);
     this.touch(i);

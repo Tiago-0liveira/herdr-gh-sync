@@ -397,3 +397,31 @@ test("a credited agent comment found on GitHub without its hub row is read back 
   await t.run();
   expect(t.store.getIssue("8")!.comments.at(-1)).toMatchObject({ hubUser: "mbp", viaHub: true, body: "from before a store loss" });
 });
+
+test("a pulled issue with a label the hub doesn't know refreshes the labels once", async () => {
+  const t = await setupCycle();
+  t.fake.createLabelOnGitHub("area:ui", "c5def5", "The pane");
+  t.fake.editOnGitHub(8, { labels: ["area:ui"] });
+  await t.run();
+  expect(t.fake.calls.filter((c) => c.op === "repoMeta")).toHaveLength(1);
+  const labels = JSON.parse(t.store.meta.get("labels")!) as { name: string; color: string; description: string | null }[];
+  expect(labels.find((l) => l.name === "area:ui")).toEqual({ name: "area:ui", color: "c5def5", description: "The pane" });
+  t.fake.calls = [];
+  t.fake.editOnGitHub(9, { labels: ["area:ui"] });
+  await t.run();
+  expect(t.fake.calls.filter((c) => c.op === "repoMeta")).toHaveLength(0);
+});
+test("a pulled issue with only known labels does not refresh the labels", async () => {
+  const t = await setupCycle();
+  t.fake.editOnGitHub(8, { labels: ["bug"] });
+  await t.run();
+  expect(t.fake.calls.filter((c) => c.op === "repoMeta")).toHaveLength(0);
+});
+test("labels saved without colors (before v2) are refreshed by the next cycle that pulls", async () => {
+  const t = await setupCycle();
+  t.store.meta.set("labels", JSON.stringify(["bug", "epic"]));
+  t.fake.editOnGitHub(8, { title: "x" });
+  await t.run();
+  expect(t.fake.calls.filter((c) => c.op === "repoMeta")).toHaveLength(1);
+  expect(JSON.parse(t.store.meta.get("labels")!)[0]).toHaveProperty("color");
+});

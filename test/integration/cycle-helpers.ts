@@ -21,6 +21,8 @@ export async function setupCycle(opts: { start?: string } = {}) {
   const store = new Store(":memory:", { now: () => clock.now() });
   store.meta.set("hubLogin", HUB_LOGIN);
   store.meta.set("repo", fake.repo);
+  store.meta.set("labels", JSON.stringify((await fake.repoMeta()).labels));
+  fake.calls = [];
   for (const i of fake.allIssues()) {
     store.upsertFromGitHub(i, { asBase: true });
     store.setSeen(String(i.number), i.updatedAt);

@@ -2,7 +2,7 @@ import type { Store } from "../store/store.ts";
 import type { Auth, Identity } from "./auth.ts";
 import { ROLE_RANK, checkIdentity } from "./auth.ts";
 import type { EventHub } from "./events.ts";
-import type { CycleReport, EventType, FieldMap, FieldName, HubIssue, Json, Link, ProjectFieldDef, Role, SyncStatus } from "../shared/types.ts";
+import type { CycleReport, EventType, FieldMap, FieldName, HubIssue, Json, Link, ProjectFieldDef, RepoLabel, Role, SyncStatus } from "../shared/types.ts";
 import { isFieldName } from "../shared/types.ts";
 import { BusyError, ForbiddenError, NotFoundError, ScopeError, StaleVersionError, ValidationError } from "../shared/errors.ts";
 
@@ -15,6 +15,7 @@ export interface FieldOptions {
   assignable(): string[];
   fieldDefs(): ProjectFieldDef[];
   labels(): string[];
+  labelInfo(): RepoLabel[];
   milestones(): string[];
   repo(): string;
   project(): { title: string; number: number; url: string };
@@ -189,6 +190,12 @@ const TABLE: Route[] = [
     publishIssue(d, "issue.updated", i, c.me.name);
     return ok(i);
   } },
+  { method: "GET", path: "/labels", role: "read", handler: (d) => ok(d.options.labelInfo()) },
+  { method: "GET", path: "/users", role: "read", handler: (d) => {
+    const people = new Set(d.store.people());
+    return ok(d.options.assignable().map((login) => ({ login, hubUser: people.has(login) ? login : null })));
+  } },
+  { method: "GET", path: "/workers", role: "read", handler: (d) => ok(d.store.claims()) },
   { method: "GET", path: "/events", role: "read", handler: () => json(426, { error: "upgrade to a WebSocket and send {token, since} first" }) },
   { method: "GET", path: "/sync", role: "read", handler: (d) => ok(d.sync.status()) },
   { method: "POST", path: "/sync/run", role: "admin", handler: async (d, c) =>
