@@ -1,0 +1,122 @@
+import { expect, test } from "bun:test";
+import { tableView, tableKey, boardViewOf, nextBoardView, toggleFold } from "../../mod/lib/table.js";
+import { sandboxIssues, SANDBOX_META } from "./sandbox.js";
+
+const ISSUES = sandboxIssues();
+const view = (o = {}) => tableView(ISSUES, SANDBOX_META, { width: 1200, folds: {}, filters: {}, selected: null, ...o });
+const row = (v, key) => v.rows.find((r) => r.key === key);
+const keys = (v) => v.rows.map((r) => r.key);
+
+test("the epic is a top-level row with its number and an open chevron; its stories sit under it, unnumbered", () => {
+  const v = view();
+  expect(row(v, "1")).toMatchObject({ depth: 0, number: 1, chevron: "open" });
+  for (const k of ["2", "3", "4", "5"]) expect(row(v, k)).toMatchObject({ depth: 1, number: null });
+  const at = keys(v).indexOf("1");
+  expect(keys(v).slice(at + 1, at + 5).sort()).toEqual(["2", "3", "4", "5"]);
+});
+
+test("deeper parents start folded; unfolding #2 shows #6–#9 under it, folding hides them again", () => {
+  expect(row(view(), "2").chevron).toBe("closed");
+  expect(keys(view())).not.toContain("6");
+  const open = view({ folds: { 2: "open" } });
+  expect(row(open, "2").chevron).toBe("open");
+  for (const k of ["6", "7", "8", "9"]) expect(row(open, k)).toMatchObject({ depth: 2 });
+  const shut = view({ folds: { 2: "closed" } });
+  for (const k of ["6", "7", "8", "9"]) expect(keys(shut)).not.toContain(k);
+  const epicShut = view({ folds: { 1: "closed" } });
+  expect(keys(epicShut)).not.toContain("2");
+});
+
+test("toggleFold flips a row from its default", () => {
+  expect(toggleFold({}, row(view(), "2"))).toEqual({ 2: "open" });
+  expect(toggleFold({}, row(view(), "1"))).toEqual({ 1: "closed" });
+  expect(toggleFold({ 2: "open" }, row(view({ folds: { 2: "open" } }), "2"))).toEqual({ 2: "closed" });
+});
+
+test("a sub-issue whose parent is filtered out shows at depth 0", () => {
+  const v = view({ filters: { q: "Story:" } });
+  expect(keys(v)).not.toContain("1");
+  for (const k of ["2", "3", "4", "5"]) expect(row(v, k)).toMatchObject({ depth: 0, number: Number(k) });
+});
+
+test("closed issues keep their kind: completed or not planned (duplicates too)", () => {
+  const v = view();
+  expect(row(v, "24").state).toBe("completed");
+  expect(row(v, "26").state).toBe("not_planned");
+  expect(row(v, "25").state).toBe("not_planned");
+  expect(row(v, "23").state).toBe("open");
+});
+
+test("#11 is blocked: its blocker #10 is open", () => {
+  const v = view({ folds: { 3: "open" } });
+  expect(row(v, "11").blocked).toBe(true);
+  expect(row(v, "10").blocked).toBe(false);
+});
+
+test("#2's progress is its sub-issues done over total, segmented, with pct rounded", () => {
+  expect(row(view(), "2").progress).toEqual({ done: 1, total: 4, pct: 25, segmented: true });
+  expect(row(view(), "23").progress).toBeNull();
+});
+
+test("cells: status with its board color, assignees, no PRs", () => {
+  const r = row(view(), "1");
+  expect(r.status).toEqual({ name: "In progress", color: "YELLOW" });
+  expect(r.assignees).toEqual({ first: { login: "Tiago-0liveira", initials: "TI" }, more: 0 });
+  expect(r.prs).toBeNull();
+  expect(row(view(), "23").assignees.first === null || row(view(), "23").assignees.first.login).toBeTruthy();
+});
+
+test("the column set follows the table's own width", () => {
+  const ids = (w) => view({ width: w }).columns.map((c) => c.id);
+  expect(ids(1004)).toEqual(["num", "title", "assignees", "status", "prs", "progress", "add"]);
+  expect(ids(930)).toEqual(["num", "title", "assignees", "status", "progress", "add"]);
+  const c790 = view({ width: 790 }).columns;
+  expect(c790.find((c) => c.id === "progress")).toMatchObject({ width: 96, mode: "compact" });
+  expect(c790.map((c) => c.id)).toEqual(["num", "title", "assignees", "status", "progress", "add"]);
+  const c670 = view({ width: 670 }).columns;
+  expect(c670.map((c) => c.id)).toEqual(["title", "assignees", "status", "progress", "add"]);
+  expect(c670.find((c) => c.id === "assignees")).toMatchObject({ width: 48, mode: "avatar", label: "Who" });
+  expect(view().columns.find((c) => c.id === "title")).toMatchObject({ width: null, min: 280 });
+  expect(view().columns.find((c) => c.id === "progress")).toMatchObject({ width: 156, mode: "full" });
+});
+
+test("sync is null for a Synced row and pending for a hub-born L-n row", () => {
+  const born = { ...ISSUES[22], id: "L-3", number: null, nodeId: null, links: [], sync: { ...ISSUES[22].sync, state: "pending", matchedAt: null, pendingFields: ["title"] } };
+  const v = tableView([...ISSUES, born], SANDBOX_META, { width: 1200, folds: {}, filters: {}, selected: null });
+  expect(row(v, "23").sync).toBeNull();
+  expect(row(v, "L-3")).toMatchObject({ sync: "pending", pendingId: true, idText: "L-3", number: null });
+});
+
+test("a parent loop in the data can't hang the table: each issue shows once", () => {
+  const a = { ...ISSUES[22], id: "A", nodeId: "NA", number: 100, links: [{ kind: "parent", from: "NA", to: "NB" }, { kind: "parent", from: "NB", to: "NA" }] };
+  const b = { ...ISSUES[22], id: "B", nodeId: "NB", number: 101, links: a.links };
+  const v = tableView([a, b], SANDBOX_META, { width: 1200, folds: { A: "open", B: "open" }, filters: {}, selected: null });
+  expect(v.rows.map((r) => r.key).sort()).toEqual(["A", "B"]);
+});
+
+import { commandAction } from "../../mod/lib/nav.js";
+test("herdr-gh-sync.view:table|board switches the Board tab's view", () => {
+  expect(commandAction("view:table", "board")).toEqual({ kind: "boardView", view: "table" });
+  expect(commandAction("view:board", "board")).toEqual({ kind: "boardView", view: "board" });
+  expect(commandAction("view:x", "board")).toBeNull();
+  expect(commandAction("view:table", "main")).toBeNull();
+});
+
+test("the default view is table, and ⇧T toggles it", () => {
+  expect(boardViewOf(undefined)).toBe("table");
+  expect(boardViewOf("board")).toBe("board");
+  expect(boardViewOf("junk")).toBe("table");
+  expect(nextBoardView("table")).toBe("board");
+  expect(nextBoardView("board")).toBe("table");
+});
+
+test("keys: ↑↓ move, → unfolds, ← folds, ← on a child selects its parent", () => {
+  const v = view({ folds: { 2: "open" } });
+  expect(tableKey(v.rows, "2", "left")).toEqual({ fold: "2" });
+  expect(tableKey(view().rows, "2", "right")).toEqual({ unfold: "2" });
+  expect(tableKey(v.rows, "6", "left")).toEqual({ select: "2" });
+  expect(tableKey(v.rows, "2", "down")).toEqual({ select: "8" }); // #8 (Ready) is #2's first child in board order
+  expect(tableKey(v.rows, null, "down")).toEqual({ select: v.rows[0].key });
+  expect(tableKey(v.rows, v.rows[0].key, "up")).toEqual({ select: v.rows[0].key });
+  expect(tableKey(v.rows, "23", "right")).toBeNull();
+});

@@ -5,7 +5,7 @@ export const ROUTES_USED = [
   "GET /meta", "GET /issues", "GET /issues/:id", "PATCH /issues/:id", "POST /issues",
   "POST /issues/:id/comments", "PATCH /comments/:id", "DELETE /comments/:id",
   "POST /issues/:id/links", "DELETE /issues/:id/links", "POST /issues/:id/start", "POST /issues/:id/stop",
-  "GET /sync", "GET /events",
+  "GET /sync", "GET /events", "GET /labels", "GET /users", "GET /workers",
 ];
 
 export class HubError extends Error {
@@ -21,6 +21,16 @@ export class UnreachableError extends Error {
 }
 
 const enc = encodeURIComponent;
+
+/** GET /issues' query: keys in order, label repeated (AND), State left out (it filters in the pane). */
+export function toQuery(f = {}) {
+  const parts = [];
+  for (const k of Object.keys(f).sort()) {
+    if (k === "state") continue;
+    for (const v of Array.isArray(f[k]) ? f[k] : [f[k]]) if (v != null && v !== "") parts.push(`${k}=${enc(v)}`);
+  }
+  return parts.join("&");
+}
 
 export function createApi({ fetch, baseUrl, token }) {
   const base = baseUrl.replace(/\/+$/, "");
@@ -43,10 +53,7 @@ export function createApi({ fetch, baseUrl, token }) {
     if (!res.ok) throw new HubError(res.status, data);
     return data;
   }
-  const query = (f = {}) => {
-    const q = Object.entries(f).filter(([, v]) => v != null && v !== "").map(([k, v]) => `${k}=${enc(v)}`).join("&");
-    return q ? `?${q}` : "";
-  };
+  const query = (f = {}) => { const q = toQuery(f); return q ? `?${q}` : ""; };
   return {
     meta: () => call("GET", "/meta"),
     list: (filters) => call("GET", `/issues${query(filters)}`),
@@ -61,6 +68,9 @@ export function createApi({ fetch, baseUrl, token }) {
     start: (id, agent, host = null, terminal = null) => call("POST", `/issues/${enc(id)}/start`, { agent, host, terminal }),
     stop: (id) => call("POST", `/issues/${enc(id)}/stop`),
     sync: () => call("GET", "/sync"),
+    labels: () => call("GET", "/labels"),
+    users: () => call("GET", "/users"),
+    workers: () => call("GET", "/workers"),
   };
 }
 

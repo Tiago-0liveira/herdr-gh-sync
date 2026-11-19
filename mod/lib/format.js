@@ -39,13 +39,22 @@ export function fieldLabel(f) {
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const inMin = (iso, now) => Math.max(0, Math.ceil((ms(iso) - now) / MIN));
 
+/** When the next cycle runs. A next time that isn't after the last cycle's finish (the hub before its
+ *  19 Nov fix sent the cycle that had just run) is replaced by finish + interval. */
+export function nextCycleAt(sync) {
+  const next = ms(sync?.nextCycleAt), done = ms(sync?.lastCycle?.finishedAt);
+  if (next != null && done != null && next <= done && sync.cycleIntervalS) return done + sync.cycleIntervalS * 1000;
+  return next;
+}
+
 /** The cycle strip's text at a breakpoint; "waiting" and errors only when non-zero. */
 export function cycleStrip(sync, bp, now) {
   const full = bp === "wide" || bp === "board";
   const parts = [];
+  const next = nextCycleAt(sync);
   if (sync.lastCycle && bp !== "narrow") parts.push(`${full ? "Last cycle" : "Cycle"} ${clock(sync.lastCycle.finishedAt)}`);
   if (sync.running) parts.push("cycle running");
-  else if (sync.nextCycleAt) parts.push(full ? `next ${clock(sync.nextCycleAt)} (in ${inMin(sync.nextCycleAt, now)}m)` : `next ${inMin(sync.nextCycleAt, now)}m`);
+  else if (next != null) parts.push(full ? `next ${clock(next)} (in ${inMin(next, now)}m)` : `next ${inMin(next, now)}m`);
   if (sync.queueLength > 0) parts.push(full ? `${sync.queueLength} changes waiting` : `${sync.queueLength} waiting`);
   if (sync.errors?.length) parts.push(plural(sync.errors.length, "error", "errors"));
   return parts.length ? parts.join(" · ") : "No cycle yet";

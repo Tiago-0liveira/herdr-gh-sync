@@ -27,7 +27,7 @@ function workerPart(i, agent) {
 export function rowView(issue, ctx) {
   const { bp, width, agent = null, now } = ctx;
   const f = issue.fields, id = issueId(issue), wide = bp === "wide" || bp === "board";
-  const base = { id: issue.id, idText: id, title: f.title ?? "", ...syncOf(issue), fresh: !!ctx.fresh, selected: !!ctx.selected };
+  const base = { id: issue.id, idText: id, title: f.title ?? "", closed: f.state === "CLOSED", ...syncOf(issue), fresh: !!ctx.fresh, selected: !!ctx.selected };
   const claimed = !!workerOf(issue);
   if (bp === "narrow") {
     return { ...base, lines: 1, line1: ["id", ...(claimed ? ["workerDot"] : []), "title", "sync"], line2: [], workerDot: claimed, avatar: null, dropped: [], age: null };
@@ -67,7 +67,7 @@ export function cardView(issue, ctx) {
   if (wp) { const { w, ...p } = wp; bottom.push(p); }
   if (ctx.progress?.total) bottom.push({ key: "progress", text: `${ctx.progress.done}/${ctx.progress.total}`, ...ctx.progress });
   if (f.labels?.length) bottom.push({ key: "label", text: f.labels[0] });
-  return { id: issue.id, idText: issueId(issue), title: f.title ?? "", meta, bottom, ...syncOf(issue), fresh: !!ctx.fresh, selected: !!ctx.selected, note: hubBorn(issue) ? "not on GitHub yet" : null };
+  return { id: issue.id, idText: issueId(issue), title: f.title ?? "", closed: f.state === "CLOSED", meta, bottom, ...syncOf(issue), fresh: !!ctx.fresh, selected: !!ctx.selected, note: hubBorn(issue) ? "not on GitHub yet" : null };
 }
 
 export function sectionView(section, { folded, doneBadge = 0 }) {
@@ -81,13 +81,14 @@ export function sectionView(section, { folded, doneBadge = 0 }) {
 }
 
 /** Which header pieces show. */
-export function headerView({ view, bp, h, filtersActive = 0, sync, connection, split = false }) {
+export function headerView({ view, bp, h, filtersActive = 0, sync, connection, split = false, boardButton = false }) {
   let icons;
+  const tab = boardButton ? ["boardTab"] : [];
   if (view.kind === "issue") icons = split ? ["sync", "more"] : ["back", "sync", "openBeside", "more"];
   else if (view.kind === "settings") icons = ["back"];
-  else if (bp === "board") icons = ["agents", "plus", "settings"];
-  else if (bp === "wide") icons = ["plus", "settings"];
-  else icons = [...(bp === "narrow" || h < 260 ? ["search"] : []), "filter", "plus", "settings"];
+  else if (bp === "board") icons = ["agents", ...tab, "plus", "settings"];
+  else if (bp === "wide") icons = [...tab, "plus", "settings"];
+  else icons = [...(bp === "narrow" || h < 260 ? ["search"] : []), "filter", ...tab, "plus", "settings"];
   return {
     icons, filterCount: filtersActive, connection,
     cycle: !sync ? "none" : h < 420 ? "dot" : "strip",
@@ -138,11 +139,87 @@ export function columnView(section, { expanded = false } = {}) {
 // ------------------------------------------------------------------ filters (GET /issues?assignee=&label=&worker=&q=)
 
 const FILTER_KEYS = ["assignee", "label", "worker"];
-export const activeFilters = (f) => FILTER_KEYS.filter((k) => f?.[k]).length;
+export const FILTER_KINDS = ["assignee", "label", "worker", "state"];
+const labelsOf = (f) => (Array.isArray(f?.label) ? f.label : f?.label ? [f.label] : []);
+const isSet = (f, k) => (k === "label" ? labelsOf(f).length > 0 : k === "state" ? !!f?.state && f.state !== "all" : !!f?.[k]);
+export const activeFilters = (f) => FILTER_KINDS.filter((k) => isSet(f, k)).length;
 
 const chipText = (k, v) => (k === "assignee" ? (v === "none" ? "Unassigned" : `@${v}`) : k === "worker" && v === "any" ? "Any agent" : v);
 export function filterChips(f) {
-  return FILTER_KEYS.filter((k) => f?.[k]).map((k) => ({ key: k, text: chipText(k, f[k]) }));
+  return FILTER_KINDS.filter((k) => isSet(f, k)).map((k) => ({ key: k, text: k === "label" || k === "state" ? filterButtonText(k, f) : chipText(k, f[k]) }));
+}
+
+// ------------------------------------------------------------------ v2 filter menus (design §8 "Filter bar (v2)")
+
+const STATES = [["all", "All"], ["open", "Open"], ["closed", "Closed"]];
+const has = (q, ...xs) => !q || xs.some((x) => x != null && String(x).toLowerCase().includes(q));
+
+/**
+ * One filter menu's rows. data: { me, users: GET /users, labels: GET /labels, workers: GET /workers (+ title) };
+ * current: the filters; query: the menu's search text. Selected rows come first (selectedCount of them).
+ */
+export function filterMenu(kind, data, current = {}, query = "") {
+  const q = query.trim().toLowerCase();
+  let rows, multi = false, search = true;
+  if (kind === "assignee") {
+    rows = [{ value: "none", text: "Assigned to nobody", on: current.assignee === "none", avatar: null },
+      ...(data?.users ?? []).map((u) => ({ value: u.login, text: u.login, on: current.assignee === u.login, avatar: initials(u.login), ...(u.login === data?.me || u.hubUser === data?.me ? { hint: "you" } : {}) }))];
+    rows = rows.filter((r) => has(q, r.text));
+  } else if (kind === "label") {
+    multi = true;
+    const on = labelsOf(current);
+    rows = [{ value: "none", text: "No labels", on: on.includes("none"), color: null, description: null },
+      ...(data?.labels ?? []).map((l) => ({ value: l.name, text: l.name, on: on.includes(l.name), color: l.color ?? null, description: l.description ?? null }))];
+    rows = rows.filter((r) => has(q, r.text, r.description));
+  } else if (kind === "worker") {
+    const ws = [...(data?.workers ?? [])].sort((a, b) => (b.owner === data?.me) - (a.owner === data?.me));
+    rows = [{ value: "any", text: "Any agent", on: current.worker === "any" },
+      ...ws.map((w) => ({ value: w.worker, text: w.worker, on: current.worker === w.worker, description: `@${w.owner} · #${w.issue}${w.title ? ` ${w.title}` : ""}`, ...(w.owner === data?.me ? { hint: "yours" } : {}) }))];
+    rows = rows.filter((r) => has(q, r.text, r.description));
+  } else {
+    search = false;
+    const cur = current.state && current.state !== "all" ? current.state : "all";
+    rows = STATES.map(([value, text]) => ({ value, text, on: value === cur }));
+  }
+  const selected = kind === "state" ? [] : rows.filter((r) => r.on);
+  if (selected.length) rows = [...selected, ...rows.filter((r) => !r.on)];
+  return { kind, search, multi, rows, selectedCount: selected.length };
+}
+
+/** The Label menu's labels: GET /labels when it has any, else /meta's names (no colors yet). */
+export function menuLabels(hubLabels, metaLabels) {
+  if (Array.isArray(hubLabels) && hubLabels.length) return hubLabels;
+  return (metaLabels ?? []).map((l) => (typeof l === "string" ? { name: l, color: null, description: null } : l));
+}
+
+/** Row height in a filter menu: 44 for labels and agents (a second line), else 32. */
+export const filterRowH = (kind) => (kind === "label" || kind === "worker" ? 44 : 32);
+
+/** The popup height for a menu: padding 10, header 30, search 36, rows (max 320), separator 9. */
+export function filterMenuHeight(menu) {
+  return 10 + 30 + (menu.search ? 36 : 0) + Math.min(320, menu.rows.length * filterRowH(menu.kind) + (menu.selectedCount ? 9 : 0));
+}
+
+/** A closed filter button's text: the kind when unset, else what's set. */
+export function filterButtonText(kind, f = {}) {
+  if (kind === "assignee") return !f.assignee ? "Assignee" : f.assignee === "none" ? "Nobody" : `@${f.assignee}`;
+  if (kind === "label") {
+    const ls = labelsOf(f);
+    return !ls.length ? "Label" : ls[0] === "none" ? "No labels" : ls.length === 1 ? ls[0] : `${ls[0]} +${ls.length - 1}`;
+  }
+  if (kind === "worker") return !f.worker ? "Worker" : f.worker === "any" ? "Any agent" : f.worker;
+  return !isSet(f, "state") ? "State" : f.state === "open" ? "Open" : "Closed";
+}
+
+/** The four closed buttons: text, whether set, and the avatar or label dots they lead with. */
+export function filterButtons(f = {}, data = {}) {
+  return FILTER_KINDS.map((kind) => {
+    const set = isSet(f, kind), b = { kind, text: filterButtonText(kind, f), set };
+    if (set && kind === "assignee") b.avatar = f.assignee === "none" ? null : initials(f.assignee);
+    if (set && kind === "label") b.dots = labelsOf(f).filter((l) => l !== "none").slice(0, 3).map((n) => (data.labels ?? []).find((l) => l.name === n)?.color ?? null);
+    if (set && kind === "worker") b.icon = "agent";
+    return b;
+  });
 }
 
 /** The popup groups: Assignee (people + Unassigned), Label, Worker (agents on the board + Any agent). */
@@ -156,10 +233,16 @@ export function filterGroups(meta, issues, f = {}) {
   ].map((x) => ({ ...x, options: x.options.map((o) => (o.on ? o : { value: o.value, text: o.text })) }));
 }
 
-/** One value per group: picking the set value (or null) clears it. */
+/** Assignee, Worker, State: one value (picking it again, null or State "all" clears). Label: a toggled AND list. */
 export function setFilter(f, key, value) {
   const next = { ...f };
-  if (value == null || next[key] === value) delete next[key];
+  if (key === "label" && value != null) {
+    const cur = labelsOf(f);
+    const ls = value === "none" ? (cur.includes("none") ? [] : ["none"]) : cur.includes(value) ? cur.filter((x) => x !== value) : [...cur.filter((x) => x !== "none"), value];
+    if (ls.length) next.label = ls; else delete next.label;
+    return next;
+  }
+  if (value == null || next[key] === value || (key === "state" && value === "all")) delete next[key];
   else next[key] = value;
   return next;
 }

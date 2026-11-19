@@ -4,7 +4,7 @@ const BOARD = {
   down: "down", j: "down", up: "up", k: "up", left: "left", h: "left", right: "right",
   home: "first", end: "last", enter: "open", o: "open", "shift-enter": "openBeside", space: "fold",
   "/": "search", f: "filters", n: "new", s: "pick:status", a: "pick:assignees", l: "pick:labels", p: "pick:priority",
-  "cmd-,": "settings", escape: "escape",
+  "cmd-,": "settings", escape: "escape", "shift-b": "boardTab", B: "boardTab", "shift-t": "toggleView", T: "toggleView",
 };
 const ISSUE = {
   escape: "back", "cmd-[": "back", "[": "prev", "]": "next", e: "editTitle", b: "editBody", c: "compose",

@@ -47,6 +47,8 @@ export function popup(s, p, st, o) {
 
 import { InputState } from "gpui-base";
 import { props, setShared, closeOverlay } from "herdr";
+import { filterMenu, setFilter } from "../lib/view.js";
+import { filterMenuView } from "./filters.js";
 
 export const PICK_KEY = "herdr-gh-sync.pick";
 
@@ -97,5 +99,59 @@ export class PopupCopy {
 
   render(s) {
     return popup(s, this.p, this.st, { handle: this.handle, choose: (g, x, cx) => this.choose(g, x, cx), key: (e, flat, cx) => this.key(e, flat, cx) });
+  }
+}
+
+const PLACEHOLDER = { assignee: "Filter users", label: "Filter labels", worker: "Filter agents" };
+const TITLE = { assignee: "Filter by assignee", label: "Filter by label", worker: "Filter by agent", state: "Filter by state" };
+
+/**
+ * A GitHub-style filter menu (props.menu === "filter", design §8): search, checkmark rows, selected first.
+ * p: { kind, data, current, nonce, owner, overlay }. Assignee, Worker and State pick one and close; Label toggles
+ * (Space or click) and stays open. Each change goes back at once as { key, value } (null clears).
+ */
+export class FilterPopup {
+  constructor(handle, p = props() ?? {}) {
+    this.p = p;
+    this.handle = handle;
+    this.seq = 0;
+    this.current = { ...(p.current ?? {}) };
+    this.st = { at: 0, query: "" };
+    if (p.kind !== "state") {
+      this.st.input = InputState.new({ placeholder: PLACEHOLDER[p.kind] ?? "Filter" });
+      this.st.input.on("change", (_e, cx) => { this.st.query = this.st.input.value(); this.st.at = 0; cx.notify(); });
+      this.st.input.focus();
+    } else handle?.focus();
+  }
+
+  menu() { return filterMenu(this.p.kind, this.p.data, this.current, this.st.query); }
+
+  send(value) { setShared(PICK_KEY, { nonce: this.p.nonce, owner: this.p.owner, seq: ++this.seq, value: { key: this.p.kind, value } }); }
+
+  choose(row, cx) {
+    this.send(row.value);
+    if (this.p.kind === "label") { this.current = setFilter(this.current, "label", row.value); cx?.notify(); return; }
+    closeOverlay(this.p.overlay);
+  }
+
+  clear(cx) { this.send(null); this.current = setFilter(this.current, this.p.kind, null); if (this.p.kind === "label") cx?.notify(); else closeOverlay(this.p.overlay); }
+
+  key(e, rows, cx) {
+    const k = e.keystroke ?? e.key;
+    if (k === "down") this.st.at = Math.min(rows.length - 1, this.st.at + 1);
+    else if (k === "up") this.st.at = Math.max(0, this.st.at - 1);
+    else if (k === "space" && this.p.kind === "label" && rows[this.st.at]) this.choose(rows[this.st.at], cx);
+    else if (k === "enter") { if (this.p.kind === "label") closeOverlay(this.p.overlay); else if (rows[this.st.at]) this.choose(rows[this.st.at], cx); return; }
+    else if (k === "escape") { closeOverlay(this.p.overlay); return; }
+    else return;
+    cx.stop_propagation();
+    cx.notify();
+  }
+
+  render(s) {
+    const m = this.menu();
+    const set = this.p.kind === "label" ? (this.current.label ?? []).length > 0 : this.p.kind === "state" ? !!this.current.state && this.current.state !== "all" : !!this.current[this.p.kind];
+    return filterMenuView(s, m, { title: TITLE[this.p.kind], set, at: this.st.at, input: this.st.input, handle: this.handle,
+      onRow: (row, cx) => this.choose(row, cx), onClear: (cx) => this.clear(cx), onKey: (e, cx) => this.key(e, m.rows, cx) });
   }
 }

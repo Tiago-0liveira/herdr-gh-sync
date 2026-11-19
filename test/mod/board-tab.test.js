@@ -1,0 +1,107 @@
+import { expect, test } from "bun:test";
+import { buttonView, buttonClick, panelState, boardTabAction, newBoardTab, panelsWithIssues, PANEL_CHILD, BOARD_TAB } from "../../mod/lib/board-tab.js";
+import { screenBreakpoint, detailPane } from "../../mod/lib/layout.js";
+import { buttonStatus } from "../../mod/lib/board-tab.js";
+import { headerView } from "../../mod/lib/view.js";
+import { keyAction } from "../../mod/lib/keys.js";
+
+test("buttonStatus turns the button copy's last poll into buttonView's inputs", () => {
+  expect(buttonStatus({ cfg: null })).toEqual({ connection: "signedOut", needsYou: 0, sync: null });
+  expect(buttonStatus({ cfg: {}, meta: { me: { needsYou: ["3", "L-2"] } }, sync: { paused: null } })).toEqual({ connection: "live", needsYou: 2, sync: { paused: null } });
+  expect(buttonStatus({ cfg: {}, error: "unreachable" })).toMatchObject({ connection: "unreachable", needsYou: 0 });
+  expect(buttonStatus({ cfg: {}, error: "refused" }).connection).toBe("refused");
+});
+
+test("the panel's list header has a Board button (it opens the Board tab)", () => {
+  const h = (o) => headerView({ view: { kind: "board" }, bp: "default", h: 900, filtersActive: 0, sync: null, connection: "live", boardButton: true, ...o });
+  expect(h({}).icons).toEqual(["filter", "boardTab", "plus", "settings"]);
+  expect(h({ bp: "wide" }).icons).toEqual(["boardTab", "plus", "settings"]);
+  expect(h({ view: { kind: "issue", id: "1" } }).icons).not.toContain("boardTab");
+  expect(h({ boardButton: false }).icons).not.toContain("boardTab");
+});
+
+import { commandAction } from "../../mod/lib/nav.js";
+test("the herdr-gh-sync.board command opens the Board tab from the panel copy only", () => {
+  expect(commandAction("board", "main")).toEqual({ kind: "boardTab" });
+  expect(commandAction("board", "board")).toBeNull();
+  expect(commandAction("board", "split")).toBeNull();
+});
+
+test("B opens the Board tab and ⇧T toggles the Board tab's view", () => {
+  const k = (ks) => keyAction({ kind: "board" }, { keystroke: ks });
+  expect(k("shift-b")).toBe("boardTab");
+  expect(k("shift-t")).toBe("toggleView");
+});
+
+const LAYOUT = (hidden, active) => ({ id: "root", type: "row", children: [{ id: "work", type: "column", children: [
+  { id: "panel", type: "column", hidden, children: [{ id: "panel-body", type: "stack", active, children: [{ id: "files" }, { id: "changes" }, { id: "issues" }] }] }] }] });
+
+test("panelState reads panel and panel-body from layout()", () => {
+  expect(panelState(LAYOUT(false, "issues"))).toEqual({ panelShown: true, active: "issues" });
+  expect(panelState(LAYOUT(true, "issues"))).toEqual({ panelShown: false, active: "issues" });
+  expect(panelState(null)).toEqual({ panelShown: false, active: null });
+});
+
+const live = { connection: "live", sync: { paused: null } };
+test("the button is on only when the panel is shown with our child active", () => {
+  expect(buttonView({ panelShown: true, active: PANEL_CHILD, needsYou: 0, ...live }).on).toBe(true);
+  expect(buttonView({ panelShown: true, active: "files", needsYou: 0, ...live }).on).toBe(false);
+  expect(buttonView({ panelShown: false, active: PANEL_CHILD, needsYou: 0, ...live }).on).toBe(false);
+  expect(buttonView({ panelShown: true, active: PANEL_CHILD, needsYou: 0, ...live }).label).toBe("Issues");
+});
+test("the badge is the needs-you count, or null at 0", () => {
+  expect(buttonView({ panelShown: false, active: null, needsYou: 2, ...live }).badge).toBe(2);
+  expect(buttonView({ panelShown: false, active: null, needsYou: 0, ...live }).badge).toBeNull();
+});
+test("the dot reads down when the hub is unreachable and paused when GitHub is paused; a count wins", () => {
+  const v = (o) => buttonView({ panelShown: false, active: null, needsYou: 0, ...o });
+  expect(v({ connection: "unreachable", sync: null }).dot).toBe("down");
+  expect(v({ connection: "live", sync: { paused: { since: "x", reason: "unreachable", banner: "GitHub sync paused since x, 2 changes waiting" } } }).dot).toBe("paused");
+  expect(v({ connection: "live", sync: { paused: null } }).dot).toBeNull();
+  expect(v({ connection: "unreachable", sync: null, needsYou: 1 }).dot).toBeNull();
+  expect(v({ connection: "signedOut", sync: null, needsYou: 3 })).toMatchObject({ badge: null, dot: null, tooltip: "Issues · not signed in" });
+});
+test("the tooltip says how many of your changes need you", () => {
+  expect(buttonView({ panelShown: false, active: null, needsYou: 2, ...live }).tooltip).toBe("Issues · 2 of your changes need you");
+  expect(buttonView({ panelShown: false, active: null, needsYou: 1, ...live }).tooltip).toBe("Issues · 1 of your changes needs you");
+  expect(buttonView({ panelShown: false, active: null, needsYou: 0, connection: "live", sync: { paused: { banner: "GitHub sync paused since 15:02, 3 changes waiting" } } }).tooltip).toBe("GitHub sync paused since 15:02, 3 changes waiting");
+});
+test("a click hides the panel when on, and selects our child then shows the panel when off", () => {
+  expect(buttonClick(true)).toEqual([["layout.hide", { id: "panel" }]]);
+  expect(buttonClick(false)).toEqual([["layout.select", { stack: "panel-body", child: PANEL_CHILD }], ["layout.show", { id: "panel" }]]);
+});
+
+test("boardTabAction focuses a live registered tab", () => {
+  expect(boardTabAction({ sp1: "tb2" }, "sp1", ["tb1", "tb2"])).toEqual({ kind: "focus", tab: "tb2" });
+});
+test("boardTabAction creates one when none is registered for the space", () => {
+  expect(boardTabAction({ sp2: "tb9" }, "sp1", ["tb1"])).toEqual({ kind: "create", spec: BOARD_TAB });
+  expect(boardTabAction(null, "sp1", [])).toEqual({ kind: "create", spec: BOARD_TAB });
+  expect(BOARD_TAB).toEqual({ name: "Issue board", mod: "herdr-gh-sync", props: { board: true }, focus: true });
+});
+test("boardTabAction recreates when the registered tab was closed by hand", () => {
+  expect(boardTabAction({ sp1: "tbGone" }, "sp1", ["tb1"])).toEqual({ kind: "create", spec: BOARD_TAB });
+});
+test("newBoardTab finds the tab tab.new made: new in that space, holding our mod pane", () => {
+  const spaces = [{ id: "sp1", tabs: [{ id: "tb1" }, { id: "tb5" }, { id: "tb6" }] }, { id: "sp2", tabs: [{ id: "tb7" }] }];
+  const panes = [{ pane: "p1", tab: "tb5", mod: "other", terminal: null }, { pane: "p2", tab: "tb6", mod: "herdr-gh-sync", terminal: null }, { pane: "p3", tab: "tb7", mod: "herdr-gh-sync", terminal: null }];
+  expect(newBoardTab(["tb1"], "sp1", spaces, panes)).toBe("tb6");
+  expect(newBoardTab(["tb1", "tb6"], "sp1", spaces, panes)).toBeNull();
+});
+test("panelsWithIssues appends issues once, keeping what's there", () => {
+  expect(panelsWithIssues(undefined)).toEqual(["files", "changes", "issues"]);
+  expect(panelsWithIssues(["changes"])).toEqual(["changes", "issues"]);
+  expect(panelsWithIssues(["files", "issues"])).toBeNull(); // nothing to write
+});
+
+test("the panel copy never takes the board breakpoint", () => {
+  expect(screenBreakpoint(1600, "main", "board")).toBe("wide");
+  expect(screenBreakpoint(340, "main", "board")).toBe("default");
+  expect(screenBreakpoint(1600, "board", "board")).toBe("board");
+});
+test("detailPane is null below 1100, else clamp(w × 0.32, 420, 520)", () => {
+  expect(detailPane(1099)).toBeNull();
+  expect(detailPane(1100)).toBe(420);
+  expect(detailPane(1500)).toBe(480);
+  expect(detailPane(2400)).toBe(520);
+});

@@ -224,9 +224,9 @@ test("filter groups: people + Unassigned, labels, agents + Any agent", () => {
   expect(g[2].options.map((o) => o.value)).toEqual(["any", "mbp/claude-1", "vps/codex"]);
 });
 
-test("setFilter toggles one value per group", () => {
+test("setFilter toggles one value per group (labels: a list)", () => {
   expect(setFilter({ label: "bug" }, "label", "bug")).toEqual({});
-  expect(setFilter({ label: "bug" }, "label", "ui")).toEqual({ label: "ui" });
+  expect(setFilter({ label: "bug" }, "label", "ui")).toEqual({ label: ["bug", "ui"] }); // v2: labels AND
   expect(setFilter({}, "assignee", "none")).toEqual({ assignee: "none" });
   expect(setFilter({ q: "x", label: "bug" }, "label", null)).toEqual({ q: "x" });
 });
