@@ -175,3 +175,10 @@ export function pushErrorToast(before, after, { mine, onScreen }) {
   const e = after.sync.errors.find((x) => !known.has(x.field));
   return e ? { title: `${issueId(after)} ${fieldLabel(e.field)} didn't reach GitHub`, body: e.message, level: "error" } : null;
 }
+
+/** Which copy this is. Herdr hands overlay (popup, dialog) and split props through `props()`, not init's
+ *  argument, so `props()` wins; init's argument is only a fallback. */
+export function copyRole(initArg, propsFn) {
+  const p = propsFn() ?? initArg ?? {};
+  return { role: p.menu ? "menu" : p.dialog ? "dialog" : p.issue != null ? "split" : "main", props: p };
+}

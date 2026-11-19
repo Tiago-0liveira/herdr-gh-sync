@@ -8,7 +8,7 @@ import { WebSocket } from "websocket";
 import { createApi, parseConfig, AuthError, UnreachableError } from "./lib/api.js";
 import { createLive, wsUrl } from "./lib/live.js";
 import { createModel } from "./lib/model.js";
-import { createNav, createPicks, boardRows, moveSelection, headerKey, pushErrorToast } from "./lib/nav.js";
+import { createNav, createPicks, boardRows, moveSelection, headerKey, pushErrorToast, copyRole } from "./lib/nav.js";
 import { keyAction } from "./lib/keys.js";
 import { matchAgent, agentTooltip, myAgentsView, parseCommand } from "./lib/agents.js";
 import { breakpoint, heightMode, unzoom, columns as columnWidth } from "./lib/layout.js";
@@ -38,8 +38,7 @@ const perPerson = (name, cfg, me) => `herdr-gh-sync.${name}/${cfg?.hubUrl ?? ""}
 
 class Pane extends View {
   init(p, cx) {
-    this.props = p ?? {};
-    this.role = this.props.menu ? "menu" : this.props.dialog ? "dialog" : this.props.issue ? "split" : "main";
+    ({ role: this.role, props: this.props } = copyRole(p, props));
     this.handle = cx.focus_handle();
     this.size = { width: 340, height: 800 };
     if (this.role === "menu") { this.popup = this.props.kind === "text" ? new TextPopup(this.handle) : new PopupCopy(cx, this.handle); return; }

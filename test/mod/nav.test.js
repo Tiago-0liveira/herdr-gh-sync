@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createNav, createPicks } from "../../mod/lib/nav.js";
+import { createNav, createPicks, copyRole } from "../../mod/lib/nav.js";
 import { issueView } from "../../mod/lib/view.js";
 import { hubIssue } from "./fixtures.js";
 
@@ -115,4 +115,11 @@ test("a multi-select popup can send several results under one nonce; each seq ap
   expect(p.accept({ nonce, owner: "a", seq: 1, value: ["bug"] })).toMatchObject({ value: ["bug"] });
   expect(p.accept({ nonce, owner: "a", seq: 1, value: ["bug"] })).toBeNull();
   expect(p.accept({ nonce, owner: "a", seq: 2, value: ["bug", "ui"] })).toMatchObject({ value: ["bug", "ui"] });
+});
+
+test("a copy's props come from props() (where Herdr puts overlay and split props), not init's argument", () => {
+  expect(copyRole({ block: true }, () => ({ menu: "filter", overlay: 3 }))).toEqual({ role: "menu", props: { menu: "filter", overlay: 3 } });
+  expect(copyRole(undefined, () => ({ dialog: "new" })).role).toBe("dialog");
+  expect(copyRole({}, () => ({ issue: 18 })).role).toBe("split");
+  expect(copyRole(undefined, () => null)).toEqual({ role: "main", props: {} });
 });
