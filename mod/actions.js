@@ -1,9 +1,9 @@
 // The main copy's writes (the one writer): field pickers, editors, comments, links, new issues,
 // 409s and toasts. Mixed into the Pane class in main.js; the decisions are in ./lib/nav.js.
 import { InputState, TextareaState } from "gpui-base";
-import { openOverlay, notify, exec, setShared } from "herdr";
+import { openOverlay, notify, exec } from "herdr";
 import { StaleError, UnreachableError, HubError } from "./lib/api.js";
-import { pickerSpec, pickPatch, resolveStale, staleNote, rowMenuSpec, linkKinds, issueSearchSpec, workerAction } from "./lib/nav.js";
+import { pickerSpec, pickPatch, resolveStale, staleNote, rowMenuSpec, linkKinds, issueSearchSpec, workerAction, openAction } from "./lib/nav.js";
 import { issueId } from "./lib/format.js";
 import { popupHeight } from "./lib/view.js";
 import { titleEditor, bodyEditor, composer, commentEditor, staleBlock } from "./ui/editors.js";
@@ -25,8 +25,7 @@ export const actions = {
   took(issue) { this.model.applyEvent({ type: "issue.updated", data: { issue, by: this.model.me } }); },
 
   toast(title, body, level, id) {
-    if (id) setShared("herdr-gh-sync.toast", { issue: id, at: Date.now() });
-    notify({ title, body, level, ...(id ? { action: { name: "herdr-gh-sync.open", args: { issue: id } } } : {}) });
+    notify({ title, body, level, ...(id ? { action: openAction(id) } : {}) });
   },
 
   failed(e, i) {

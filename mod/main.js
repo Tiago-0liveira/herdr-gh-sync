@@ -8,9 +8,9 @@ import { WebSocket } from "websocket";
 import { createApi, parseConfig, AuthError, UnreachableError, configAction } from "./lib/api.js";
 import { createLive, wsUrl } from "./lib/live.js";
 import { createModel } from "./lib/model.js";
-import { createNav, createPicks, boardRows, moveSelection, headerKey, pushErrorToast, copyRole } from "./lib/nav.js";
+import { createNav, createPicks, boardRows, moveSelection, headerKey, pushErrorToast, copyRole, commandAction } from "./lib/nav.js";
 import { keyAction } from "./lib/keys.js";
-import { matchAgent, agentTooltip, myAgentsView, parseCommand } from "./lib/agents.js";
+import { matchAgent, agentTooltip, myAgentsView } from "./lib/agents.js";
 import { breakpoint, heightMode, unzoom, columns as columnWidth } from "./lib/layout.js";
 import { bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterChips, filterGroups, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText, settingsView } from "./lib/view.js";
 import { cycleStrip as cycleText, syncTooltip, syncBadge, issueId, clock } from "./lib/format.js";
@@ -73,12 +73,9 @@ class Pane extends View {
   commands(cx) {
     cx.spawn(async (cx) => {
       for (;;) {
-        const c = parseCommand(await nextCommand());
-        if (c.name === "focus") this.handle.focus();
-        else if (c.name === "open") {
-          const id = c.issue ?? shared("herdr-gh-sync.toast")?.issue;
-          if (id && this.role === "main") { this.nav.push({ kind: "issue", id: String(id) }); this.handle.focus(); }
-        }
+        const a = commandAction(await nextCommand(), this.role);
+        if (a?.kind === "focus") this.handle?.focus();
+        else if (a?.kind === "open") { this.nav.push({ kind: "issue", id: a.id }); this.handle.focus(); }
         cx.notify();
       }
     });

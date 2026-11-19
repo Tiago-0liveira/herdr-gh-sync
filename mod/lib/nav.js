@@ -1,5 +1,6 @@
 // The in-pane view stack, drafts, popup picks and edit decisions (pane-design.md §7, §9, §10).
 import { clock, fieldLabel, issueId } from "./format.js";
+import { parseCommand } from "./agents.js";
 
 /** Views: { kind: "board" } | { kind: "issue", id } | { kind: "settings" }. The board is the floor. */
 export function createNav() {
@@ -180,5 +181,20 @@ export function pushErrorToast(before, after, { mine, onScreen }) {
  *  argument, so `props()` wins; init's argument is only a fallback. */
 export function copyRole(initArg, propsFn) {
   const p = propsFn() ?? initArg ?? {};
-  return { role: p.menu ? "menu" : p.dialog ? "dialog" : p.issue != null ? "split" : "main", props: p };
+  const role = p.menu ? "menu" : p.dialog ? "dialog" : p.button ? "button" : p.board ? "board" : p.issue != null ? "split" : "main";
+  return { role, props: p };
+}
+
+/**
+ * Herdr delivers to nextCommand() only the text after "herdr-gh-sync." in a command's name; an args
+ * object is dropped. So the issue travels in the name: "herdr-gh-sync.open:<id>" (or "open <id>").
+ */
+export function openAction(id) { return { name: `herdr-gh-sync.open:${id}` }; }
+
+/** A nextCommand() string → what this copy does with it, or null. Only the panel and board copies open issues. */
+export function commandAction(cmd, role) {
+  const c = parseCommand(cmd);
+  if (c.name === "focus") return { kind: "focus" };
+  if (c.name === "open" && c.issue && (role === "main" || role === "board")) return { kind: "open", id: c.issue };
+  return null;
 }

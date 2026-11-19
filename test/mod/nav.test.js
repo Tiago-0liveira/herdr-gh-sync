@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createNav, createPicks, copyRole } from "../../mod/lib/nav.js";
+import { createNav, createPicks, copyRole, commandAction, openAction } from "../../mod/lib/nav.js";
 import { issueView } from "../../mod/lib/view.js";
 import { hubIssue } from "./fixtures.js";
 
@@ -122,4 +122,35 @@ test("a copy's props come from props() (where Herdr puts overlay and split props
   expect(copyRole(undefined, () => ({ dialog: "new" })).role).toBe("dialog");
   expect(copyRole({}, () => ({ issue: 18 })).role).toBe("split");
   expect(copyRole(undefined, () => null)).toEqual({ role: "main", props: {} });
+});
+
+test("copyRole reads the button and board roles, in the order menu, dialog, button, board, split, main", () => {
+  const role = (p) => copyRole(undefined, () => p).role;
+  expect(role({ button: true })).toBe("button");
+  expect(role({ board: true })).toBe("board");
+  expect(role({ menu: "x", button: true })).toBe("menu");
+  expect(role({ dialog: "new", board: true })).toBe("dialog");
+  expect(role({ button: true, board: true })).toBe("button");
+  expect(role({ board: true, issue: 3 })).toBe("board");
+  expect(role({ issue: 3 })).toBe("split");
+  expect(role({})).toBe("main");
+});
+
+test("commandAction opens an issue in the panel and board copies only", () => {
+  expect(commandAction("open:12", "main")).toEqual({ kind: "open", id: "12" });
+  expect(commandAction("open:12", "board")).toEqual({ kind: "open", id: "12" });
+  for (const r of ["split", "button", "menu", "dialog"]) expect(commandAction("open:12", r)).toBeNull();
+  expect(commandAction("focus", "main")).toEqual({ kind: "focus" });
+  expect(commandAction("frobnicate", "main")).toBeNull();
+  expect(commandAction("open", "main")).toBeNull();
+});
+
+// Herdr hands nextCommand() only the text after "herdr-gh-sync." in the command's name: a command's
+// args object never arrives (`herdr-app do herdr-gh-sync.open '{"issue":"1"}'` delivers "open").
+test("the open action carries the issue in the command name, because its args never reach nextCommand", () => {
+  const a = openAction("21");
+  expect(a).toEqual({ name: "herdr-gh-sync.open:21" });
+  const delivered = a.name.slice("herdr-gh-sync.".length);
+  expect(commandAction(delivered, "main")).toEqual({ kind: "open", id: "21" });
+  expect(commandAction("open", "main")).toBeNull(); // what the args-object form delivers
 });

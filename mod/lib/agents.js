@@ -45,7 +45,7 @@ export function myAgentsView(claims, herdrAgents, hostnames, { now, bp, hm }) {
   return { mode, rows, line };
 }
 
-/** nextCommand() strings: "focus", "open", "open:<id>", 'open {"issue":…}', or the full "herdr-gh-sync.open". */
+/** nextCommand() strings: "focus", "open:<id>", "open <id>" (Herdr drops an args object, so "open" alone has no issue). */
 export function parseCommand(c) {
   const m = /^(?:herdr-gh-sync\.)?([a-z_-]+)(?:[:\s]+(.*))?$/i.exec(String(c ?? "").trim());
   if (!m) return { name: String(c), issue: null };
