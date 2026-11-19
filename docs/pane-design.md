@@ -468,6 +468,24 @@ The author asked for the issue view to be as close to GitHub as possible.
   - An event is one line, 12 px `muted`, with a 16 px glyph in `sec` on a 1 px `border` rule down the timeline's left edge (x = 10). The actor shows as `@login`, or "on GitHub" for changes pulled from GitHub, followed by the change and the relative time.
   - Runs of 3 or more events from one actor within 10 minutes fold into one line ("@x made 4 changes") that expands on click.
 
+### Long content (v2.2)
+
+Real issues have a median of about 1,800 characters in the body (up to about 8,600), threads of 8–14 long comments on epics and contentious bugs, and up to three linked PRs. The sandbox's `seed-v2.json` reproduces that, so these rules can be judged on it.
+- **Long description:**
+  - The description folds when its rendered height passes **480 px**. When GPUI can't measure that, estimate it from the §8a block tree: a paragraph is `ceil(chars × 7 / content width)` lines of 20 px, a code well or table is its rows × 18 px plus padding, and headings use their §8a line height and margins.
+  - A folded description shows whole blocks up to **320 px** and never cuts inside a code well, table or list item. A first block that is taller than 320 px on its own is clipped with `max_h(320).overflow_hidden()`, with no fade (§15).
+  - A 1 px `border` rule marks the cut. Under it sits a "Show more" line: h28, 12 `accent`, a chevron 11, and "· 46 lines" in `muted`. Expanded, the line becomes "Show less" at the end of the body.
+  - The fold state is per copy and per issue, and resets when another issue opens. The description never folds while it is being edited.
+- **Long comment:** a single comment folds the same way at 360 px, showing 240 px. Your own pending comment never folds.
+- **Long timeline:**
+  - Up to **10 entries** (comments plus event lines after the §8 event folding), everything shows.
+  - With more, the timeline shows the oldest 2 and the newest 5. Between them goes a "Show 9 earlier items" line: h28, 12 `accent`, with "· 6 comments, 3 events" in `muted`. One click shows all of them; the hub already has them, so there's no paging.
+  - A link to a hidden comment (the conflict notice, a #ref to a comment) expands the timeline before `scroll_to_item`. Live comments are added at the bottom and never fold again.
+- **Linked PRs** (Development section and the v1 list): rows are h28, gap 8, in this order: PR icon 13, `#57` mono 11 sec, the title 12.5 truncating on one line, and the state word 11 right-aligned.
+  - The icon and word share one color: Open `ansi2`, Draft `muted`, Merged `ansi5`, Closed `ansi1` (closed without merging). Draft is `muted` and never `dim`, because it is a state you act on (§3 contrast).
+  - With several PRs, open and draft ones come first, then merged, then closed, newest first within each group. Up to 3 show, then "+2 more" (h24, 12 `accent`) expands the rest.
+  - Tooltip: the branch in mono, `20-wordcount-crlf → main`, and "Also closes #22" when the PR closes other issues. The Table view's Linked PRs cell (§6a) shows the first PR in this order + "+n".
+
 ## 8a. Markdown (GitHub-flavored, in Herdr tokens; v2)
 
 Descriptions and comments are GFM. Specimen: `#artboard-V2Issue`. Sizes are px at zoom 1, and every line height is a px string.
