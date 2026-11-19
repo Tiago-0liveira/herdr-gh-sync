@@ -10,21 +10,61 @@ Source of truth for building the pane mod (`mods/herdr-gh-sync/`). It covers des
   - `#artboard-Editing`: inline title edit, body edit, 409, comment composer, status and assignee pickers, row menu, new-issue dialog
   - `#artboard-States`: loading, hub unreachable, GitHub paused (win98), live update, empty search, empty column and L-3, no token, token refused
   - `#artboard-Settings`: the settings view, filter, cycle and My agents popups, the comment menu, and the issue opened beside
+  - v2 artboards (right-hand column of the canvas): `#artboard-V2Topbar` (the Issues button and its states), `#artboard-V2Panel` (the panel at 368 px, graphite and paper), `#artboard-V2BoardTab` (the Board tab at 1500 px with the detail pane, at 900 px, and with an issue open at 900 px), `#artboard-V2Filters` (the three filter menus and the closed filter buttons), `#artboard-V2Labels` (colored labels in graphite, paper and win98), `#artboard-V2Settings` (the new Settings), `#artboard-V2Issue` (GitHub-style properties and GitHub markdown)
 - The mocks render the real hex values from `herdr-themes.json` under the same token names. The win98 mocks use Pixelify Sans in place of Pixelated MS Sans Serif, which the layout supplies at run time.
 - New icons: `docs/pane-icons/*.svg`, in the same Lucide style as Herdr's shipped icons.
+
+## v2 (19 Nov)
+
+Changes after the author used the built pane. Each section below is edited in place; this list says where.
+
+1. **Placement** (§2): the pane is now a third child of the layout's `panel-body` stack, next to Files and Changes, about 368 px wide. An **Issues button** (our own one-block mod beside the tab bar) toggles it exactly like Herdr's `panelButton`. The sidebar panel always shows the stacked list, never columns (§6).
+2. **Board tab** (§2, §6, §7, §11): a "Board" button in the panel header opens the column board as its own Herdr tab, "Issue board", one per space. It has an in-tab detail pane at ≥ 1100 px; below that the issue replaces the columns.
+3. **Filters** (§8, §10, §16): GitHub-style menus with a search field and checkmark rows. Assignee and Worker are single-select; Label is multi-select with AND. Closed buttons show their value.
+4. **Labels use their GitHub colors** (§1, §3, §15): a tinted pill, a solid dot and `foreground` text, with a contrast fallback. This replaces v1's "don't use GitHub label colors".
+5. **Settings** (§8): a hub hero card, sync health with a countdown, a budget meter with a spark of recent cycles, a token card, and the pane's own options.
+6. **Fewer properties, as on GitHub** (§6, §8): the issue view shows GitHub's sidebar sections in GitHub's order and only the project fields that are set. There are no "None" rows.
+7. **GitHub markdown** (§8a, new): exact sizes and tokens for every GFM element, so the pane can render it with its own GPUI elements if `TextView.markdown` can't take theme colors.
+8. **Title line height** (§4): line heights are pixel values, `line_height("21px")`. A bare number multiplies the font size.
+9. **Hub additions** (§16): label colors and descriptions, assignable users, multi-value filters, `none` and `any` filter values, recent cycle history, latency, and per-user "needs you" counts.
 
 ## 1. Principles
 
 1. **It looks like a shipped Herdr panel.** It uses the idiom of `agents`, `changes` and `files`: rows rather than boxed cards, rounded 8 hovers, an 11.5 px dim section kicker, a 42 px header with a bottom border, and the whole panel drawn as one rounded card. Boxed cards appear only in board-columns mode.
-2. **Every color is a `theme()` token.** Tints are a token plus an alpha value. The only computed color is the ORANGE status, a 50/50 mix of two tokens. GitHub label colors are not used, because they would break theming.
+2. **Every color is a `theme()` token, except GitHub label colors.** Tints are a token plus an alpha value. The only computed token color is the ORANGE status, a 50/50 mix of two tokens. Label colors are the one non-token color (the author's call in v2). They follow the rule in §3, which keeps them readable in all six themes.
 3. **Only abnormal states get color.** Synced is a dim check mark. Pending is accent, Conflict is `working`, Error is `blocked`. The quiet case stays quiet.
 4. **The pane shows sync state but never starts a sync.** No button anywhere starts a cycle. Retries are the hub's job, and the pane says when the next one is.
 5. **It doesn't invent.** Everything here maps to an item in the spec's "herdr pane" section or to a hub API field.
 
 ## 2. Frame and placement
 
-- `mod.json`: `{ "place": "right", "size": 340, "focusable": true }`.
-- **Docked copy:** the root is `v_flex().id("root").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)`, with `.on_size_change(...)` and `.track_focus(this.handle).on_key_down(...)`. This is exactly the frame of the shipped Files and Changes panels. Check with `herdr-app shot` where Herdr docks it. If it lands flush against the window edge instead of inside `work-body` (which has 8 px gaps), keep the card look anyway: it matches the right-hand panel people already see.
+**v2: the pane is a right-hand panel.** In `layouts/main-issues.json`, `issues` becomes a third child of `panel-body` (the stack that holds `files` and `changes`), so it shares their 368 px column and their show/hide. The layout's own `issues` block beside `panel` goes away. The pane draws the same card as Files and Changes.
+
+- Tabs remembers the shown panel per space in `syncPanel`, but only for ids in `shared("workspace.panels")` (default `["files","changes"]`). On first start, append `"issues"` to that shared list (keeping what's there) so switching spaces restores the Issues panel like the other two. Tabs draws buttons only for `files` and `changes`, so this adds no second button.
+
+**The Issues button** (`#artboard-V2Topbar`) is our own block: `{ "id": "issues-button", "type": "block", "size": { "px": 92 }, "content": { "mod": "herdr-gh-sync", "props": { "button": true } } }`. It goes right of the `tabs` block, which means `tabs` is wrapped in a row with it: `{ "type": "row", "size": { "px": 42 }, "children": [ tabs (weight 1), issues-button ] }`.
+- Block: `h_flex().size_full().items_center().pr(10).bg(t.chrome).border_b(1).border_color(t.border)`, so the bar reads as one strip. Don't stop mouse-down outside the button, so the empty strip still drags the window like the rest of the bar.
+- Button: a copy of `panelButton`'s look: `h(26).px(8).gap(5).rounded(6).text_size(12)`, `svg("mods/herdr-gh-sync/icons/issues.svg").size(14)` + "Issues". On: `bg(t.selected)` with `foreground` text. Off: `bg(t.chrome)` with `muted` text. Hover: `t.hover`. `on_mouse_down("left", stop)`.
+- On means `panel` is not hidden and `panel-body`'s `active === "issues"` (read from `layout()`). Click while on: `run("layout.hide", { id: "panel" })`. Click while off: `run("layout.select", { stack: "panel-body", child: "issues" }); run("layout.show", { id: "panel" })`.
+- **Badge** (after the label, gap 5):
+  - **Needs you** (default): the number of issues where *your own* hub change is in Error, or was the losing side of a Conflict. That is the only state that asks something of the person. It is a 16 px pill (min_w 16, px4, radius 8, 10.5 semibold), `alpha(blocked, 18%)` bg with `blocked` text, the same family as `agents`' "Needs you". It is hidden at 0, so the button is quiet most of the time.
+  - Without a count: a 6 px `working` dot while GitHub sync is paused, or a 6 px `blocked` dot while the hub is unreachable. A count wins over the dots.
+  - Not signed in: no badge. Tooltip: "Issues · not signed in".
+  - Tooltip otherwise: "Issues · 2 of your changes need you (1 error, 1 conflict)", or the paused banner text.
+  - Settings › This pane can switch the badge to "My open" (open issues assigned to me, `muted` text on `hover` bg) or "Nothing".
+- The gap between Changes and Issues is 10 px rather than the 3 px between Herdr's own buttons, because `tabs` keeps its own right padding. A block can't draw outside itself, so accept the gap.
+- On Windows and Linux, Herdr draws the window buttons at the end of `tabs`, so our block would land right of them. On those platforms, put the block before `tabs`' window buttons only if the layout allows it; otherwise accept it (the author is on macOS).
+- win98 has no tab bar (it uses its own taskbar), so there is no Issues button there. The panel itself still follows §12.
+
+**The Board tab** (`#artboard-V2BoardTab`): the panel header's Board button (and `B`) runs `run("tab.new", { name: "Issue board", mod: "herdr-gh-sync", props: { board: true } })` in the shown space.
+- It is **one per space**. The board copy records itself with `setShared("herdr-gh-sync.boards", { [spaceId]: tabId })` in `init` and removes itself in `close`. Before opening, the button checks that map against `spaces()`. If the tab still exists, it runs `tab.select { id }`; otherwise `tab.new`.
+- The name "Issue board" fits Herdr's 170 px tab-label limit. Herdr shows no program icon for a mod tab. It closes like any tab.
+- The tab is a normal pane, so the layout's pane frame and its 30 px `pane` header draw around it. The copy draws no card of its own (`bg(t.background)`, no border or radius).
+
+The rest of v1's placement notes follow.
+
+- `mod.json`: `{ "place": "none", "focusable": true }` (v2: the layout places it).
+- **Panel copy:** the root is `v_flex().id("root").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13)`, with `.on_size_change(...)` and `.track_focus(this.handle).on_key_down(...)`. This is exactly the frame of the shipped Files and Changes panels, and in v2 it sits in the same `panel-body` stack.
 - **Split copy** (`run("pane.split", { direction: "right", mod: "herdr-gh-sync", props: { issue: <id> } })`): it renders the issue view only, with no board, no back button and no outer border or radius, because the layout's pane frame (radius 10, border, focus ring) draws those. The background is `t.background`. It uses the issue-view width rules below at its own width.
 - **Overlay copies** (popups and dialogs): `props().menu` or `props().dialog` picks the role. The `agents` mod's `sortMenu` uses the same pattern.
 
@@ -81,11 +121,23 @@ The Error pill is the same element as the compact "Needs you" pill in `agents`.
 | A live spinner (only for something actually in flight: connecting, reconnecting, saving) | `spinner.svg`, `.spin(900)`, `working` or `muted` |
 | P0 / P1 / P2 | 11 px mono semibold: `blocked` / `working` / sec |
 | Size XS..XL | 11 px mono, `muted` text, 1 px `input` border, radius 4, h16 |
-| Label | 11 px, `muted` text, 1 px `border` border, radius 4, h16 (h18 in the issue view); no GitHub color |
+| Label (v2) | The GitHub color `L`: see **Labels** below |
 | Sub-issue progress | 22×3 bar: track `input`, fill `muted`; "2/5" in sec |
 | Linked PR state | open `ansi2`, merged `ansi5`, closed `ansi1` (icon and word) |
 | Mention token in the composer | `alpha(accent, 18%)` bg, `accent` text |
 | Live-update wash | `alpha(accent, 14%)` overlay |
+
+### Labels (v2: GitHub colors)
+`L` is the label's GitHub color. `B` is the surface under the pill: `background`, or `input` in win98.
+- **Pill**: h18, radius 9, padding 6 left and 7 right, gap 5, text 11.5 medium (in a row's second line: h16, radius 8, text 11, dot 6). Max width 140, truncates.
+- **Fill**: `L` at 22 % alpha in dark themes and 16 % in light ones (`themes().find(name).light`, or `settings().dark`).
+- **Dot**: 7 px circle, solid `L`.
+- **Text**: always `foreground`. Over the fill the worst case is 6.5 : 1 (atom-one-dark, white label); paper's worst is 11.8, win98's 14.5. Don't use the label color for text: GitHub tunes those colors for white, so in dark themes many fail, and a list of differently colored words reads as noise.
+- **Low-contrast labels**: when contrast(`L`, `B`) < 1.8 (white, #ededed, #fbca04, the #c5def5 family on paper and win98; #000000 and #1d1d1d on dark themes), add a 1 px `input` border to the pill and a 1 px `input` ring to the dot.
+- **Selected row**: no change in the other themes. In win98's navy row, text, border and ring are `accent_foreground`.
+- **win98**: no fill, radius 0, a 1 px `border` edge, a square 7 px dot ringed in `border`, the pixel UI font.
+- **Where**: a panel row shows up to 2 labels then "+n" (they drop first, §6). A board card shows the first label. The issue view and filter menus show all of them. A set Label filter button shows up to 3 overlapping 8 px dots, each ringed 1.5 px in the surface color.
+- Computing contrast in JS (WCAG relative luminance) is fine: it's data, not a timer.
 
 ### Connection, banners, buttons
 | Element | Token |
@@ -121,7 +173,7 @@ What follows from these numbers:
 
 | Size | Weight | Use |
 |---|---|---|
-| 15 | semibold, line 21 | Issue title (view and edit), dialog title |
+| 15 | semibold, **line height `"21px"`** | Issue title (view and edit), dialog title. Every line height in this doc is a px value: write `.line_height("21px")` (as `win98/kit.js` does). A bare number multiplies the font size, which made the title huge in v1. |
 | 13 | regular | Row titles, body markdown (line 19), inputs, My agents rows, primary text |
 | 12.8 | regular | Popup menu rows (Herdr menu size) |
 | 12.5 | regular | Link, sub-issue and PR rows in the issue view |
@@ -183,7 +235,16 @@ What follows from these numbers:
 
 Width-driven drop order, applied first to last as a card gets tighter at any breakpoint: labels → parent → age → Size → sub progress → priority (P0 always stays) → Worker chip (it becomes a dot) → avatar. The title truncates at the end (`truncate()`). IDs, the sync glyph and the error pill never drop.
 
-**In board mode**, My agents moves out of the bottom dock into a header dropdown ("My agents 2 ▾", a popup), so the columns get the full height.
+**v2: the right panel never shows columns.** The Issues panel and split copies use the stacked list at every width; the "Board" breakpoint above applies only inside the **Board tab**. When the panel is dragged wider than 760, it stays on the Wide rules.
+
+**Board tab rules** (`w` = the tab's width):
+- **Header**, h48, px 16/12: project name 15 semibold (line `"21px"`) + "Board · 32 issues" 12 sec, spacer, the cycle summary as 11.5 sec text, then "New issue" as a secondary button h28 (it opens the new-issue dialog).
+- **Filter row**, h40: search w320 + Assignee, Label, Worker buttons (h28) + spacer + "My agents 1 ▾" (popup). Below 1100 the project subtitle and long cycle words drop and search narrows to 200. Below 760 the filter row wraps under search.
+- **Columns**: one per Status, header h32, well `canvas`, cards as in the Board row of the table above. Width = clamp(available ÷ n, 200, 300) when the detail pane is open, else clamp(…, 220, 300). Below the minimum the row scrolls sideways, and the selected card's column is scrolled into view with `scroll_to_item`. Done shows the newest 5 + "Show N more".
+- **Detail pane, w ≥ 1100**: on the right, width clamp(w × 0.32, 420, 520), with a `border_l`. Header h40: id, sync badge, "Open in panel" (panel-right icon), ⋯, ×. The body is the issue view at that width (fields two-up when ≥ 460). It follows the selection: ↑↓←→ move it and the pane updates in place. Esc or × closes it, and the columns take the room back.
+- **w < 1100**: ↵ or a click opens the issue in place of the columns, with a header of "‹ Board · #21 …" (Esc goes back). At ≥ 760 it uses the main + 280 px fields sidebar layout.
+- **Half screen** (≈ 900 px work area, ≈ 740 px tab with the right panel open): there's no detail pane, the columns scroll sideways, and the filter row wraps.
+- **My agents** lives in the header dropdown; the tab has no bottom dock.
 
 ### Height rules
 - `h < 420`: the cycle strip folds into the header as a connection dot (plus an error-count pill when there are errors). Its full text goes in a tooltip, and a click opens the cycle popup. My agents folds to a single 30 px line ("My agents 2 · claude-1 on #108 · …"); a click opens the My agents popup. The chip row hides, and the count stays on the filter button.
@@ -198,6 +259,8 @@ The rules are the same except: there is no board (the copy shows one issue, foll
 
 An in-pane stack: `board → issue → (back)`, and `board → settings → (back)`. Back is the header chevron, Esc, or ⌘[. The board keeps its scroll position, folds and selection while an issue is open. Opening an issue from My agents, a link, a sub-issue or a toast pushes it on the stack (issue → issue → back works). The new-issue form is a dialog, not a view (§10).
 
+**v2:** the panel's stack is `list → issue → back` and `list → settings → back`. The Board tab has its own stack: `columns (+ detail pane at ≥ 1100) → issue (< 1100) → back`. #refs in markdown push the referenced issue onto the stack of the copy they're in. "Open in panel" from the Board tab shows the Issues panel (`layout.select` + `layout.show`) and pushes the issue there, using `setShared("herdr-gh-sync.open", {issue, nonce})`, which the panel copy listens to.
+
 ## 8. Components
 
 **Pane header** · `[title "hgs-sandbox" 13 semibold] [subtitle "· Board" 12 sec] … [filter ⓘ count] [+] [⚙]`. The title is the Project's short name from `GET /sync` or the config. In the issue view: `[‹] [#id mono] [breadcrumb at wide] … [sync badge] [open beside] [⋯]`.
@@ -206,7 +269,22 @@ An in-pane stack: `board → issue → (back)`, and `board → settings → (bac
 
 **Banner** · icon 14 + two lines. *GitHub paused*: line 1 is exactly "GitHub sync paused since <time>, <n> changes waiting"; line 2 is "GitHub isn't answering. Edits still save to the hub and go out in order when it's back." (or "GitHub budget is low; …" when the hub reports a budget pause). *Hub unreachable*: "Can't reach the hub" / "Showing the copy from 12:52. Editing is off until it answers." + a spinner and "Reconnecting · next try in 8 s". Order when both apply: hub unreachable first (it hides the paused banner, because the pane can't know).
 
-**Filter bar** · search field (`InputState`, placeholder "Search issues", "/" key hint, a clear ✕ when it has text). Filters: Assignee (people + Unassigned), Label, Worker (agents + "Any agent"). These map one to one onto `GET /issues?assignee=&label=&worker=&q=`. Saved per person with `setShared("herdr-gh-sync.filters/<hub-url>/<user>", {...})`, which persists in shared.json and is shared by the docked copy and any splits. Do not use `localStorage`, which is per copy.
+**Filter bar (v2)** · the search field (`InputState`, placeholder "Search issues", a "/" key hint, a clear ✕ when it has text) on its own row. Below it, a row of three filter buttons (h24 in the panel, h28 in the Board tab), padding 0 8 6, gap 6.
+- **Closed button, empty**: "Assignee ▾" with a 1 px `input` border and `muted` text.
+- **Closed button, set** (`hover` bg, no border, `foreground` text, a trailing ✕ that clears without opening the menu):
+  - Assignee: a 16 px initials avatar + "@tiago", or a dashed ring + "Nobody".
+  - Label: one label shows its dot + name; 2 or more show up to 3 overlapping dots + "Labels · 3".
+  - Worker: the agent icon + the short agent name ("claude-1"), or "Any agent".
+- **Menus** (`#artboard-V2Filters`), popups 300 wide on `popover`:
+  - Header row h30: "Filter by assignee" 12 semibold + "Clear" plain on the right (only when set).
+  - A search `Input` h28 with an `accent` border, focused on open, placeholder "Filter users" / "Filter labels" / "Filter agents".
+  - The list scrolls at a max height of 320. Rows have a 14 px check column (a `check.svg` when selected), then content; hover/selected use `hover`, radius 7.
+  - Selected rows move to the top above a separator, as on GitHub.
+  - Keys: type to filter, ↑↓, ↵ picks, Space toggles (labels), Esc closes.
+- **Assignee, single-select** (GitHub's assignee filter is one person): rows h32 with a 20 px initials avatar + login (+ a dim "you"). "Assigned to nobody" (dashed avatar) comes first, then everyone with access to the repo. A pick closes the menu.
+- **Label, multi-select, AND** (as GitHub: every checked label must be on the issue): rows h44 with a 12 px dot in `L` (ringed per the label rule) + name 13 medium + description 11.5 `muted` truncating. "No labels" comes first (a hollow dot). Space toggles and keeps the menu open; ↵ or clicking outside applies. The search matches name and description.
+- **Worker, single-select**: "Any agent" first (claimed by anyone), then the agents that hold a claim now, yours first. Rows h44: agent icon in `working` + "mbp/claude-1" (+ "yours") / "@jma · #9 title · 3h".
+- The query is `GET /issues?assignee=<login|none>&label=<a>&label=<b>&label_none=1&worker=<name|any>&q=` (§16). Saved per person with `setShared("herdr-gh-sync.filters/<hub-url>/<user>", {...})`, which persists in shared.json and is shared by the docked copy and any splits. Do not use `localStorage`, which is per copy.
 
 **Status section** (stacked) · chevron, dot, name, count. A click on the header folds it. Done is folded by default and shows "11 done · show". An empty section shows its header with count 0, and when unfolded a "No issues" line. Order is the board's option order. Every section always shows, because the spec has no status filter.
 
@@ -220,7 +298,18 @@ An in-pane stack: `board → issue → (back)`, and `board → settings → (bac
 
 **Agent chip** · §3. My agents rows: `[agent icon 16 muted] mbp/claude-1 · #108 Title (sec, truncates) · 42m · working dot`. Use `icons/agent.svg` for every agent, or the program's icon from Herdr's program table when the agent part of the name matches a known program key (`claude`, `codex`, …) via `icon(p)` as in `agents`. A click opens the claimed issue.
 
-**Issue view sections**, in order:
+**Issue view sections (v2: GitHub's sidebar, calm)** (`#artboard-V2Issue`). Title, meta line and notices as before. Then a **properties block**, laid out as GitHub's sidebar is in its order, with section kickers 11.5 medium sec (h18), gap 12 between sections, and a `border_b` under the block:
+1. **Assignees**: initials avatar 20 + login, one per line. Empty: "No one assigned" in dim.
+2. **Labels**: colored pills, wrapping. Empty: "None yet" in dim.
+3. **Type**: only when the issue has one.
+4. **Project box**: 1 px `border`, radius 8, padding 8/10. Header: the Project name (11.5 sec). **Status** always, then **only the fields that have a value** (Priority, Size, Estimate, Iteration, Start, Target; Worker only when claimed, with its age). Rows min_h 26: label w72 `muted` 12, value 12.5. Under them a quiet "+ Show all fields" line (12 `muted`) that reveals the empty fields as dim "Add…" rows. Never a "None" row.
+5. **Milestone**: only when set.
+6. **Relationships**: only when present. Parent (status dot, id, title, sub-issue progress "3/5"), sub-issues, blocked by, blocks, relates to: rows h24 with a kind label w62 dim.
+7. **Development**: only when there are linked PRs (read-only).
+
+Empty Type, Milestone and Relationships are added from the header's ⋯ menu ("Add milestone", "Add parent", "Add blocked by…"), so they cost no space until used. In the Board tab's and split's 280 px fields sidebar the same sections stack, separated by 1 px `border` lines, as on GitHub.
+
+After the properties come the Description (§8a), Comments and the composer. The v1 list below gives the remaining details (sub-issue rows, comments, notices); the field rows in item 4 are replaced by the properties block:
 1. Title (click or `e` to edit).
 2. Meta line: status pill (dot + name + ▾, opens the status picker), "@author opened 2d ago", the sync age, and at wide "sub-issue of #101 Epic…".
 3. Notices (0–n): Conflict, Error, 409. They sit above the fields.
@@ -236,9 +325,61 @@ An in-pane stack: `board → issue → (back)`, and `board → settings → (bac
 
 **Error notice** · "!" + "<Field> didn't reach GitHub" + GitHub's reason + the retry state: "The hub retries every cycle: failed 3 times since 12:20, next try 12:46." + "Your other changes here were pushed." + the queued change ("Queued: Assignees + @ana · by @tiago 12:19"). There is no retry button: the person fixes the field, and the next cycle carries the new value.
 
-**Settings view** · sections Hub (URL input + Save → `exec("hgs", ["config","set","hub_url",url])`; Connection: state, since, last event; Project), Token (signed in as user and role; a masked token tail; "Run hgs login"), Sync, read-only (last cycle, duration and points, next, waiting, errors, GitHub budget, and the line "An admin can run a cycle early with `hgs sync run`"), This pane (saved filters; the config path). Every row is label w96 `muted` 12, value 12.
+**Settings view (v2)** (`#artboard-V2Settings`) · cards with padding 12/14, radius 10, 1 px `border`, gap 10, in a scroll area with padding 12:
+1. **Hub hero**:
+   - The card has a `raised` background.
+   - A 36 px tile (radius 9) with the server icon in the connection color at 16 % alpha: `ansi2` live, `working` reconnecting, `blocked` down.
+   - The project name 14 semibold over the hub URL in mono 11.5 `muted`, and a status pill on the right: h20, radius 10, dot + "Live".
+   - Stats row, three cells split by 1 px `border` lines, label 11 sec over value 13 mono: **Latency**, **Connected** and **Last event**. Latency is the round-trip of the last `GET /sync`, or of a WebSocket ping (§16).
+   - Footer: the repo and Project in 11.5 sec, and a "Change URL" plain button that turns the URL into an input with Save.
+2. **Sync health**:
+   - Kicker "Sync" + a pill: Healthy (`ansi2`), "Paused since 15:02" (`working`) or "1 error" (`blocked`).
+   - A **countdown** "2:48" in mono 26 semibold (line `"30px"`) + "until the next cycle · 15:17". The countdown only ticks (1 s data timer) while Settings is shown.
+   - A 6 px bar (track `input`, fill `accent`) for the elapsed part of the cycle, gliding with `.transition("width", { duration: 1000, easing: "linear" })`.
+   - Stats row: Last cycle (time · duration), Waiting, Errors.
+3. **GitHub budget**:
+   - "GitHub points this hour" + "188 / 5,000".
+   - A 6 px meter with `accent` fill, plus a 1 px × 12 px `working` tick at 90 %, where the hub pauses.
+   - "4,812 left · resets 16:00" and "pauses at 90 %".
+   - A **12-bar spark** of the last 12 cycles' points: 9 px bars, gap 3, max height 26, `muted` at 55 % opacity, the latest in `accent`, with the caption "last 12 cycles".
+4. **Token**: a 32 px initials avatar, the login 13 semibold + a role pill (`accent` 16 %), and "Token ••••3f9a · from hgs login · Nov 19". The "hgs login" secondary button opens a terminal.
+5. **This pane**: `Switch` rows h28: "Fold Done by default", "Highlight live changes". A segmented control "Issues button shows: Needs you / My open / Nothing" (h22, 1 px `input`, the selected segment `hover` + `foreground`). "Saved filters" + Reset.
+6. Footer (11 sec): the config path and the pane and hub versions.
+
+No section starts a sync. The `Switch` from gpui-base is unstyled: style it as a 28×16 track (`input` off, `solid` on) with a 12 px knob (`background` off, `solid_foreground` on), moving with `.transition("left", 120)`.
+
+v1 settings, for reference: sections Hub (URL input + Save → `exec("hgs", ["config","set","hub_url",url])`; Connection: state, since, last event; Project), Token (signed in as user and role; a masked token tail; "Run hgs login"), Sync, read-only (last cycle, duration and points, next, waiting, errors, GitHub budget, and the line "An admin can run a cycle early with `hgs sync run`"), This pane (saved filters; the config path). Every row is label w96 `muted` 12, value 12.
 
 **Empty and error states** · centered block, 28 px side padding: icon 22 dim, heading 13 semibold, 12 `muted` text, then buttons h32. Cases: no config or token ("Not signed in to the hub", which points to `hgs login`, button "Run hgs login" → `run("terminal.open", { argv: ["hgs","login"], place: "down" })`), token refused (401, `blocked` key icon), empty search ("No issues match “…”" + Clear search / Clear filters).
+
+## 8a. Markdown (GitHub-flavored, in Herdr tokens; v2)
+
+Descriptions and comments are GFM. Specimen: `#artboard-V2Issue`. Sizes are px at zoom 1, and every line height is a px string.
+
+| Element | Spec |
+|---|---|
+| Body text | 13 px, line `"20px"`, `foreground`; paragraph gap 10. A single newline is a line break, as on GitHub's issues and comments. |
+| h1 | 18 semibold, line `"26px"`, margin 16 top / 8 bottom, pb6 + a 1 px `border` underline (no top margin as the first block) |
+| h2 | 15.5 semibold, line `"22px"`, margin 14/8, pb5 + a 1 px `border` underline |
+| h3 | 13.5 semibold, line `"20px"`, margin 12/6 |
+| h4–h6 | 13 semibold (h6 `muted`), margin 10/4 |
+| Bold / italic / strike | `font_semibold()` / `italic()` / `line_through()` + `muted` |
+| Inline code | mono 12, `hover` background, radius 4, px4 |
+| Fenced code | `raised` well, 1 px `border`, radius 8, padding 10/12, mono 12 line `"18px"`, `foreground`. No wrapping: `overflow_x_scrollbar()`. The language name sits top right in mono 10.5 `dim`. No syntax colors. |
+| Block quote | 3 px left bar in `input`, pl12, text `muted` (nested quotes indent another 12) |
+| Lists | indent 20, item gap 4. Markers are `muted`: "•" at level 1, "◦" at level 2, "▪" at 3. Numbers are 13 `muted`, right-aligned in a 16 px column. |
+| Task list | A 14 px box instead of the marker: unchecked is a 1.5 px `input` border, radius 4; checked is an `accent` fill with an `accent_foreground` check (stroke 3). Read-only: no hover, default cursor. |
+| Links | `accent`, underlined on hover; they open with `exec("open", [url])` |
+| @mention | `foreground` semibold. When it mentions you, an `alpha(accent, 14%)` wash, radius 4, px2. |
+| #ref, `owner/repo#n`, issue URLs on this repo | `accent`, with the issue title as a tooltip. A click pushes that issue in this copy. An issue unknown to the hub opens on github.com. |
+| Horizontal rule | 1 px `border`, margin 14 vertical |
+| Table | 1 px `border` cells, padding 5/8, 12.5 line `"18px"`. The header row has a `hover` background, 12 semibold. Too wide: `overflow_x_scrollbar()`. |
+| Image | It never loads: a dashed 1 px `input` box, h28, radius 6, with `image.svg` 13 + the alt text (or the file name) in `accent`, opening the URL in the browser |
+| `<details>` | A fold row: chevron + summary 13 medium; the body indents 16 |
+| HTML comments (`<!-- hub:… -->`) | Hidden |
+| Other HTML | Shown as text |
+
+Comments use the same scale. In the narrow breakpoint, code and tables scroll rather than shrink.
 
 ## 9. Editors
 
@@ -260,8 +401,10 @@ An in-pane stack: `board → issue → (back)`, and `board → settings → (bac
 | Field picker opened with the mouse | `popup`, `at: "pointer"` | A separate mod copy. Pass `{menu, issue, version, field, options, current}` in props. It writes the result to `setShared("herdr-gh-sync.pick", {...nonce})`, and the main copy does the PATCH, so the main copy is the only writer and the only one handling 409. |
 | Field picker opened with a key | `dialog`, width 260, `modal: false` | A mod doesn't know its own window position, so a keyboard-opened popup can't anchor to the row. First try gpui-kit's in-tree `Popover` anchored to the field; if it clips inside the block, use the small dialog. |
 | Row right-click menu | `popup` at pointer | Open, Open beside, Status, Assignees, Labels, Priority, Copy link, Open on github.com (`exec("open", [url])`: a browser link, not an API call), Close issue |
-| Filters (narrow and default) | `popup` | Chips per group, "Clear filters" |
-| Filter dropdowns (wide and board) | `popup` | One group each |
+| Filter menus (v2: Assignee, Label, Worker) | `popup` at the button, 300 wide | Search + checkmark rows (§8). It is the overlay copy's `props().menu = "filter-<group>"`. It writes `setShared("herdr-gh-sync.filters/…")` directly, because filters are per-person state, not a hub write. |
+| Issues button | a layout block, not an overlay | `props().button`: draws only the button (§2) |
+| Board tab | `tab.new { mod, props: { board: true } }`, one per space | §2 |
+| Add milestone, parent, blocked by… | from the issue ⋯ menu, a picker popup | §8 |
 | Cycle details (short pane) | `popup` | Read only |
 | My agents (short pane, board mode) | `popup` | Rows open the issue |
 | New issue | `dialog` 560×560, `modal: true` | Title, Description, field chips (Status preset to the section or column it came from, Assignee = me), "It shows as L-<n> until the next cycle gives it a GitHub number". ⌘↵ creates; on success the dialog closes and the main pane selects the new L-row. |
@@ -285,6 +428,7 @@ An in-pane stack: `board → issue → (back)`, and `board → settings → (bac
 | / | Focus search (Esc clears and returns to the list) |
 | f | Filters popup |
 | n | New issue (status = the selected row's section) |
+| B (⇧b) | Open or focus the Board tab (v2) |
 | s, a, l, p | Status, Assignees, Labels or Priority picker for the selected row |
 | ⌘, (or the gear) | Settings |
 | Esc | Clear the search, then clear the selection |
@@ -338,7 +482,7 @@ Data timers: a 60 s tick for relative times and `fresh` expiry, a reconnect back
 
 From `mods/workspace-chrome/` (tinted with `svg()`): `search`, `settings`, `plus`, `x`, `check` (Synced, selected options), `clock` (Pending), `git-compare` (Conflict, 409), `chevron-down` / `chevron-right` (folds, dropdowns), `chevron-left` (back), `spinner`, `panel-right` (open beside), `square-pen` (Edit body), `layers` (sub-issues kicker, optional), `server` (hub avatar, settings Hub), `terminal` (Run hgs login), `circle-check`.
 From `icons/`: `agent.svg` (any agent), plus the program icons through Herdr's program table when an agent name matches.
-New, in `docs/pane-icons/` (copy them into `mods/herdr-gh-sync/icons/`): `filter`, `git-pull-request` (linked PRs), `link` (Links kicker, "Link" button), `ban` (optional prefix on blocked-by rows), `more` (⋯), `key` (no token / refused), `unplug` (hub unreachable), `corner-down-right` (parent line on wide cards), `pause-circle` (paused banner). All are 24-unit viewBox, stroke 2, round caps and joins, drawn at 11–16 px, like Herdr's Lucide set (ISC, see `icons/LICENSE-Lucide.txt`).
+New, in `docs/pane-icons/` (copy them into `mods/herdr-gh-sync/icons/`): `filter`, `git-pull-request` (linked PRs), `link` (Links kicker, "Link" button), `ban` (optional prefix on blocked-by rows), `more` (⋯), `key` (no token / refused), `unplug` (hub unreachable), `corner-down-right` (parent line on wide cards), `pause-circle` (paused banner); v2: `issues` (the Issues button), `board` (the panel's Board button and the Board tab), `image` (images in markdown). All are 24-unit viewBox, stroke 2, round caps and joins, drawn at 11–16 px, like Herdr's Lucide set (ISC, see `icons/LICENSE-Lucide.txt`).
 
 ## 15. Things GPUI can't do, so don't design them
 
@@ -347,7 +491,8 @@ New, in `docs/pane-icons/` (copy them into `mods/herdr-gh-sync/icons/`): `filter
 - **No `setTimeout`, and no timer-driven animation.** Timers are for data only.
 - **No multi-line ellipsis.** `truncate()` and `text_ellipsis()` work on one line. A 2-line title is `whitespace_normal().max_h(36).overflow_hidden()`, with no "…" on the last line.
 - **No pictures from the network.** `image()` and `svg()` read only from `~/.config/herdr-app`, and the pane never talks to GitHub, so avatars are initials and images in issue bodies render as their alt text or link.
-- **Don't use GitHub label colors.** They are arbitrary hex values and would break the six themes, so labels are neutral.
+- **GitHub label colors (v2)** are the only non-token colors, and they must follow the §3 label rule. Never use them for text, and never without the low-contrast ring.
+- **`TextView.markdown` may not take theme colors** (unverified). If it can't render §8a exactly (headings, code wells, task checkboxes, accent links, clickable #refs), render our own block tree: parse GFM (a small parser in the mod; no Node APIs) into `div`/`h_flex` elements. Tables are `h_flex` rows with fixed cell widths measured from the longest cell up to 200 px.
 - **Overlays are separate mod copies with no shared instance state.** Pass data in `props`, return it through `setShared`, and keep one writer (the main copy).
 - **A mod doesn't know where it sits in the window.** `at` takes window coordinates, so keyboard-opened popups can't anchor to a row (see §10).
 - **No drawing outside the block** except overlays: no hover cards that spill into the terminal, and no drag ghosts. There is no card drag-and-drop between columns; status moves through the picker, `s`, or the row menu.
@@ -366,7 +511,24 @@ These are not new features, only fields the views above display. Check that the 
 - `GET /sync`: last cycle (time, duration, points), next cycle, queue length, errors, budget, paused flag + since + reason, repo and Project name. Cycle and paused events on `/events`.
 - Board metadata: the Status options in order with their GitHub colors, plus the Priority, Size and Iteration options.
 
+**v2 additions the hub must make:**
+- **Labels**: `GET /labels` returns every repo label with `name`, `color` (6-hex, as GitHub gives it) and `description`. Issue payloads carry label names, or `{name, color}`. Refresh in the cycle and on the nightly reconcile.
+- **Assignable users**: `GET /users` returns everyone with access to the repo (GitHub `assignableUsers`: login, plus the hub user id when they have one), so the Assignee menu can list people who aren't assigned to anything yet.
+- **Filters**:
+  - `assignee=<login>` or `assignee=none`.
+  - `label` may repeat, and repeated labels mean **AND** (`label=bug&label=area:core`). `label=none` means unlabeled.
+  - `worker=<machine/agent>` or `worker=any`.
+  - All combine with `q`.
+- **Workers**: `GET /workers` lists the current claims: worker, issue, since, owner hub user.
+- **Needs-you count per user**: open issues where this hub user's own change is in Error, or lost a Conflict to GitHub's value (or a `mine: true` flag on those issues), for the Issues button badge. An event should go out when it changes.
+- **Cycle history**: `GET /sync` adds `recent: [{at, duration_ms, points, pushed, pulled}]` (the last 12) and `cycle_interval_s`, for the spark and the countdown.
+- **Latency**: a `ping`/`pong` message on `/events`, or the pane times `GET /sync` itself (no hub change needed).
+- **Project field metadata**: the full list of Project fields with type and options, so "Show all fields" can list the empty ones. Also Issue Type, if the repo uses types.
+- **Bug seen by the author**: the cycle strip showed "next 15:20" right after the 15:20 cycle. `GET /sync` must return the *next* cycle time after the one that just ran (the implementer is fixing the pane side).
+
 ## 17. Open questions for the user
 
-1. **Worker → live Herdr agent status.** A Worker chip shows only the claim (a `working` dot). If an agent's Worker name could be matched to a Herdr agent on this machine (for example by `hgs start` recording the Herdr terminal address), the chip and My agents could show Herdr's live working, blocked ("Needs you") or done state. Should claims carry that link?
-2. **Done in the stacked board.** The design folds Done by default (it shows its count) and lists the 5 newest in board mode. Keep that, or always show it like the other columns?
+1. **Worker → live Herdr agent status. Decided 19 Nov: yes.** `hgs start` records host and terminal; the chip and My agents show Herdr's live working / needs-you / done / idle state, falling back to the claim alone.
+2. **Done in the stacked board. Decided 19 Nov: folded by default**, with a "+N" badge while folded for issues that finished since the person last opened it.
+3. **Issues button badge (v2).** The design counts only "your changes that need you" (your own Errors and lost Conflicts), so the button stays quiet most of the time; "My open issues" is a setting. Is "needs you" the right default?
+4. **Board tab scope (v2).** The design opens one Board tab per space, because a tab lives in a space. Should there be one for the whole window instead (opening it from another space would switch to that space)?
