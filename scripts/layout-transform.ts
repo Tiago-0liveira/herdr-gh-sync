@@ -1,0 +1,54 @@
+// Pure: puts the pane into a Herdr layout (pane-design.md §2). Used by scripts/install-layout.ts.
+export type LayoutNode = { id?: string; type?: string; children?: LayoutNode[]; size?: unknown; content?: unknown; [k: string]: unknown };
+
+export const REQUIRED_IDS = ["work", "tabs", "panel", "panel-body"] as const;
+export const PANE_ID = "issues";
+export const BUTTON_ID = "issues-button";
+export const TABS_ROW_ID = "tabs-row";
+
+/** The layout doesn't have the shape this script knows (a Herdr update may have changed `main`). */
+export class LayoutShapeError extends Error {
+  constructor(readonly missing: string[]) {
+    super(`the layout has no ${missing.join(", ")}: it isn't shaped like Herdr's main layout, so nothing was changed`);
+    this.name = "LayoutShapeError";
+  }
+}
+
+function find(n: LayoutNode, id: string): LayoutNode | null {
+  if (n.id === id) return n;
+  for (const c of n.children ?? []) { const f = find(c, id); if (f) return f; }
+  return null;
+}
+function parentOf(n: LayoutNode, id: string): LayoutNode | null {
+  for (const c of n.children ?? []) { if (c.id === id) return n; const f = parentOf(c, id); if (f) return f; }
+  return null;
+}
+
+/**
+ * Returns a new layout with: the v1 `issues` column removed from `work-body`; the pane as the last child
+ * of the `panel-body` stack; and `tabs` wrapped in a row with the Issues button. Idempotent.
+ */
+export function installPane(layout: LayoutNode): LayoutNode {
+  const out = structuredClone(layout);
+  const missing = REQUIRED_IDS.filter((id) => !find(out, id));
+  if (missing.length) throw new LayoutShapeError([...missing]);
+
+  const workBody = find(out, "work-body");
+  if (workBody?.children) workBody.children = workBody.children.filter((c) => c.id !== PANE_ID);
+
+  const body = find(out, "panel-body")!;
+  body.children = (body.children ?? []).filter((c) => c.id !== PANE_ID);
+  body.children.push({ id: PANE_ID, type: "block", content: { mod: "herdr-gh-sync" } });
+
+  const tabs = find(out, "tabs")!;
+  const parent = parentOf(out, "tabs")!;
+  if (parent.id !== TABS_ROW_ID) {
+    const row: LayoutNode = { id: TABS_ROW_ID, type: "row", size: tabs.size, resizable: false, children: [] };
+    parent.children = parent.children!.map((c) => (c === tabs ? row : c));
+    row.children = [{ ...tabs, size: { weight: 1 } }];
+  }
+  const row = parentOf(out, "tabs")!;
+  row.children = row.children!.filter((c) => c.id !== BUTTON_ID);
+  row.children.push({ id: BUTTON_ID, type: "block", size: { px: 92 }, window_drag: true, content: { mod: "herdr-gh-sync", props: { button: true } } });
+  return out;
+}

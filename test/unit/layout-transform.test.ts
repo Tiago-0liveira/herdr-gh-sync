@@ -1,0 +1,65 @@
+import { test, expect } from "bun:test";
+import { installPane, LayoutShapeError } from "../../scripts/layout-transform.ts";
+import fixture from "../fixtures/layouts/main-issues.json";
+
+type Node = { id?: string; type?: string; children?: Node[]; content?: any; size?: any; [k: string]: unknown };
+const copy = () => structuredClone(fixture) as unknown as Node;
+function find(n: Node, id: string): Node | null {
+  if (n.id === id) return n;
+  for (const c of n.children ?? []) { const f = find(c, id); if (f) return f; }
+  return null;
+}
+const parentOf = (n: Node, id: string): Node | null => {
+  for (const c of n.children ?? []) { if (c.id === id) return n; const f = parentOf(c, id); if (f) return f; }
+  return null;
+};
+
+test("adds the pane as the last child of the panel-body stack", () => {
+  const out = installPane(copy()) as Node;
+  const kids = find(out, "panel-body")!.children!;
+  expect(kids.map((k) => k.id)).toEqual(["files", "changes", "issues"]);
+  expect(kids.at(-1)).toEqual({ id: "issues", type: "block", content: { mod: "herdr-gh-sync" } });
+});
+
+test("wraps tabs in a row with the Issues button, keeping tabs' size on the row", () => {
+  const out = installPane(copy()) as Node;
+  const row = parentOf(out, "tabs")!;
+  expect(row.type).toBe("row");
+  expect(row.size).toEqual({ px: 42 });
+  expect(row.children!.map((k) => k.id)).toEqual(["tabs", "issues-button"]);
+  expect(find(out, "tabs")!.size).toEqual({ weight: 1 });
+  expect(find(out, "issues-button")).toMatchObject({ type: "block", size: { px: 92 }, content: { mod: "herdr-gh-sync", props: { button: true } } });
+  expect(parentOf(out, row.id!)!.id).toBe("work");
+});
+
+test("removes the v1 issues column beside the panel", () => {
+  const out = installPane(copy()) as Node;
+  expect(find(out, "work-body")!.children!.map((k) => k.id)).toEqual(["main", "panel"]);
+});
+
+test("running it twice changes nothing", () => {
+  const once = installPane(copy());
+  expect(installPane(structuredClone(once))).toEqual(once);
+});
+
+test("does not change its input", () => {
+  const input = copy();
+  installPane(input);
+  expect(input).toEqual(copy());
+});
+
+test("a layout without panel-body throws LayoutShapeError naming it, and writes nothing", () => {
+  const l = copy();
+  const panel = find(l, "panel")!;
+  panel.children = [];
+  expect(() => installPane(l)).toThrow(LayoutShapeError);
+  expect(() => installPane(l)).toThrow(/panel-body/);
+});
+
+test("names every missing id", () => {
+  try { installPane({ id: "root", type: "row", children: [] }); throw new Error("no throw"); }
+  catch (e) {
+    expect(e).toBeInstanceOf(LayoutShapeError);
+    expect((e as LayoutShapeError).missing).toEqual(["work", "tabs", "panel", "panel-body"]);
+  }
+});
