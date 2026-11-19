@@ -45,7 +45,7 @@ export function issueBody(s, d, o) {
   const { iv } = d;
   const wide = iv.layout === "sidebar";
   const kids = [];
-  const title = d.titleEditor ?? div().id("iv-title").pt(wide ? 16 : 12).text_size(s.ts(15)).font_semibold().line_height(21).whitespace_normal().text_color(s.r.text)
+  const title = d.titleEditor ?? div().id("iv-title").pt(wide ? 16 : 12).text_size(s.ts(15)).font_semibold().line_height("21px").whitespace_normal().text_color(s.r.text)
     .when(iv.editable, (x) => x.cursor_pointer().on_click((e, cx) => o.onEditTitle(e, cx))).child(d.issue.fields.title ?? "");
   kids.push(title);
   kids.push(h_flex().flex_wrap().pt(6).gap(8).items_center().text_size(s.ts(12)).text_color(s.r.sec)
