@@ -69,7 +69,7 @@ herdr-gh-sync/
   mod-header/                hgs-pane: a copy of Herdr's shipped `pane` header mod (Herdr 0.1.16, mod.clone);
                              installed as mods/hgs-pane; no Herdr updates. Imports nothing from mod/
     main.js                  Herdr's header as shipped, except on the Board tab's pane: its title bar
-    lib/kind.js              pure: headerKind (board | default), boardBarView, settingsCommand
+    lib/kind.js              pure: headerKind (board | default), boardBarView, paneButtons
     mod.json, *.svg          from the clone
 
   test/
@@ -85,7 +85,7 @@ herdr-gh-sync/
     record-fixtures.ts       read-only, ≤ 15 points; refreshes test/fixtures/github
     link-mod.sh              copies mod/ to ~/.config/herdr-app/mods/herdr-gh-sync and mod-header/ to mods/hgs-pane
                              (.hgs-copy marker; --link symlinks), runs herdr-app check on both
-    layout-transform.ts      pure: installPane (panel pane, Issues button), setHeaderMod (tab frame header mod)
+    layout-transform.ts      pure: installPane (panel pane, Issues button block, 80 px; the mod re-fits it), setHeaderMod
     install-layout.ts        backs up, then applies both to main-issues.json; --restore-header puts `pane` back
     dev-hub.ts               the real hub on FakeGitHub (127.0.0.1:7418) for pane work; never calls GitHub
 

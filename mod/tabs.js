@@ -1,15 +1,15 @@
 // The Issues button copy (props.button) and the Board tab plumbing (pane-design.md §2, §7).
 // Decisions are in ./lib/board-tab.js; this file only calls Herdr.
-import { checking, readTextFile, home, layout, run, shared, setShared, spaces, panes, focused } from "herdr";
+import { checking, readTextFile, home, layout, run, shared, setShared, spaces, panes, focused, settings } from "herdr";
 import { createApi, parseConfig, AuthError } from "./lib/api.js";
-import { buttonView, buttonStatus, buttonClick, panelState, boardTabAction, newBoardTab, ownBoardTab, panelsWithIssues, BOARDS_KEY, PANEL_CHILD } from "./lib/board-tab.js";
+import { buttonView, buttonStatus, buttonClick, panelState, boardTabAction, newBoardTab, ownBoardTab, panelsWithIssues, buttonBlockPx, issuesBlockPx, BOARDS_KEY, PANEL_CHILD } from "./lib/board-tab.js";
 import { style } from "./ui/kit.js";
 import { issuesButton } from "./ui/button.js";
 
 const CONFIG = () => `${home()}/.config/herdr-gh-sync/config.json`;
 export const OPEN_KEY = "herdr-gh-sync.open";
 
-/** The 92 px block beside the tab bar. It polls the local hub gently for the badge (no GitHub cost). */
+/** The block beside the tab bar, as wide as the button plus 10 px. It polls the local hub gently for the badge (no GitHub cost). */
 export class ButtonCopy {
   constructor(cx) {
     this.last = { cfg: null };
@@ -35,7 +35,11 @@ export class ButtonCopy {
 
   render() {
     const bv = buttonView({ ...panelState(layout()), ...buttonStatus(this.last) });
-    return issuesButton(style(), bv, () => { for (const [name, args] of buttonClick(bv.on)) run(name, args); });
+    return issuesButton(style(), bv, () => { for (const [name, args] of buttonClick(bv.on)) run(name, args); }, (size) => {
+      // The block fits the button (a badge widens it): measured width + Herdr's 10 px right padding.
+      const px = buttonBlockPx(size, settings()?.zoom, issuesBlockPx(layout()));
+      if (px != null && !checking()) run("layout.resize", { id: "issues-button", px });
+    });
   }
 }
 

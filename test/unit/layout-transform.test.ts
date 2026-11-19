@@ -28,7 +28,8 @@ test("wraps tabs in a row with the Issues button, keeping tabs' size on the row"
   expect(row.size).toEqual({ px: 42 });
   expect(row.children!.map((k) => k.id)).toEqual(["tabs", "issues-button"]);
   expect(find(out, "tabs")!.size).toEqual({ weight: 1 });
-  expect(find(out, "issues-button")).toMatchObject({ type: "block", size: { px: 92 }, content: { mod: "herdr-gh-sync", props: { button: true } } });
+  // 80: the button measured 70 px in the live app (Issues, no badge) + Herdr's 10 px right padding; the mod re-fits it.
+  expect(find(out, "issues-button")).toMatchObject({ type: "block", size: { px: 80 }, content: { mod: "herdr-gh-sync", props: { button: true } } });
   expect(parentOf(out, row.id!)!.id).toBe("work");
 });
 

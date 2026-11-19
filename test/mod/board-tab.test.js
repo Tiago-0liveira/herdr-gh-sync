@@ -110,3 +110,18 @@ test("no copy takes a settings:<tab> command any more (the gear is back in the B
   expect(commandAction("settings:tbA", "board", { tab: "tbA" })).toBeNull();
   expect(commandAction("settings:tbA", "main", { tab: "tbA" })).toBeNull();
 });
+
+import { buttonBlockPx, BUTTON_RIGHT_PAD } from "../../mod/lib/board-tab.js";
+test("the Issues block is the measured button plus Herdr's 10 px bar padding, resized only when that changes", () => {
+  expect(BUTTON_RIGHT_PAD).toBe(10);
+  // on_size_change reports device px: 101 at zoom 1.4 is a 72 px button, so an 82 px block.
+  expect(buttonBlockPx({ width: 101, height: 36 }, 1.4, 92)).toBe(82);
+  expect(buttonBlockPx({ width: 101, height: 36 }, 1.4, 82)).toBeNull();
+  expect(buttonBlockPx({ width: 130, height: 36 }, 1.4, 82)).toBe(103); // a badge widens it
+  expect(buttonBlockPx({ width: 0, height: 0 }, 1.4, 82)).toBeNull(); // not laid out yet
+});
+import { issuesBlockPx } from "../../mod/lib/board-tab.js";
+test("the block's current width comes from layout()", () => {
+  expect(issuesBlockPx({ id: "root", children: [{ id: "tabs-row", children: [{ id: "issues-button", size: { px: 82 } }] }] })).toBe(82);
+  expect(issuesBlockPx({ id: "root", children: [] })).toBeNull();
+});

@@ -49,7 +49,8 @@ export function installPane(layout: LayoutNode): LayoutNode {
   }
   const row = parentOf(out, "tabs")!;
   row.children = row.children!.filter((c) => c.id !== BUTTON_ID);
-  row.children.push({ id: BUTTON_ID, type: "block", size: { px: 92 }, window_drag: true, content: { mod: "herdr-gh-sync", props: { button: true } } });
+  // 80 = the button as measured (70) + the tab bar's 10 px right padding; the mod re-fits it (buttonBlockPx).
+  row.children.push({ id: BUTTON_ID, type: "block", size: { px: 80 }, window_drag: true, content: { mod: "herdr-gh-sync", props: { button: true } } });
   return out;
 }
 

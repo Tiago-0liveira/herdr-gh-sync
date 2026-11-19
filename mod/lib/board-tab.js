@@ -1,5 +1,5 @@
 // The Issues button beside the tab bar and the one-per-space Board tab (pane-design.md §2).
-import { detailPane } from "./layout.js";
+import { detailPane, logicalSize } from "./layout.js";
 import { cycleStrip } from "./format.js";
 
 /** The Board tab's body: the issue in place (below 1100), or the main view with the detail pane beside it. */
@@ -91,6 +91,21 @@ export function buttonStatus({ cfg, meta = null, sync = null, error = null }) {
   if (error) return { connection: error, needsYou: 0, sync: null };
   return { connection: "live", needsYou: meta?.me?.needsYou?.length ?? 0, sync };
 }
+
+/** Herdr's tab bar pads its right end with px(10); our block sits past it, so it adds that padding itself. */
+export const BUTTON_RIGHT_PAD = 10;
+
+/** The Issues block's width: the button as measured (device px from on_size_change) plus that padding, so the
+ *  button starts at the block's left edge. null: unchanged or not laid out yet. */
+export function buttonBlockPx(size, zoom, currentPx) {
+  const w = logicalSize(size, zoom).width;
+  if (!(w > 0)) return null;
+  const px = w + BUTTON_RIGHT_PAD;
+  return px === currentPx ? null : px;
+}
+
+/** The Issues block's width now (scripts/layout-transform.ts BUTTON_ID), or null. */
+export function issuesBlockPx(root) { return find(root, "issues-button")?.size?.px ?? null; }
 
 /** The commands a click runs, as Herdr's panelButton does. */
 export function buttonClick(on) {
