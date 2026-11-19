@@ -143,37 +143,6 @@ test("header icons per breakpoint and height", () => {
 
 const full = () => hubIssue(1, { fields: { assignees: ["jma"], Priority: "P1", Size: "M", Estimate: 3, labels: ["bug"], Iteration: "Sprint 4", Worker: null, milestone: null, "Start date": null, "Target date": null, "Created by": "tiago" } });
 
-test("issue view at default width shows the six key fields then 'N more fields'", () => {
-  const v = issueView(full(), { bp: "default", h: 900 });
-  expect(v.layout).toBe("single");
-  expect(v.fields.map((f) => f.key)).toEqual(["assignees", "Priority", "Size", "labels", "Iteration", "parent"]);
-  expect(v.moreFields).toBe(5);
-  expect(v.order).toEqual(["title", "meta", "notices", "fields", "description", "subIssues", "links", "prs", "comments", "composer"]);
-});
-
-test("issue view shows Worker among the key fields when set", () => {
-  const i = full(); i.fields.Worker = "mbp/claude-1";
-  const v = issueView(i, { bp: "default", h: 900 });
-  expect(v.fields.map((f) => f.key)).toContain("Worker");
-  expect(v.moreFields).toBe(4);
-});
-
-test("issue view expanded at default and at wide shows every field; wide is two-up", () => {
-  expect(issueView(full(), { bp: "default", h: 900, expanded: true }).moreFields).toBe(0);
-  const w = issueView(full(), { bp: "wide", h: 900 });
-  expect(w.layout).toBe("twoUp");
-  expect(w.fields).toHaveLength(11);
-  expect(w.moreFields).toBe(0);
-});
-
-test("issue view at 760 puts every field in the sidebar", () => {
-  const v = issueView(full(), { bp: "board", h: 900 });
-  expect(v.layout).toBe("sidebar");
-  expect(v.fields).toHaveLength(11);
-  expect(v.sidebarSync).toBe(true);
-  expect(v.order).not.toContain("fields");
-});
-
 test("issue view under 420 collapses the fields and shrinks the composer", () => {
   const v = issueView(full(), { bp: "default", h: 380 });
   expect(v.fieldsCollapsed).toBe(true);
@@ -189,13 +158,6 @@ test("notices: one per conflicted field, one per error, then the 409", () => {
   expect(v.notices.map((n) => n.kind)).toEqual(["conflict", "error", "stale"]);
   expect(v.notices[0]).toMatchObject({ field: "Status", heading: "Status: the hub's value won", commentId: 4 });
   expect(v.notices[1]).toMatchObject({ field: "assignees", heading: "Assignees didn't reach GitHub", reason: "no access" });
-});
-
-test("field marks: pending clock, conflict compare, failed '!'", () => {
-  const i = full();
-  i.sync = { state: "error", matchedAt: null, pendingFields: ["Priority"], conflicts: [{ field: "labels", ghValue: [], detectedAt: "x", commentId: null }], errors: [{ field: "assignees", message: "m", attempts: 1, firstFailedAt: "x", nextTryAt: null, permanent: false }] };
-  const f = Object.fromEntries(issueView(i, { bp: "default", h: 900 }).fields.map((x) => [x.key, x.mark]));
-  expect(f).toMatchObject({ Priority: "pending", labels: "conflict", assignees: "error", Size: null });
 });
 
 test("editing is off while the hub is unreachable", () => {

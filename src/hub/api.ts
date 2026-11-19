@@ -106,6 +106,7 @@ const TABLE: Route[] = [
     me: { ...c.me, needsYou: d.store.needsYou(c.me.name) }, repo: d.options.repo(), project: d.options.project(),
     fields: d.options.fieldDefs().map((f) => ({ name: f.name, dataType: f.dataType, options: f.options.map((o) => ({ name: o.name, color: o.color })) })),
     assignable: d.options.assignable(), labels: d.options.labels(), milestones: d.options.milestones(),
+    labelColors: Object.fromEntries(d.options.labelInfo().map((l) => [l.name, l.color])),
   }) },
   { method: "GET", path: "/issues", role: "read", handler: (d, c) => {
     const q = c.url.searchParams, f: Record<string, string | string[]> = {};
@@ -121,7 +122,10 @@ const TABLE: Route[] = [
     publishIssue(d, "issue.created", i, c.me.name);
     return json(201, i);
   } },
-  { method: "GET", path: "/issues/:id", role: "read", handler: (d, c) => ok(mustIssue(d, c.params.id!)) },
+  { method: "GET", path: "/issues/:id", role: "read", handler: (d, c) => {
+    const i = mustIssue(d, c.params.id!);
+    return ok({ ...i, timeline: d.store.timeline(i.id) });
+  } },
   { method: "PATCH", path: "/issues/:id", role: "write", handler: (d, c) => {
     const cur = mustIssue(d, c.params.id!);
     if (typeof c.body?.version !== "number") throw new ValidationError("version is required", { field: "version" });

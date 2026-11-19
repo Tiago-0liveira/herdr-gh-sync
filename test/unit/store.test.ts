@@ -250,3 +250,23 @@ test("needsYou counts errors of a machine token the user owns, and skips closed 
   for (const c of s.pendingChanges()) s.markChanges([c.id], "failed", "x");
   expect(s.needsYou("tiago")).toEqual(["12"]);
 });
+
+test("timeline lists hub and GitHub changes oldest first, with who, source, field, from and to", () => {
+  let t = Date.parse("2026-11-19T10:00:00Z");
+  const s = seeded(() => new Date(t));
+  t += 60_000; s.editIssue("12", { Status: "In progress" }, "tiago", 1);
+  t += 60_000; s.applyPull("12", { labels: ["bug"] });
+  expect(s.timeline("12")).toEqual([
+    { at: "2026-11-19T10:01:00.000Z", by: "tiago", source: "hub", field: "Status", from: "Ready", to: "In progress" },
+    { at: "2026-11-19T10:02:00.000Z", by: null, source: "github", field: "labels", from: [], to: ["bug"] },
+  ]);
+});
+
+test("timeline leaves out the fields a hub-born issue was created with", () => {
+  let t = Date.parse("2026-11-19T10:00:00Z");
+  const s = seeded(() => new Date(t));
+  const i = s.createIssue({ title: "a", Status: "Ready" }, "tiago");
+  expect(s.timeline(i.id)).toEqual([]);
+  t += 60_000; s.editIssue(i.id, { Status: "Done" }, "jma", i.version);
+  expect(s.timeline(i.id).map((e) => [e.by, e.field, e.from, e.to])).toEqual([["jma", "Status", "Ready", "Done"]]);
+});

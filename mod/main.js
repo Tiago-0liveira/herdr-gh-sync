@@ -13,9 +13,10 @@ import { keyAction } from "./lib/keys.js";
 import { matchAgent, agentTooltip, myAgentsView } from "./lib/agents.js";
 import { breakpoint, heightMode, unzoom, columns as columnWidth, screenBreakpoint } from "./lib/layout.js";
 import { bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterChips, filterGroups, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText, settingsView } from "./lib/view.js";
-import { cycleStrip as cycleText, syncTooltip, syncBadge, issueId, clock } from "./lib/format.js";
+import { cycleStrip as cycleText, syncTooltip, syncBadge, issueId, clock, ago, fieldLabel } from "./lib/format.js";
+import { timelineItems } from "./lib/timeline.js";
 import { statusColor } from "./lib/tokens.js";
-import { SAMPLE_ISSUES, SAMPLE_META, SAMPLE_SYNC } from "./lib/sample.js";
+import { SAMPLE_ISSUES, SAMPLE_META, SAMPLE_SYNC, SAMPLE_TIMELINE } from "./lib/sample.js";
 import { style, v_flex, div } from "./ui/kit.js";
 import { header } from "./ui/header.js";
 import { cycleStrip } from "./ui/cycle.js";
@@ -26,6 +27,8 @@ import { columns } from "./ui/columns.js";
 import { filterBar } from "./ui/filters.js";
 import { PopupCopy, PICK_KEY } from "./ui/popup.js";
 import { issueBody } from "./ui/issue.js";
+import { commentEl } from "./ui/comments.js";
+import { setLabelColors } from "./ui/label.js";
 import { TextPopup, NewIssueDialog } from "./ui/editors.js";
 import { actions } from "./actions.js";
 import { myAgents, myAgentsHeight } from "./ui/agents.js";
@@ -85,6 +88,7 @@ class Pane extends View {
 
   loadSample() {
     this.model.applySnapshot(SAMPLE_ISSUES, SAMPLE_META);
+    setLabelColors(SAMPLE_META.labelColors);
     this.model.setMe(SAMPLE_META.me);
     this.model.sync = SAMPLE_SYNC;
     this.model.connection("live");
@@ -151,6 +155,7 @@ class Pane extends View {
     try {
       const [meta, issues, sync] = await Promise.all([this.api.meta(), this.api.list({}), this.api.sync()]);
       this.model.applySnapshot(issues, meta);
+      setLabelColors(meta.labelColors);
       this.model.setMe(meta.me);
       this.model.seq = seq;
       this.model.sync = sync;
@@ -501,10 +506,11 @@ class Pane extends View {
   }
 
   /** The issue view's data; the view model decides, this only gathers. */
-  issueData(i, L) {
-    const iv = issueView(i, { bp: L.bp, h: L.h, expanded: this.ivState.expanded, parent: this.parentRef(i), stale: this.stale?.issue === i.id ? this.stale : null, connection: this.connection });
-    const meta = issueMeta(i, { bp: L.bp, now: this.now, parent: this.parentRef(i) });
-    const statusOpt = this.model.statusOptions().find((o) => o.name === i.fields.Status);
+  issueData(i, L, s) {
+    const parent = this.parentRef(i), pIssue = this.model.parent(i);
+    const iv = issueView(i, { bp: L.bp, h: L.h, meta: this.model.meta, now: this.now, showAllFields: this.ivState.expanded, parent, stale: this.stale?.issue === i.id ? this.stale : null, connection: this.connection });
+    const meta = issueMeta(i, { bp: L.bp, now: this.now, parent });
+    const dotOf = (x) => this.model.statusOptions().find((o) => o.name === x.fields.Status)?.color ?? "GRAY";
     const all = agents();
     const line = (x, extra = {}) => ({ id: x.id, idText: issueId(x), title: x.fields.title, sync: x.sync.state === "error" ? "error" : x.sync.state, ...extra });
     const kids = this.model.children(i);
@@ -514,16 +520,60 @@ class Pane extends View {
       if (n.kind === "error") return { ...n, lines: [n.reason, n.retry, ...(i.sync.pendingFields.length ? [] : ["Your other changes here were pushed."])] };
       return this.staleNotice?.(n, i) ?? n;
     });
+    const pp = pIssue ? this.model.progress(pIssue) : null;
+    const relations = [
+      ...(pIssue ? [line(pIssue, { kind: "parent", kindLabel: "Parent", dot: dotOf(pIssue), progress: pp?.total ? { ...pp, text: `${pp.done}/${pp.total}` } : null })] : []),
+      ...this.model.linksOf(i).map((l) => line(l.issue, { kind: l.kind, kindLabel: l.label, dot: dotOf(l.issue) })),
+    ];
+    const tl = this.timelines?.get(i.id)?.events ?? [];
+    const cvs = new Map(i.comments.map((c) => [c.id, commentView(c, { me: this.model.me, now: this.now, conflictIds })]));
+    const workerState = i.claim ? matchAgent(i.claim, all, this.hostnames)?.status ?? "claim" : "claim";
+    const ed = this.editorsFor?.(i, iv) ?? {};
+    const md = this.mdContext();
     return {
       iv, meta, issue: i, notices, bp: L.bp, badge: syncBadge(i), fieldsOpen: this.ivState.fieldsOpen, washComment: this.washComment,
-      statusColor: statusOpt?.color ?? "GRAY",
-      reaches: i.sync.state === "pending" && this.model.sync?.nextCycleAt ? `next cycle, ${clock(this.model.sync.nextCycleAt)}` : null,
-      subs: { done: this.model.progress(i)?.done ?? 0, items: kids.map((k) => line(k, { dot: this.model.statusOptions().find((o) => o.name === k.fields.Status)?.color ?? "GRAY", worker: k.claim ? { text: k.claim.worker, state: matchAgent(k.claim, all, this.hostnames)?.status ?? "claim" } : null })) },
-      links: this.model.linksOf(i).map((l) => line(l.issue, { kind: l.kind, kindLabel: l.label })),
-      prs: i.prs ?? [],
-      comments: i.comments.map((c) => commentView(c, { me: this.model.me, now: this.now, conflictIds })),
-      ...(this.editorsFor?.(i, iv) ?? {}),
+      statusColor: dotOf(i), workerState, relations, md,
+      parentLine: (L.bp === "wide" || L.bp === "board") && pIssue ? { idText: issueId(pIssue), title: pIssue.fields.title } : null,
+      reaches: i.sync.state === "pending" && this.model.sync?.nextCycleAt ? `next cycle · ${clock(this.model.sync.nextCycleAt)}` : null,
+      sync: { fields: i.sync.pendingFields.map(fieldLabel).join(", ") || null, matched: i.sync.matchedAt ? clock(i.sync.matchedAt) : null, matchedAgo: i.sync.matchedAt ? ago(i.sync.matchedAt, this.now) : null },
+      subs: { done: this.model.progress(i)?.done ?? 0, items: kids.map((k) => line(k, { dot: dotOf(k), worker: k.claim ? { text: k.claim.worker, state: matchAgent(k.claim, all, this.hostnames)?.status ?? "claim" } : null })) },
+      comments: [...cvs.values()],
+      timeline: timelineItems(i.comments, tl, { now: this.now, expanded: this.ivState.folds ?? new Set() }),
+      comment: (id) => { const cv = cvs.get(id); return cv ? commentEl(s, cv, { md, washed: this.washComment === cv.id, confirming: this.confirmDelete === cv.id, editor: ed.commentEditors?.get(cv.id), onMenu: iv.editable ? (c, e, cx) => this.commentMenu?.(i, c, cx) : null, onDelete: (e, cx) => this.deleteComment?.(i, cv, cx), onCancelDelete: (e, cx) => { this.confirmDelete = null; cx.notify(); } }) : null; },
+      ...ed,
     };
+  }
+
+  /** What markdown needs from the copy: who I am, and #refs that open in this copy (or on github.com). */
+  mdContext() {
+    const repo = this.model.meta?.repo;
+    this.mdOpen ??= new Set();
+    return {
+      me: this.model.owner ?? this.model.me, repo,
+      refTitle: (n) => this.model.issue(String(n))?.fields.title ?? null,
+      isOpen: (k) => this.mdOpen.has(k),
+      toggle: (k, cx) => { if (this.mdOpen.has(k)) this.mdOpen.delete(k); else this.mdOpen.add(k); cx.notify(); },
+      onRef: (n, cx) => { if (this.model.issue(String(n))) this.open(String(n), cx); else if (repo) exec("open", [`https://github.com/${repo}/issues/${n}`]); },
+      onLink: (url) => exec("open", [url]),
+    };
+  }
+
+  /** GET /issues/:id for the timeline, again whenever the issue changes. */
+  loadTimeline(i, cx) {
+    this.timelines ??= new Map();
+    if (checking()) { this.timelines.set(i.id, { key: "sample", events: SAMPLE_TIMELINE[i.id] ?? [] }); return; }
+    if (!this.api || !cx) return;
+    const key = `${i.version}:${i.comments.length}:${i.updatedAt}`;
+    const cur = this.timelines.get(i.id);
+    if (cur?.key === key) return;
+    this.timelines.set(i.id, { key, events: cur?.events ?? [] });
+    cx.spawn(async (cx) => {
+      try {
+        const full = await this.api.get(i.id);
+        this.timelines.set(i.id, { key, events: Array.isArray(full?.timeline) ? full.timeline : [] });
+        cx.notify();
+      } catch { /* keep what we had; the next change retries */ }
+    });
   }
 
   parentRef(i) { const p = this.model.parent(i); return p ? { id: issueId(p), title: p.fields.title } : null; }
@@ -535,16 +585,17 @@ class Pane extends View {
     cx.notify();
   }
 
-  issueEl(s, L) {
+  issueEl(s, L, cx) {
     const id = this.nav.top().id, i = this.model.issue(id);
     if (!i) return states.stateBlock(s, { icon: "search", heading: `Issue ${id} isn't on the board`, text: "It may have left the Project or been deleted on GitHub." });
-    const { el, commentIndex } = issueBody(s, this.issueData(i, L), {
+    this.loadTimeline(i, cx);
+    const { el, commentIndex } = issueBody(s, this.issueData(i, L, s), {
       scroll: this.ivScroll,
       onOpen: (oid, e, cx) => { if (e?.modifiers?.shift) this.open(oid, cx, true); else { this.nav.push({ kind: "issue", id: oid }); cx.notify(); } },
       onField: (key, e, cx) => this.editField?.(i, key, false, cx),
       onEditTitle: (e, cx) => this.startEdit?.(i, "title", cx), onEditBody: (e, cx) => this.startEdit?.(i, "body", cx),
       onMoreFields: (e, cx) => { this.ivState.expanded = true; cx.notify(); }, onFieldsOpen: (e, cx) => { this.ivState.fieldsOpen = true; cx.notify(); },
-      onCommentMenu: (cv, e, cx) => this.commentMenu?.(i, cv, cx), onDeleteComment: (cv, cx) => this.deleteComment?.(i, cv, cx), onCancelDelete: (cx) => { this.confirmDelete = null; cx.notify(); },
+      onFold: (key, cx) => { const f = (this.ivState.folds ??= new Set()); if (f.has(key)) f.delete(key); else f.add(key); cx.notify(); },
     });
     this.commentIndex = commentIndex;
     return el;
@@ -593,7 +644,7 @@ class Pane extends View {
         onFold: (sv, cx) => this.fold(sv.status, cx), onOpen: (id, e, cx) => this.open(id, cx, e?.modifiers?.shift),
         onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx), onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); },
       });
-      case "issue": return this.issueEl(s, L);
+      case "issue": return this.issueEl(s, L, cx);
       default: return this.settingsEl(s, L, cx);
     }
   }

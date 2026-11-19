@@ -1,6 +1,7 @@
 // A boxed card in board-columns mode (pane-design.md §6 "Board").
 import { alpha } from "../lib/tokens.js";
-import { div, h_flex, v_flex, avatar, idText, priority, progress, sizeTag, syncGlyph, tag, workerChip } from "./kit.js";
+import { div, h_flex, v_flex, avatar, idText, priority, progress, sizeTag, syncGlyph, workerChip } from "./kit.js";
+import { label } from "./label.js";
 
 export function card(s, cv, o) {
   const glyph = syncGlyph(s, `csg-${cv.id}`, cv.errorPill ? "error" : cv.syncGlyph, o.tips.sync);
@@ -13,7 +14,7 @@ export function card(s, cv, o) {
       .child(div().flex_1()).child(glyph))
     .child(div().whitespace_normal().max_h(36).overflow_hidden().text_size(s.ts(13)).text_color(s.r.text).child(cv.title))
     .child(h_flex().h(16).gap(6).items_center().min_w(0).overflow_hidden()
-      .children(cv.bottom.map((p) => p.key === "avatar" ? avatar(s, p.initials) : p.key === "worker" ? workerChip(s, `cwk-${cv.id}`, p, o.tips.worker) : p.key === "progress" ? progress(s, p) : tag(s, p.text)))
+      .children(cv.bottom.map((p) => p.key === "avatar" ? avatar(s, p.initials) : p.key === "worker" ? workerChip(s, `cwk-${cv.id}`, p, o.tips.worker) : p.key === "progress" ? progress(s, p) : label(s, p.text, { small: true })))
       .when(Boolean(cv.note), (x) => x.child(div().text_size(s.ts(11)).text_color(s.r.sec).child(cv.note))));
   if (cv.fresh) el = el.child(div().absolute().top(0).left(0).size_full().rounded(s.rad(8)).bg(alpha(s.t.accent, 14)).loop("opacity", { from: 0.25, to: 1, period: 1400 }));
   return el;

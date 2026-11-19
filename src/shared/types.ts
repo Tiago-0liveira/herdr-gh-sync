@@ -71,6 +71,9 @@ export interface HubIssue {
   /** Set when the issue left the board (deleted, transferred out, removed from the Project); it stays in history. */
   gone?: string;
 }
+/** One change in an issue's history, as GET /issues/:id's `timeline` carries it (oldest first).
+ *  `by` is the hub user, or null for a change pulled from GitHub. */
+export interface TimelineEvent { at: string; by: string | null; source: "hub" | "github"; field: string; from: Json; to: Json }
 
 export interface SyncStatus {
   repo: string; project: string;
