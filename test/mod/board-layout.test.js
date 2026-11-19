@@ -78,3 +78,14 @@ test("the board copy reports its tab's title, count and connection to the header
   expect(boardHeadsUpdate({ tbB: head }, "tbA", { ...head, count: 3 })).toEqual({ tbB: head, tbA: { ...head, count: 3 } });
   expect(boardHeadsUpdate({}, null, head)).toBeNull();
 });
+
+import { ownBoardTab } from "../../mod/lib/board-tab.js";
+test("a rendering board copy is in the shown tab when that tab holds only our mod pane, and re-registers it", () => {
+  const ours = { pane: "p1", terminal: null, mod: "herdr-gh-sync", tab: "tbNew" };
+  const f = { space: "sp1", tab: "tbNew" };
+  expect(ownBoardTab(f, [ours], { sp1: "tbOld" })).toEqual({ tab: "tbNew", registry: { sp1: "tbNew" } });
+  expect(ownBoardTab(f, [ours], { sp1: "tbNew" })).toEqual({ tab: "tbNew", registry: null });
+  expect(ownBoardTab(f, [ours, { pane: "p2", terminal: "t3", tab: "tbNew" }], {})).toBeNull(); // an "Open beside" split
+  expect(ownBoardTab(f, [{ ...ours, mod: "files" }], {})).toBeNull();
+  expect(ownBoardTab(null, [ours], {})).toBeNull();
+});

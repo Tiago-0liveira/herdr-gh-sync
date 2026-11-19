@@ -120,3 +120,13 @@ export function panelsWithIssues(list) {
   const cur = Array.isArray(list) ? list : ["files", "changes"];
   return cur.includes(PANEL_CHILD) ? null : [...cur, PANEL_CHILD];
 }
+
+/** A board copy can't read its own pane id (props() is only { board: true }), but only shown copies render,
+ *  and a Board tab holds just our mod pane. So: the focused tab, when its only pane is ours; with the
+ *  registry to write when it doesn't already say so (null), or null when this isn't a Board tab. */
+export function ownBoardTab(f, panes, registry) {
+  if (!f?.space || !f?.tab) return null;
+  const inTab = panes.filter((p) => p.tab === f.tab);
+  if (inTab.length !== 1 || inTab[0].mod !== BOARD_TAB.mod || inTab[0].terminal != null) return null;
+  return { tab: f.tab, registry: registry?.[f.space] === f.tab ? null : { ...(registry ?? {}), [f.space]: f.tab } };
+}

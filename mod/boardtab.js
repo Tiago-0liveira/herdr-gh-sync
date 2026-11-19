@@ -1,7 +1,7 @@
 // The Board tab copy (props.board): header rows, the main view (columns, or the table of §6a), the
 // in-tab detail pane at ≥ 1100, and the issue in place below that (pane-design.md §6, §6a, §7).
 // Mixed into the Pane class; the decisions are in ./lib/board-tab.js and ./lib/layout.js.
-import { settings, shared, setShared, layout } from "herdr";
+import { settings, shared, setShared, layout, checking } from "herdr";
 import { boardBody, boardHeaderView, boardHeadsUpdate, titleBarShown, HEADS_KEY } from "./lib/board-tab.js";
 import { tableView, tableKey, toggleFold, boardViewOf, nextBoardView } from "./lib/table.js";
 import { syncTooltip } from "./lib/format.js";
@@ -67,6 +67,7 @@ export const boardTab = {
     const sync = this.model.sync;
     const title = this.model.meta?.project?.title || "herdr-gh-sync";
     const titleBar = titleBarShown(layout());
+    if (!checking()) this.registerBoardTab();
     this.reportHead({ title: this.model.meta?.project?.title ?? null, count: this.model.hasSnapshot ? this.model.all().length : null, connection: this.connection });
     let root = v_flex().id("root").size_full().min_h(0).overflow_hidden().bg(s.t.background).text_color(s.r.text).text_size(s.ts(13))
       .on_size_change((size, cx) => { this.size = logicalSize(size, settings()?.zoom); cx.notify(); })

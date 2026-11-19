@@ -2,7 +2,7 @@
 // Decisions are in ./lib/board-tab.js; this file only calls Herdr.
 import { checking, readTextFile, home, layout, run, shared, setShared, spaces, panes, focused } from "herdr";
 import { createApi, parseConfig, AuthError } from "./lib/api.js";
-import { buttonView, buttonStatus, buttonClick, panelState, boardTabAction, newBoardTab, panelsWithIssues, BOARDS_KEY, PANEL_CHILD } from "./lib/board-tab.js";
+import { buttonView, buttonStatus, buttonClick, panelState, boardTabAction, newBoardTab, ownBoardTab, panelsWithIssues, BOARDS_KEY, PANEL_CHILD } from "./lib/board-tab.js";
 import { style } from "./ui/kit.js";
 import { issuesButton } from "./ui/button.js";
 
@@ -54,13 +54,13 @@ export const tabs = {
     if (tab) setShared(BOARDS_KEY, { ...reg, [space.id]: tab });
   },
 
-  /** The board copy records its own tab too (it starts focused), in case tab.new hadn't landed yet. */
+  /** The board copy records its own tab too, at start (in case tab.new hadn't landed yet) and on every
+   *  render (ownBoardTab), which also heals a registry left pointing at an older tab. */
   registerBoardTab() {
-    const f = focused();
-    if (!f?.space || !f?.tab || !panes().some((p) => p.tab === f.tab && p.mod === "herdr-gh-sync" && p.terminal == null)) return;
-    this.boardTabId = f.tab; // the hgs-pane gear's settings:<tab> command names it (commandAction)
-    const reg = shared(BOARDS_KEY) ?? {};
-    if (reg[f.space] !== f.tab) setShared(BOARDS_KEY, { ...reg, [f.space]: f.tab });
+    const own = ownBoardTab(focused(), panes(), shared(BOARDS_KEY));
+    if (!own) return;
+    this.boardTabId = own.tab; // the hgs-pane gear's settings:<tab> command names it (commandAction)
+    if (own.registry) setShared(BOARDS_KEY, own.registry);
   },
 
   /** "Open in panel" from the Board tab: show the Issues panel and push the issue there. */
