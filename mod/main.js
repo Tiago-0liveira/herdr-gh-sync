@@ -5,7 +5,7 @@ import { View } from "gpui-kit";
 import { checking, readTextFile, home, exec, machines, agents, props, shared, setShared, run, settings, openOverlay, nextCommand, notify } from "herdr";
 import { InputState, TextareaState, ScrollHandle } from "gpui-base";
 import { WebSocket } from "websocket";
-import { createApi, parseConfig, AuthError, UnreachableError } from "./lib/api.js";
+import { createApi, parseConfig, AuthError, UnreachableError, configAction } from "./lib/api.js";
 import { createLive, wsUrl } from "./lib/live.js";
 import { createModel } from "./lib/model.js";
 import { createNav, createPicks, boardRows, moveSelection, headerKey, pushErrorToast, copyRole } from "./lib/nav.js";
@@ -63,7 +63,7 @@ class Pane extends View {
     this.search.on("blur", (_e, cx) => { this.searchFocused = false; cx.notify(); });
     if (checking()) { this.loadSample(); return; }
     cx.timer.every(60_000, (cx) => { this.model.tick(); this.washComment = null; this.now = Date.now(); cx.notify(); });
-    cx.timer.every(10_000, (cx) => { if (!this.cfg || this.connection === "refused") this.loadConfig(cx); });
+    cx.timer.every(10_000, (cx) => this.loadConfig(cx)); // a local file; follows `hgs login` to another hub
     this.loadConfig(cx);
     this.resolveHosts(cx);
     this.commands(cx);
@@ -112,11 +112,9 @@ class Pane extends View {
   loadConfig(cx) {
     cx.spawn(async (cx) => {
       const cfg = parseConfig(await readTextFile(CONFIG()).catch(() => null));
-      if (!cfg) {
-        if (this.cfg || this.connection !== "signedOut") { this.stopLive(); this.cfg = null; this.setConn("signedOut"); cx.notify(); }
-        return;
-      }
-      if (this.cfg && cfg.hubUrl === this.cfg.hubUrl && cfg.token === this.cfg.token && this.connection !== "refused") return;
+      const action = configAction(this.cfg, cfg, this.connection);
+      if (action === "none") return;
+      if (action === "signOut") { this.stopLive(); this.cfg = null; this.setConn("signedOut"); cx.notify(); return; }
       this.connect(cx, cfg);
       cx.notify();
     });

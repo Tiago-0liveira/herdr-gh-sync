@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { AuthError, HubError, ROUTES_USED, StaleError, UnreachableError, createApi } from "../../mod/lib/api.js";
+import { AuthError, HubError, ROUTES_USED, StaleError, UnreachableError, createApi, configAction } from "../../mod/lib/api.js";
 
 function fakeFetch(respond) {
   const calls = [];
@@ -77,4 +77,16 @@ test("every call uses the hub's real shapes", async () => {
   expect(calls[2].body).toEqual({ body: "hello" });
   expect(calls[5].body).toEqual({ kind: "blocked_by", target: "13" });
   expect(calls[7].body).toEqual({ agent: "claude-1", host: "mbp", terminal: "t11" });
+});
+
+test("configAction: a new hub in config.json while live reconnects there (hgs login to another hub)", () => {
+  const dev = { hubUrl: "http://127.0.0.1:7418", token: "a" }, real = { hubUrl: "http://127.0.0.1:7417", token: "b" };
+  expect(configAction(dev, real, "live")).toBe("connect");
+  expect(configAction(dev, real, "reconnecting")).toBe("connect");
+  expect(configAction(dev, { ...dev, token: "c" }, "live")).toBe("connect");
+  expect(configAction(dev, dev, "live")).toBe("none");
+  expect(configAction(dev, dev, "refused")).toBe("connect");
+  expect(configAction(dev, null, "live")).toBe("signOut");
+  expect(configAction(null, null, "signedOut")).toBe("none");
+  expect(configAction(null, real, "signedOut")).toBe("connect");
 });

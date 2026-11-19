@@ -72,3 +72,11 @@ export function parseConfig(text) {
     return typeof c.hubUrl === "string" && c.hubUrl && typeof c.token === "string" && c.token ? { hubUrl: c.hubUrl, token: c.token } : null;
   } catch { return null; }
 }
+
+/** What to do with config.json as read now: "connect" (new or changed hub/token, or retry after a refusal),
+ *  "signOut" (the file is gone), or "none". Checked on every poll, so `hgs login` to another hub is followed. */
+export function configAction(current, next, connection) {
+  if (!next) return current || connection !== "signedOut" ? "signOut" : "none";
+  if (current && next.hubUrl === current.hubUrl && next.token === current.token && connection !== "refused") return "none";
+  return "connect";
+}
