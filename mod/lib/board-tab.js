@@ -10,11 +10,12 @@ export function boardBody({ w, view, detailId }) {
   return { kind: "main", detail: width ? { id: detailId, width } : null, mainWidth: w - (width ?? 0) };
 }
 
-/** Header rows 1-2 of the Board tab (design §6, §6a). */
-export function boardHeaderView({ w, title, count, sync, now }) {
+/** Header rows 1-2 of the Board tab (design §6, §6a). titleBar: the hgs-pane header above shows the
+ *  title, count and gear (titleBarShown), so this row leaves them out. */
+export function boardHeaderView({ w, title, count, sync, now, titleBar = false }) {
   const wide = w >= 1100;
   return {
-    title, count: wide ? `${count} ${count === 1 ? "issue" : "issues"}` : null,
+    title: titleBar ? null : title, count: wide && !titleBar ? `${count} ${count === 1 ? "issue" : "issues"}` : null, settings: !titleBar,
     cycle: sync ? cycleStrip(sync, wide ? "board" : "narrow", now) : null,
     searchW: wide ? 320 : w >= 800 ? 240 : 180, wrap: w < 760,
   };
@@ -31,6 +32,31 @@ export function takeOpen(value, seenNonce, now = Date.now()) {
 export const PANEL_CHILD = "issues";
 export const BOARD_TAB = { name: "Issue board", mod: "herdr-gh-sync", props: { board: true }, focus: true };
 export const BOARDS_KEY = "herdr-gh-sync.boards";
+/** { [tabId]: { title, count, connection } }: what the hgs-pane title bar (mod-header/) shows for each Board tab. */
+export const HEADS_KEY = "herdr-gh-sync.boardHeads";
+export const HEADER_MOD = "hgs-pane";
+
+/** heads with this tab's entry set to head, or null when nothing changed (so render doesn't setShared each time). */
+export function boardHeadsUpdate(heads, tab, head) {
+  if (!tab) return null;
+  const cur = heads?.[tab];
+  if (cur && cur.title === head.title && cur.count === head.count && cur.connection === head.connection) return null;
+  return { ...(heads ?? {}), [tab]: head };
+}
+
+/** From layout(): the first shown tab frame always draws hgs-pane, on a lone pane too (the Board tab has one). */
+export function titleBarShown(root) {
+  const f = tabFrame(root);
+  return !!f && f.lone === true && f.header?.content?.mod === HEADER_MOD && f.header?.reveal !== "hover";
+}
+function tabFrame(n) {
+  if (!n || typeof n !== "object" || n.hidden) return null;
+  if (n.content?.tab && n.content.pane) return n.content.pane;
+  let kids = n.children ?? [];
+  if (n.type === "stack") { const v = kids.filter((c) => !c.hidden); kids = [v.find((c) => c.id === n.active) ?? v[0]]; }
+  for (const c of kids) { const f = tabFrame(c); if (f) return f; }
+  return null;
+}
 
 function find(n, id) {
   if (!n || typeof n !== "object") return null;

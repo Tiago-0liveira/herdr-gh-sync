@@ -51,3 +51,30 @@ test("with the detail pane open, columns may shrink to 200 before scrolling", ()
   expect(columns(1100, 5, { min: 200 })).toMatchObject({ width: 210, scroll: false });
   expect(columns(1100, 5)).toMatchObject({ width: 220, scroll: true });
 });
+
+import { boardHeadsUpdate, titleBarShown, HEADS_KEY } from "../../mod/lib/board-tab.js";
+test("with the hgs-pane title bar above it, the Board tab's own row drops the title, count and gear", () => {
+  const h = boardHeaderView({ w: 1500, title: "hgs-sandbox", count: 32, sync: SYNC, now: NOW, titleBar: true });
+  expect(h).toMatchObject({ title: null, count: null, settings: false, searchW: 320, wrap: false });
+  expect(h.cycle).toMatch(/^Last cycle/);
+  expect(boardHeaderView({ w: 1500, title: "hgs-sandbox", count: 32, sync: SYNC, now: NOW })).toMatchObject({ title: "hgs-sandbox", count: "32 issues", settings: true });
+});
+
+const frame = (header, lone = true) => ({ type: "column", children: [{ id: "x", type: "block", content: { tab: "active", pane: { header, lone } } }] });
+test("the title bar is there when the layout's tab frame always shows hgs-pane, also on a lone pane", () => {
+  expect(titleBarShown(frame({ content: { mod: "hgs-pane" }, reveal: "always" }))).toBe(true);
+  expect(titleBarShown(frame({ content: { mod: "hgs-pane" } }))).toBe(true);
+  expect(titleBarShown(frame({ content: { mod: "pane" }, reveal: "always" }))).toBe(false);
+  expect(titleBarShown(frame({ content: { mod: "hgs-pane" }, reveal: "hover" }))).toBe(false);
+  expect(titleBarShown(frame({ content: { mod: "hgs-pane" } }, false))).toBe(false);
+  expect(titleBarShown(null)).toBe(false);
+});
+
+test("the board copy reports its tab's title, count and connection to the header, only when they change", () => {
+  expect(HEADS_KEY).toBe("herdr-gh-sync.boardHeads");
+  const head = { title: "hgs-sandbox", count: 32, connection: "live" };
+  expect(boardHeadsUpdate(undefined, "tbA", head)).toEqual({ tbA: head });
+  expect(boardHeadsUpdate({ tbA: { ...head } }, "tbA", head)).toBeNull();
+  expect(boardHeadsUpdate({ tbB: head }, "tbA", { ...head, count: 3 })).toEqual({ tbB: head, tbA: { ...head, count: 3 } });
+  expect(boardHeadsUpdate({}, null, head)).toBeNull();
+});

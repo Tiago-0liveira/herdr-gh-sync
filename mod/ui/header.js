@@ -9,7 +9,7 @@ const ICON = { search: "search", filter: "filter", plus: "plus", settings: "sett
  *  hv: boardHeaderView(); o: { switcher?, agentsCount, onAgents, onNew, onSettings } */
 export function boardHeader(s, hv, o) {
   return h_flex().id("bt-head").h(48).flex_none().pl(16).pr(12).gap(10).items_center()
-    .child(div().min_w(0).flex_shrink_1().truncate().text_size(s.ts(15)).font_semibold().line_height("21px").text_color(s.r.text).child(hv.title))
+    .when(Boolean(hv.title), (x) => x.child(div().min_w(0).flex_shrink_1().truncate().text_size(s.ts(15)).font_semibold().line_height("21px").text_color(s.r.text).child(hv.title)))
     .when(Boolean(hv.count), (x) => x.child(div().flex_none().text_size(s.ts(12)).text_color(s.r.sec).child(hv.count)))
     .when(Boolean(o.switcher), (x) => x.child(o.switcher))
     .child(div().flex_1())
@@ -18,7 +18,7 @@ export function boardHeader(s, hv, o) {
       .hover((x) => x.bg(s.r.rowHover).text_color(s.r.text)).on_click((e, cx) => o.onAgents(e, cx))
       .child(`My agents ${o.agentsCount ?? 0}`).child(icon(s, "chevron-down", 11, s.r.sec)))
     .child(button(s, "bt-new", "New issue", (e, cx) => o.onNew(e, cx), { h: 28, icon: "plus", tooltip: "New issue ( n )" }))
-    .child(iconButton(s, "bt-settings", "settings", (e, cx) => o.onSettings(e, cx), { tooltip: TIPS.settings }));
+    .when(hv.settings !== false, (x) => x.child(iconButton(s, "bt-settings", "settings", (e, cx) => o.onSettings(e, cx), { tooltip: TIPS.settings })));
 }
 
 /** "‹ Board · #21 Title": the Board tab's header while an issue replaces the main view (below 1100). */

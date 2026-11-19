@@ -105,3 +105,12 @@ test("detailPane is null below 1100, else clamp(w × 0.32, 420, 520)", () => {
   expect(detailPane(1500)).toBe(480);
   expect(detailPane(2400)).toBe(520);
 });
+
+test("the title bar's gear opens Settings only in the board copy of the tab it names", () => {
+  expect(commandAction("settings:tbA", "board", { tab: "tbA" })).toEqual({ kind: "settings" });
+  expect(commandAction("herdr-gh-sync.settings:tbA", "board", { tab: "tbA" })).toEqual({ kind: "settings" });
+  expect(commandAction("settings:tbA", "board", { tab: "tbB" })).toBeNull();
+  expect(commandAction("settings:tbA", "main", { tab: "tbA" })).toBeNull();
+  expect(commandAction("settings:tbA", "board", {})).toBeNull();
+  expect(commandAction("settings", "board", { tab: "tbA" })).toBeNull();
+});

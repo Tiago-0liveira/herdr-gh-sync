@@ -1,8 +1,8 @@
 // The Board tab copy (props.board): header rows, the main view (columns, or the table of §6a), the
 // in-tab detail pane at ≥ 1100, and the issue in place below that (pane-design.md §6, §6a, §7).
 // Mixed into the Pane class; the decisions are in ./lib/board-tab.js and ./lib/layout.js.
-import { settings, shared, setShared } from "herdr";
-import { boardBody, boardHeaderView } from "./lib/board-tab.js";
+import { settings, shared, setShared, layout } from "herdr";
+import { boardBody, boardHeaderView, boardHeadsUpdate, titleBarShown, HEADS_KEY } from "./lib/board-tab.js";
 import { tableView, tableKey, toggleFold, boardViewOf, nextBoardView } from "./lib/table.js";
 import { syncTooltip } from "./lib/format.js";
 import { table, viewSwitch } from "./ui/table.js";
@@ -66,6 +66,8 @@ export const boardTab = {
     const screen = screenFor({ connection: this.connection, hasSnapshot: this.model.hasSnapshot, view });
     const sync = this.model.sync;
     const title = this.model.meta?.project?.title || "herdr-gh-sync";
+    const titleBar = titleBarShown(layout());
+    this.reportHead({ title: this.model.meta?.project?.title ?? null, count: this.model.hasSnapshot ? this.model.all().length : null, connection: this.connection });
     let root = v_flex().id("root").size_full().min_h(0).overflow_hidden().bg(s.t.background).text_color(s.r.text).text_size(s.ts(13))
       .on_size_change((size, cx) => { this.size = logicalSize(size, settings()?.zoom); cx.notify(); })
       .track_focus(this.handle)
@@ -76,7 +78,7 @@ export const boardTab = {
     if (view.kind === "settings") {
       return root.child(boardBackHeader(s, "Settings", { onBack: (e, cx) => { this.nav.back(); cx.notify(); } })).child(this.settingsEl(s, L, cx));
     }
-    if (screen !== "board" && screen !== "issue") return root.child(boardHeader(s, boardHeaderView({ w: L.w, title, count: 0, sync: null, now: this.now }), this.boardHeaderOpts())).child(this.body(s, screen, L, { used: 48 }, cx));
+    if (screen !== "board" && screen !== "issue") return root.child(boardHeader(s, boardHeaderView({ w: L.w, title, count: 0, sync: null, now: this.now, titleBar }), this.boardHeaderOpts())).child(this.body(s, screen, L, { used: 48 }, cx));
     const b = boardBody({ w: L.w, view, detailId: this.detailId ?? null });
     if (b.kind === "issue") {
       const i = this.model.issue(b.id);
@@ -86,7 +88,7 @@ export const boardTab = {
         .child(banners(s, bannerList))
         .child(v_flex().flex_1().min_h(0).child(this.issueEl(s, IL, cx, b.id)));
     }
-    const hv = boardHeaderView({ w: L.w, title, count: this.model.all().length, sync, now: this.now });
+    const hv = boardHeaderView({ w: L.w, title, count: this.model.all().length, sync, now: this.now, titleBar });
     const used = 48 + (hv.wrap ? 76 : 40) + bannersH;
     // The main area measures itself: columns and the table's T come from what it actually gets.
     const measured = this.mainSize && this.mainSize.detail === !!b.detail ? this.mainSize : null;
@@ -103,10 +105,16 @@ export const boardTab = {
       .child(bodyRow);
   },
 
+  /** What the hgs-pane title bar above this tab shows (mod-header/lib/kind.js); written only on change. */
+  reportHead(head) {
+    const next = boardHeadsUpdate(shared(HEADS_KEY), this.boardTabId, head);
+    if (next) setShared(HEADS_KEY, next);
+  },
+
   boardHeaderOpts() {
     return {
       agentsCount: this.model.myClaims().length, switcher: this.viewSwitchEl?.(),
-      onAgents: () => this.openAgents(), onNew: (e, cx) => this.newIssue?.(null, cx), onSettings: () => this.openSettings(),
+      onAgents: () => this.openAgents(), onNew: (e, cx) => this.newIssue?.(null, cx), onSettings: (e, cx) => this.openSettings(cx),
     };
   },
 

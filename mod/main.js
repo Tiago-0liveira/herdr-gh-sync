@@ -82,8 +82,9 @@ class Pane extends View {
   commands(cx) {
     cx.spawn(async (cx) => {
       for (;;) {
-        const a = commandAction(await nextCommand(), this.role);
+        const a = commandAction(await nextCommand(), this.role, { tab: this.boardTabId });
         if (a?.kind === "focus") this.handle?.focus();
+        else if (a?.kind === "settings") { if (this.nav.top().kind !== "settings") this.openSettings(cx); this.handle.focus(); }
         else if (a?.kind === "boardTab") this.openBoardTab();
         else if (a?.kind === "filterMenu") this.openFilterMenu(a.menu);
         else if (a?.kind === "boardView") this.setBoardView(a.view);
@@ -378,11 +379,12 @@ class Pane extends View {
     this.openPick("agents", { title: `My agents ${v.rows.length}`, groups: [{ options: v.rows.map((r) => ({ value: r.issue, text: `${r.worker} · ${r.idText} ${r.title}`, icon: "agent", hint: `${r.age} · ${r.label}` })) }] }, { width: 320 });
   }
 
-  openSettings() {
+  openSettings(cx) {
     this.urlInput.set_value(this.cfg?.hubUrl ?? "");
     this.urlNote = null;
     this.editingUrl = false;
     this.nav.push({ kind: "settings" });
+    cx?.notify(); // without it a click opened Settings only on the next redraw
   }
 
   settingsEl(s, L, cx) {
@@ -525,7 +527,7 @@ class Pane extends View {
       if (a === "prev" || a === "next") { this.step(a === "prev" ? -1 : 1); return true; }
       if (a === "openBeside" && view.kind === "issue") { this.open(view.id, cx, true); return true; }
       if (this.issueKey?.(view, a, cx)) return true;
-      if (a === "settings") { this.openSettings(); return true; }
+      if (a === "settings") { this.openSettings(cx); return true; }
       return false;
     }
     const b = this.nav.board;
@@ -554,7 +556,7 @@ class Pane extends View {
       if (i) this.editField(i, { status: "Status", assignees: "assignees", labels: "labels", priority: "Priority" }[a.slice(5)], true, cx);
       return true;
     }
-    if (a === "settings") { this.openSettings(); return true; }
+    if (a === "settings") { this.openSettings(cx); return true; }
     if (a === "boardTab") { if (this.role === "main") this.openBoardTab(); return true; }
     return false;
   }
@@ -682,7 +684,7 @@ class Pane extends View {
   onIcon(name, _e, cx) {
     if (name === "openBeside") { const v = this.nav.top(); if (v.kind === "issue") this.open(v.id, cx, true); return; }
     if (name === "back") this.nav.back();
-    else if (name === "settings") this.openSettings();
+    else if (name === "settings") this.openSettings(cx);
     else if (name === "agents") this.openAgents();
     else if (name === "filter") this.openFilters(false);
     else if (name === "plus") this.newIssue(null, cx);

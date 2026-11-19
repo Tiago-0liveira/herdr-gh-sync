@@ -58,6 +58,7 @@ export const tabs = {
   registerBoardTab() {
     const f = focused();
     if (!f?.space || !f?.tab || !panes().some((p) => p.tab === f.tab && p.mod === "herdr-gh-sync" && p.terminal == null)) return;
+    this.boardTabId = f.tab; // the hgs-pane gear's settings:<tab> command names it (commandAction)
     const reg = shared(BOARDS_KEY) ?? {};
     if (reg[f.space] !== f.tab) setShared(BOARDS_KEY, { ...reg, [f.space]: f.tab });
   },

@@ -191,10 +191,12 @@ export function copyRole(initArg, propsFn) {
  */
 export function openAction(id) { return { name: `herdr-gh-sync.open:${id}` }; }
 
-/** A nextCommand() string → what this copy does with it, or null. Only the panel and board copies open issues. */
-export function commandAction(cmd, role) {
+/** A nextCommand() string → what this copy does with it, or null. Only the panel and board copies open issues.
+ *  me.tab: the board copy's own tab; "settings:<tab>" (the hgs-pane title bar's gear) opens Settings only there. */
+export function commandAction(cmd, role, me = {}) {
   const c = parseCommand(cmd);
   if (c.name === "focus") return { kind: "focus" };
+  if (c.name === "settings") return role === "board" && me.tab && c.issue === me.tab ? { kind: "settings" } : null;
   if (c.name === "board") return role === "main" ? { kind: "boardTab" } : null;
   if (c.name === "view") return role === "board" && (c.issue === "table" || c.issue === "board") ? { kind: "boardView", view: c.issue } : null;
   if (c.name === "filter") return (role === "main" || role === "board") && ["assignee", "label", "worker", "state"].includes(c.issue) ? { kind: "filterMenu", menu: c.issue } : null;

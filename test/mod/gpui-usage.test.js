@@ -22,3 +22,15 @@ test("views that start timers or fetches always get cx", () => {
     .map((line, i) => (/this\.(settingsEl|issueEl)\(\s*s\s*,\s*[A-Za-z]+\s*\)/.test(line) ? `${f.slice(root.length + 1)}:${i + 1}` : null)).filter(Boolean));
   expect(bad).toEqual([]);
 });
+
+// openSettings() pushed the Settings view without cx.notify(), so the Board tab's gear opened Settings
+// only after some other action redrew the pane (author, 19 Nov). It must take cx and redraw.
+test("openSettings redraws: it takes cx, notifies, and every caller passes cx", () => {
+  const root = join(import.meta.dir, "../../mod");
+  const src = files(root).map((f) => [f.slice(root.length + 1), readFileSync(f, "utf8")]);
+  const def = src.map(([, t]) => /\n  openSettings\((\w*)\)\s*\{([\s\S]*?)\n  \}/.exec(t)).find(Boolean);
+  expect(def?.[1]).toBe("cx");
+  expect(def?.[2]).toContain("cx?.notify()");
+  const bare = src.flatMap(([f, t]) => t.split("\n").map((l, i) => (/this\.openSettings\(\s*\)/.test(l) ? `${f}:${i + 1}` : null)).filter(Boolean));
+  expect(bare).toEqual([]);
+});
