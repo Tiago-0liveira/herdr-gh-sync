@@ -4,3 +4,4 @@ gh-token
 .env
 .superpowers/
 .dev-hub/
+.claude/worktrees/
