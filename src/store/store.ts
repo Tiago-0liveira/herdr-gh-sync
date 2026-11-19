@@ -115,6 +115,7 @@ export class Store {
       fields: this.fieldsOf(r.id), comments: this.commentsOf(r.id), links: r.node_id ? this.linksTouching("links", r.node_id) : [],
       prs: JSON.parse(r.prs) as GhPr[], author: r.author, createdAt: r.created_at, updatedAt: r.updated_at,
       statusChangedAt: r.status_changed_at, claim: r.claim ? (JSON.parse(r.claim) as Claim) : null, sync: this.syncOf(r),
+      ...(r.gone ? { gone: r.gone } : {}),
     };
   }
 

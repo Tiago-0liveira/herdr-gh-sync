@@ -66,6 +66,8 @@ export interface HubIssue {
   fields: FieldMap; comments: HubComment[]; links: Link[]; prs: GhPr[];
   author: string; createdAt: string; updatedAt: string; statusChangedAt: string | null;
   claim: Claim | null; sync: IssueSync;
+  /** Set when the issue left the board (deleted, transferred out, removed from the Project); it stays in history. */
+  gone?: string;
 }
 
 export interface SyncStatus {

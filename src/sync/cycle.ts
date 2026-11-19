@@ -244,7 +244,7 @@ export async function runCycle(deps: CycleDeps, opts: { force?: boolean; dryRun?
 // ---------------------------------------------------------------------------- pull
 
 /** Applies one snapshot to the store. Returns the hub id, or null when the issue is not ours. */
-function pullOne(deps: CycleDeps, s: GhIssue, publish: (t: any, id: string, by?: string | null) => void, log: (l: Record<string, unknown>) => void, report: CycleReport): string | null {
+export function pullOne(deps: Pick<CycleDeps, "store" | "hubLogin">, s: GhIssue, publish: (t: any, id: string, by?: string | null) => void, log: (l: Record<string, unknown>) => void, report: CycleReport): string | null {
   const { store, hubLogin } = deps;
   let hub = store.findByNode(s.nodeId);
   if (!hub) {
