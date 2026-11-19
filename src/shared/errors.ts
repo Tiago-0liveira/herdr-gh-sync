@@ -23,3 +23,11 @@ export class GitHubError extends Error {
 export class BusyError extends Error {
   constructor(message: string) { super(message); this.name = "BusyError"; }
 }
+/** A hub API error as a client sees it. */
+export class HttpError extends Error {
+  constructor(public status: number, public body: Record<string, unknown>) { super(String(body.error ?? `HTTP ${status}`)); this.name = "HttpError"; }
+}
+/** Bad command-line usage. */
+export class UsageError extends Error {
+  constructor(message: string) { super(message); this.name = "UsageError"; }
+}
