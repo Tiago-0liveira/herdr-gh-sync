@@ -1,0 +1,115 @@
+// The Board tab copy (props.board): header rows, the main view (columns, or the table of §6a), the
+// in-tab detail pane at ≥ 1100, and the issue in place below that (pane-design.md §6, §6a, §7).
+// Mixed into the Pane class; the decisions are in ./lib/board-tab.js and ./lib/layout.js.
+import { boardBody, boardHeaderView } from "./lib/board-tab.js";
+import { screenFor, bannerView, isEmptyResult } from "./lib/view.js";
+import { boardRows } from "./lib/nav.js";
+import { screenBreakpoint, heightMode, columns as columnWidth } from "./lib/layout.js";
+import { issueId } from "./lib/format.js";
+import { style, v_flex, h_flex, div } from "./ui/kit.js";
+import { boardHeader, boardBackHeader, detailHeader } from "./ui/header.js";
+import { banners } from "./ui/banner.js";
+import { columns } from "./ui/columns.js";
+import * as states from "./ui/states.js";
+
+export const boardTab = {
+  renderBoardTab(cx) {
+    const s = style(this.styleOverride);
+    this.styleNow = s;
+    this.takePicks(cx);
+    const L = this.layoutInfo();
+    const view = this.nav.top();
+    const screen = screenFor({ connection: this.connection, hasSnapshot: this.model.hasSnapshot, view });
+    const sync = this.model.sync;
+    const title = this.model.meta?.project?.title || "herdr-gh-sync";
+    let root = v_flex().id("root").size_full().min_h(0).overflow_hidden().bg(s.t.background).text_color(s.r.text).text_size(s.ts(13))
+      .on_size_change((size, cx) => { this.size = size; cx.notify(); })
+      .track_focus(this.handle)
+      .on_mouse_down("left", () => this.handle.focus())
+      .on_key_down((e, cx) => this.onKey(e, cx));
+    const bannerList = this.model.hasSnapshot ? bannerView(sync, this.connection, L.h, { copyAt: this.copyAt, retryIn: this.retryIn }) : [];
+    const bannersH = bannerList.reduce((n, b) => n + (b.oneLine ? 28 : 52), 0);
+    if (view.kind === "settings") {
+      return root.child(boardBackHeader(s, "Settings", { onBack: (e, cx) => { this.nav.back(); cx.notify(); } })).child(this.settingsEl(s, L));
+    }
+    if (screen !== "board" && screen !== "issue") return root.child(boardHeader(s, boardHeaderView({ w: L.w, title, count: 0, sync: null, now: this.now }), this.boardHeaderOpts())).child(this.body(s, screen, L, { used: 48 }, cx));
+    const b = boardBody({ w: L.w, view, detailId: this.detailId ?? null });
+    if (b.kind === "issue") {
+      const i = this.model.issue(b.id);
+      const text = i ? `${issueId(i)} ${i.fields.title ?? ""}` : b.id;
+      const IL = { ...L, h: L.h - 40 - bannersH, bp: screenBreakpoint(L.w, "board", "issue") };
+      return root.child(boardBackHeader(s, text, { onBack: (e, cx) => { this.nav.back(); cx.notify(); } }))
+        .child(banners(s, bannerList))
+        .child(v_flex().flex_1().min_h(0).child(this.issueEl(s, IL, b.id)));
+    }
+    const hv = boardHeaderView({ w: L.w, title, count: this.model.all().length, sync, now: this.now });
+    const used = 48 + (hv.wrap ? 76 : 40) + bannersH;
+    const main = this.boardMainEl(s, { ...L, w: b.mainWidth, h: L.h - used, detail: !!b.detail }, cx);
+    let bodyRow = h_flex().flex_1().min_h(0).w_full().items_start().child(v_flex().h(L.h - used).flex_1().min_w(0).child(main));
+    if (b.detail) bodyRow = bodyRow.child(this.detailEl(s, b.detail, L.h - used));
+    return root.child(boardHeader(s, hv, this.boardHeaderOpts()))
+      .child(this.filterBarEl(s, { ...L, bp: "board" }, { tab: true, searchW: hv.searchW, wrap: hv.wrap }))
+      .child(banners(s, bannerList))
+      .child(bodyRow);
+  },
+
+  boardHeaderOpts() {
+    return {
+      agentsCount: this.model.myClaims().length, switcher: this.viewSwitchEl?.(),
+      onAgents: () => this.openAgents(), onNew: (e, cx) => this.newIssue?.(null, cx), onSettings: () => this.openSettings(),
+    };
+  },
+
+  /** Columns (or the table, Task 6a) at the main area's width. */
+  boardMainEl(s, M, cx) {
+    if (isEmptyResult(this.model.sections(this.filters), this.filters)) {
+      return states.emptySearch(s, this.filters.q, (_e, cx) => { this.search.set_value(""); this.setFilters({ ...this.filters, q: "" }); cx.notify(); }, (_e, cx) => { this.search.set_value(""); this.setFilters({}); cx.notify(); });
+    }
+    if (this.tableEl && this.boardViewKind?.() === "table") return this.tableEl(s, M, cx);
+    this.rows = boardRows(this.model.sections(this.filters ?? {}), new Set());
+    const cols = this.columnItems(), cw = columnWidth(M.w, cols.length, { min: M.detail ? 200 : 220 });
+    return columns(s, cols, {
+      width: cw.width, scroll: cw.scroll, height: Math.max(80, M.h),
+      onOpen: (id, e, cx) => this.openFromTab(id, e, cx), onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx),
+      onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); },
+      onNew: (status, cx) => this.newIssue?.(status, cx), onMore: (status, cx) => { this.expanded.add(status); cx.notify(); },
+    });
+  },
+
+  detailEl(s, d, h) {
+    const w = d.width;
+    const IL = { w, h: h - 40, bp: screenBreakpoint(w, "split", "issue"), hm: heightMode(h - 40) };
+    return v_flex().id("detail").w(w).h(h).flex_none().border_l(1).border_color(s.r.divider)
+      .child(detailHeader(s, this.issueHeader(d.id, IL), {
+        onPanel: () => this.openInPanel(d.id), onMore: (e, cx) => this.rowMenu?.(d.id, e, cx),
+        onClose: (e, cx) => { this.detailId = null; cx.notify(); },
+      }))
+      .child(v_flex().flex_1().min_h(0).child(this.issueEl(s, IL, d.id)));
+  },
+
+  /** A click on a card or row: the detail pane at ≥ 1100, else the issue in place; ⇧ opens it beside. */
+  openFromTab(id, e, cx) {
+    if (e?.modifiers?.shift) { this.open(id, cx, true); return; }
+    this.nav.board.selection = id;
+    this.model.clearFresh(id);
+    if (this.layoutInfo().w >= 1100) { this.detailId = id; cx.notify(); return; }
+    this.open(id, cx);
+  },
+
+  /** Board tab keys handled before the shared board keys; false lets them through. */
+  boardTabKey(view, a, cx) {
+    if (view.kind !== "board") return false;
+    const sel = this.nav.board.selection;
+    if (a === "open" && sel && !sel.startsWith("§")) { this.openFromTab(sel, null, cx); return true; }
+    if (a === "escape" && this.detailId) { this.detailId = null; return true; }
+    if (a === "toggleView" && this.toggleBoardView) { this.toggleBoardView(); return true; }
+    return false;
+  },
+
+  /** After a move: the detail pane follows the selection. */
+  followSelection() {
+    const sel = this.nav.board.selection;
+    if (this.detailId && sel && !sel.startsWith("§")) this.detailId = sel;
+  },
+};
+

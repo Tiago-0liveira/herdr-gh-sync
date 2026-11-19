@@ -14,10 +14,10 @@ export function heightMode(h) {
 }
 
 /** Board column width: clamp(floor((w − 16 − 8·(n−1)) / n), 220, 300); too many → 240 and scroll. */
-export function columns(w, n) {
+export function columns(w, n, { min = 220 } = {}) {
   const gaps = 16 + 8 * (n - 1);
-  if (n * 220 + gaps > w) return { width: 240, scroll: true };
-  return { width: Math.max(220, Math.min(300, Math.floor((w - gaps) / n))), scroll: false };
+  if (n * min + gaps > w) return { width: 240, scroll: true };
+  return { width: Math.max(min, Math.min(300, Math.floor((w - gaps) / n))), scroll: false };
 }
 
 export const DROP_ORDER = ["labels", "parent", "age", "size", "progress", "priority", "worker", "avatar"];

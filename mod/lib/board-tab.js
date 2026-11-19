@@ -1,4 +1,31 @@
 // The Issues button beside the tab bar and the one-per-space Board tab (pane-design.md §2).
+import { detailPane } from "./layout.js";
+import { cycleStrip } from "./format.js";
+
+/** The Board tab's body: the issue in place (below 1100), or the main view with the detail pane beside it. */
+export function boardBody({ w, view, detailId }) {
+  if (view.kind === "issue") return { kind: "issue", id: view.id };
+  if (view.kind === "settings") return { kind: "settings" };
+  const width = detailId ? detailPane(w) : null;
+  return { kind: "main", detail: width ? { id: detailId, width } : null, mainWidth: w - (width ?? 0) };
+}
+
+/** Header rows 1-2 of the Board tab (design §6, §6a). */
+export function boardHeaderView({ w, title, count, sync, now }) {
+  const wide = w >= 1100;
+  return {
+    title, count: wide ? `${count} ${count === 1 ? "issue" : "issues"}` : null,
+    cycle: sync ? cycleStrip(sync, wide ? "board" : "narrow", now) : null,
+    searchW: wide ? 320 : w >= 800 ? 240 : 180, wrap: w < 760,
+  };
+}
+
+/** The panel copy's side of "Open in panel": a new nonce means push that issue. */
+export function takeOpen(value, seenNonce, now = Date.now()) {
+  if (!value || value.issue == null || value.nonce == null || value.nonce === seenNonce) return null;
+  if (value.at != null && now - value.at > 10_000) return null; // left over from before this copy started
+  return { id: String(value.issue), nonce: value.nonce };
+}
 
 /** The pane's id in the layout's panel-body stack (scripts/layout-transform.ts puts it there). */
 export const PANEL_CHILD = "issues";

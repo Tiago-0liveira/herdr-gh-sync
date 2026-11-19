@@ -30,9 +30,10 @@ import { TextPopup, NewIssueDialog } from "./ui/editors.js";
 import { actions } from "./actions.js";
 import { myAgents, myAgentsHeight } from "./ui/agents.js";
 import { settingsPane } from "./ui/settings.js";
-import { ButtonCopy, tabs } from "./tabs.js";
+import { ButtonCopy, tabs, OPEN_KEY } from "./tabs.js";
+import { boardTab } from "./boardtab.js";
 import { issuesButton } from "./ui/button.js";
-import { buttonView } from "./lib/board-tab.js";
+import { buttonView, takeOpen } from "./lib/board-tab.js";
 
 /** on_size_change reports logical px; Task 1 could not measure zoom (see the plan's Deviations). */
 const WIDTH_INCLUDES_ZOOM = true;
@@ -81,6 +82,7 @@ class Pane extends View {
         const a = commandAction(await nextCommand(), this.role);
         if (a?.kind === "focus") this.handle?.focus();
         else if (a?.kind === "boardTab") this.openBoardTab();
+        else if (a?.kind === "open" && this.role === "board" && this.layoutInfo().w >= 1100) { this.nav.board.selection = a.id; this.detailId = a.id; this.handle.focus(); }
         else if (a?.kind === "open") { this.nav.push({ kind: "issue", id: a.id }); this.handle.focus(); }
         cx.notify();
       }
@@ -242,6 +244,7 @@ class Pane extends View {
     if (this.role === "menu" || this.role === "dialog") return this.popup.render(style());
     if (this.role === "button") return this.button.render();
     if (checking() && this.role === "main") return this.gallery(cx);
+    if (this.role === "board") return this.renderBoardTab(cx);
     return this.renderPane(cx);
   }
 
@@ -269,6 +272,13 @@ class Pane extends View {
       shot(340, 700, { kind: "issue", id: "12" }, "live", () => { this.styleOverride = { win98: true }; }),
       shot(340, 400, null, "signedOut"), shot(340, 400, null, "refused"), shot(340, 400, null, "live", () => { this.filters = { q: "zzz" }; }),
     ];
+    const tab = (width, height, view, detailId = null) => {
+      this.size = { width, height }; this.nav = createNav(); if (view) this.nav.push(view); this.role = "board"; this.detailId = detailId;
+      const el = v_flex().w(width).h(height).flex_none().child(this.renderBoardTab(cx));
+      this.role = "main"; this.detailId = null;
+      return el;
+    };
+    panes.push(tab(1500, 800, null, "108"), tab(900, 700, null), tab(900, 700, { kind: "issue", id: "13" }));
     Object.assign(this, keep);
     const s = style();
     const buttons = [{ panelShown: true, active: "issues", connection: "live" }, { needsYou: 2, connection: "live" }, { connection: "unreachable" }]
@@ -280,6 +290,7 @@ class Pane extends View {
     const s = style(this.styleOverride);
     this.styleNow = s;
     this.takePicks(cx);
+    if (this.role === "main") this.takeOpenRequest();
     const L = this.layoutInfo();
     const view = this.nav.top();
     const screen = screenFor({ connection: this.connection, hasSnapshot: this.model.hasSnapshot, view });
@@ -304,6 +315,14 @@ class Pane extends View {
       .when(screen === "board" && (L.bp === "narrow" || L.hm === "tiny") && (this.searchOpen || this.filters.q), (x) => x.child(this.filterBarEl(s, L)))
       .child(this.body(s, screen, L, { used: 44 + (h.cycle === "strip" ? 28 : 0) + bannerList.reduce((n, b) => n + (b.oneLine ? 28 : 52), 0) + (screen === "board" ? this.filterBarH(L) : 0) + (screen === "board" ? myAgentsHeight(agentsV) : 0) }, cx))
       .when(screen === "board" && this.role === "main", (x) => { const el = myAgents(s, agentsV, { onOpen: (id, cx) => this.open(id, cx), onPopup: () => this.openAgents() }); return el ? x.child(el) : x; });
+  }
+
+  /** "Open in panel" from a Board tab: push that issue here (once per request). */
+  takeOpenRequest() {
+    const o = takeOpen(shared(OPEN_KEY), this.openSeen);
+    if (!o) return;
+    this.openSeen = o.nonce;
+    if (this.nav.top().kind !== "issue" || this.nav.top().id !== o.id) this.nav.push({ kind: "issue", id: o.id });
   }
 
   agentsView(L) { return myAgentsView(this.model.myClaims(), agents(), this.hostnames, { now: this.now, bp: L.bp, hm: L.hm }); }
@@ -347,8 +366,8 @@ class Pane extends View {
     return 40 + chips;
   }
 
-  filterBarEl(s, L) {
-    return filterBar(s, {
+  filterBarEl(s, L, extra = {}) {
+    return filterBar(s, { ...extra,
       bp: L.bp, hm: L.hm, input: this.search, q: this.filters.q, searchFocused: this.searchFocused,
       chips: filterChips(this.filters), groups: filterGroups(this.model.meta, this.model.all(), this.filters),
       onFocus: () => this.search.focus(),
@@ -419,7 +438,9 @@ class Pane extends View {
       this.search.set_value(""); this.setFilters({ ...this.filters, q: "" }); this.searchOpen = false; this.searchFocused = false; this.handle.focus();
       cx.stop_propagation(); cx.notify(); return;
     }
+    if (this.role === "board" && this.boardTabKey(view, a, cx)) { cx.stop_propagation(); cx.notify(); return; }
     if (this.boardKey(view, a, cx) === false) return;
+    if (this.role === "board") this.followSelection();
     cx.stop_propagation();
     cx.notify();
   }
@@ -516,8 +537,8 @@ class Pane extends View {
     cx.notify();
   }
 
-  issueEl(s, L) {
-    const id = this.nav.top().id, i = this.model.issue(id);
+  issueEl(s, L, id = this.nav.top().id) {
+    const i = this.model.issue(id);
     if (!i) return states.stateBlock(s, { icon: "search", heading: `Issue ${id} isn't on the board`, text: "It may have left the Project or been deleted on GitHub." });
     const { el, commentIndex } = issueBody(s, this.issueData(i, L), {
       scroll: this.ivScroll,
@@ -581,5 +602,5 @@ class Pane extends View {
   }
 }
 
-Object.assign(Pane.prototype, actions, tabs);
+Object.assign(Pane.prototype, actions, tabs, boardTab);
 export default Pane;

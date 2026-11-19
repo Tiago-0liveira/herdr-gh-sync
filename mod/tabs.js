@@ -64,7 +64,7 @@ export const tabs = {
 
   /** "Open in panel" from the Board tab: show the Issues panel and push the issue there. */
   openInPanel(id) {
-    setShared(OPEN_KEY, { issue: id, nonce: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` });
+    setShared(OPEN_KEY, { issue: id, at: Date.now(), nonce: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` });
     run("layout.select", { stack: "panel-body", child: PANEL_CHILD });
     run("layout.show", { id: "panel" });
   },
