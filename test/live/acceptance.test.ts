@@ -114,14 +114,15 @@ describe.skipIf(!LIVE)("live acceptance (sandbox)", () => {
   }, 60_000);
 
   test("one hub comment shows 'via hub' once", async () => {
-    const c = store.addComment("8", "live acceptance check, removed by the test", "tiago");
+    // The hub user is the author's own login: `**@<user> via hub:**` is a real @-mention on GitHub, and no one else may be pinged.
+    const c = store.addComment("8", "live acceptance check, removed by the test", hubLogin);
     await cycle();
     const posted = (await fresh(8)).comments.filter((x) => x.body.includes(`<!-- hub:c${c.id} -->`));
     expect(posted).toHaveLength(1);
-    expect(posted[0]!.body.startsWith("**@tiago via hub:** ")).toBe(true);
+    expect(posted[0]!.body.startsWith(`**@${hubLogin} via hub:** `)).toBe(true);
     await cycle(); // a retry would show here
     expect((await fresh(8)).comments.filter((x) => x.body.includes(`<!-- hub:c${c.id} -->`))).toHaveLength(1);
-    store.deleteComment(c.id, "tiago"); // restore
+    store.deleteComment(c.id, hubLogin); // restore
     await cycle();
     expect((await fresh(8)).comments.some((x) => x.body.includes(`<!-- hub:c${c.id} -->`))).toBe(false);
   }, 60_000);
