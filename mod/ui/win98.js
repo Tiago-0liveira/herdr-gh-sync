@@ -2,8 +2,10 @@
 // border_r/b divs in whole device pixels. Colors come from the win98 theme's tokens.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
+import { shared } from "herdr";
 
-const unit = (s) => (n) => n / s.zoom;
+/** Whole device pixels, as win98/kit.js's unit(): n × scale ÷ zoom. */
+const unit = (s) => { const k = (shared("win98.scale") === 2 ? 2 : 1) / s.zoom; return (n) => n * k; };
 
 /** A white `input` well with a 1 px sunken edge: top/left `border`, bottom/right `input`. */
 export function wellIn(s, el) {

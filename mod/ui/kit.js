@@ -9,10 +9,11 @@ import { wellIn, raised } from "./win98.js";
 const OWN = new Set(["filter", "git-pull-request", "link", "ban", "more", "key", "unplug", "corner-down-right", "pause-circle"]);
 export const iconPath = (name) => (OWN.has(name) ? `mods/herdr-gh-sync/icons/${name}.svg` : name === "agent" ? "icons/agent.svg" : `mods/workspace-chrome/${name}.svg`);
 
-export function style() {
+/** over: { win98 } forces the win98 look (the check's gallery draws it in any theme). */
+export function style(over = {}) {
   const t = theme(), st = settings() ?? {};
   const themeName = typeof st.theme === "string" ? st.theme : layout()?.theme;
-  const win98 = isWin98({ layoutName: layout()?.theme === "win98" ? "win98" : null, themeName: typeof themeName === "string" ? themeName : null });
+  const win98 = over.win98 ?? isWin98({ layoutName: layout()?.theme === "win98" ? "win98" : null, themeName: typeof themeName === "string" ? themeName : null });
   const zoom = Number(st.zoom) || 1;
   return {
     t, r: roles(t, win98), win98, zoom,

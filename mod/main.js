@@ -254,7 +254,7 @@ class Pane extends View {
       this.connection = connection;
       extra();
       const el = v_flex().w(width).h(height).flex_none().child(this.renderPane(cx));
-      this.filters = {}; this.editor = null; this.stale = null;
+      this.filters = {}; this.editor = null; this.stale = null; this.styleOverride = undefined;
       return el;
     };
     const panes = [
@@ -264,6 +264,8 @@ class Pane extends View {
       shot(340, 800, { kind: "issue", id: "108" }, "live", () => { this.editor = this.sampleEditors[0]; }),
       shot(960, 700, { kind: "issue", id: "13" }, "live", () => { this.editor = this.sampleEditors[1]; this.stale = this.sampleStale; }),
       shot(340, 600, { kind: "issue", id: "108" }, "unreachable"),
+      shot(340, 800, null, "live", () => { this.styleOverride = { win98: true }; }), shot(1200, 600, null, "live", () => { this.styleOverride = { win98: true }; }),
+      shot(340, 700, { kind: "issue", id: "12" }, "live", () => { this.styleOverride = { win98: true }; }),
       shot(340, 400, null, "signedOut"), shot(340, 400, null, "refused"), shot(340, 400, null, "live", () => { this.filters = { q: "zzz" }; }),
     ];
     Object.assign(this, keep);
@@ -272,7 +274,7 @@ class Pane extends View {
   }
 
   renderPane(cx) {
-    const s = style();
+    const s = style(this.styleOverride);
     this.styleNow = s;
     this.takePicks(cx);
     const L = this.layoutInfo();

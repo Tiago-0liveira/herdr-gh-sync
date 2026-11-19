@@ -2,7 +2,7 @@
 // sub-issues, links, linked PRs (read-only), comments, and the composer pinned at the bottom.
 import { TextView } from "gpui-base";
 import { alpha } from "../lib/tokens.js";
-import { div, h_flex, v_flex, icon, kicker, statusDot, idText, syncGlyph, workerChip, button, bang, syncBadge } from "./kit.js";
+import { div, h_flex, v_flex, icon, kicker, statusDot, idText, syncGlyph, workerChip, button, bang, syncBadge, well } from "./kit.js";
 import { fieldsBlock } from "./fields.js";
 import { commentEl } from "./comments.js";
 
@@ -18,9 +18,10 @@ function notice(s, n, o) {
   if (n.theirs != null && n.theirs !== "") body = body.child(div().mt(4).px(8).py(6).rounded(s.rad(6)).bg(s.r.rowHover).text_color(s.r.text).whitespace_normal().max_h(120).overflow_hidden().child(String(n.theirs)));
   if (n.link) body = body.child(div().id(`nl-${n.kind}-${n.field}`).text_color(s.t.accent).cursor_pointer().hover((x) => x.text_color(s.r.text)).on_click((e, cx) => n.link.onClick(e, cx)).child(n.link.text));
   if (n.actions) body = body.child(h_flex().pt(4).gap(8).children(n.actions.map((a) => button(s, a.id, a.text, a.onClick, { kind: a.kind }))));
-  return h_flex().id(`notice-${n.kind}-${n.field ?? ""}`).p(10).gap(9).items_start().rounded(s.rad(8)).bg(s.win98 ? s.t.input : alpha(color, 10)).border_1().border_color(alpha(color, 35))
-    .child(n.kind === "error" ? bang(s) : icon(s, n.kind === "conflict" ? "git-compare" : "git-compare", 14, fg))
+  const el = h_flex().id(`notice-${n.kind}-${n.field ?? ""}`).p(10).gap(9).items_start().rounded(s.rad(8)).bg(s.win98 ? s.t.input : alpha(color, 10)).when(!s.win98, (x) => x.border_1().border_color(alpha(color, 35)))
+    .child(n.kind === "error" ? bang(s) : icon(s, "git-compare", 14, fg))
     .child(body);
+  return well(s, el);
 }
 
 const sectionKicker = (s, text, right) => h_flex().h(30).items_end().pb(6).gap(8).child(kicker(s, text)).child(div().flex_1()).when(Boolean(right), (x) => x.child(right));
@@ -89,7 +90,7 @@ export function issueBody(s, d, o) {
   kids.push(div().h(12));
   let scroll = v_flex().id("iv-scroll").flex_1().min_h(0).px(wide ? 20 : 14).overflow_y_scrollbar().children(kids);
   if (o.scroll) scroll = scroll.track_scroll(o.scroll);
-  let main = v_flex().flex_1().min_w(wide ? 360 : 0).min_h(0).child(scroll).when(Boolean(d.composer), (x) => x.child(d.composer));
+  let main = v_flex().flex_1().min_w(wide ? 360 : 0).min_h(0).child(s.win98 ? div().flex_1().min_h(0).m(4).child(well(s, scroll.size_full())) : scroll).when(Boolean(d.composer), (x) => x.child(d.composer));
   if (!wide) return { el: main, commentIndex };
   const side = v_flex().id("iv-side").w(280).flex_none().h_full().border_l(1).border_color(s.r.divider).px(14).py(8).overflow_y_scrollbar()
     .child(fieldsBlock(s, iv.fields, { layout: "sidebar", editable: iv.editable, onEdit: o.onField }))
