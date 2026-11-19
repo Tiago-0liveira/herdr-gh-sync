@@ -1,0 +1,192 @@
+import { test, expect } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Store } from "../../src/store/store.ts";
+import { StaleVersionError, ForbiddenError } from "../../src/shared/errors.ts";
+import { ghIssue } from "../fakes/factory.ts";
+
+function seeded(now = () => new Date("2026-11-19T10:00:00Z")) {
+  const s = new Store(":memory:", { now });
+  s.upsertFromGitHub(ghIssue(12, { projectFields: { Status: "Ready" } }), { asBase: true });
+  return s;
+}
+
+test("edit with stale version throws StaleVersionError carrying the current issue", () => {
+  const s = seeded();
+  expect(s.getIssue("12")!.version).toBe(1);
+  let err: unknown;
+  try { s.editIssue("12", { title: "x" }, "tiago", 0); } catch (e) { err = e; }
+  expect(err).toBeInstanceOf(StaleVersionError);
+  expect((err as StaleVersionError).current.version).toBe(1);
+});
+
+test("edit queues one pending change per field and writes history with the user", () => {
+  const s = seeded();
+  const i = s.editIssue("12", { title: "New", Status: "Done" }, "tiago", 1);
+  expect(i.version).toBe(2);
+  expect(i.fields.title).toBe("New");
+  const ch = s.pendingChanges();
+  expect(ch.map((c) => [c.issue, c.field, c.value, c.user, c.state])).toEqual([
+    ["12", "title", "New", "tiago", "pending"], ["12", "Status", "Done", "tiago", "pending"]]);
+  const h = s.history("12").filter((x) => x.source === "hub");
+  expect(h.map((x) => [x.field, x.old, x.new, x.user])).toEqual([["title", "Issue 12", "New", "tiago"], ["Status", "Ready", "Done", "tiago"]]);
+});
+
+test("an edit that changes nothing queues nothing and keeps the version", () => {
+  const s = seeded();
+  expect(s.editIssue("12", { title: "Issue 12" }, "tiago", 1).version).toBe(1);
+  expect(s.pendingChanges()).toEqual([]);
+});
+
+test("hub-born ids are L-1, L-2 and never reused after delete", () => {
+  const s = seeded();
+  expect(s.createIssue({ title: "a" }, "tiago").id).toBe("L-1");
+  expect(s.createIssue({ title: "b" }, "tiago").id).toBe("L-2");
+  s.deleteLocal("L-2");
+  expect(s.createIssue({ title: "c" }, "tiago").id).toBe("L-3");
+});
+
+test("createIssue sets Created by to the hub user", () => {
+  const s = seeded();
+  const i = s.createIssue({ title: "a" }, "jma");
+  expect(i.fields["Created by"]).toBe("jma");
+  expect(i.author).toBe("jma");
+  expect(s.pendingChanges().map((c) => c.field)).toEqual(["create"]);
+  expect(i.sync.state).toBe("pending");
+});
+
+test("only the author can edit or delete a hub comment", () => {
+  const s = seeded();
+  const c = s.addComment("12", "hello", "tiago");
+  expect(() => s.editComment(c.id, "x", "jma")).toThrow(ForbiddenError);
+  expect(() => s.deleteComment(c.id, "jma")).toThrow(ForbiddenError);
+  expect(s.editComment(c.id, "hi", "tiago").body).toBe("hi");
+  s.deleteComment(c.id, "tiago");
+  expect(s.getIssue("12")!.comments[0]!.deleted).toBe(true);
+  expect(s.pendingChanges().filter((x) => x.field === "comment").map((x) => (x.value as any).op)).toEqual(["create", "edit", "delete"]);
+});
+
+test("a GitHub comment cannot be edited by a hub user", () => {
+  const s = new Store(":memory:");
+  s.upsertFromGitHub(ghIssue(12, { comments: [{ id: 5, nodeId: "IC_5", author: "Tiago-0liveira", body: "gh", createdAt: "2026-11-19T08:00:00Z", updatedAt: "2026-11-19T08:00:00Z" }] }), { asBase: true });
+  const c = s.getIssue("12")!.comments[0]!;
+  expect(() => s.editComment(c.id, "x", "tiago")).toThrow(ForbiddenError);
+});
+
+test("GitHub-deleted comment is kept and marked deleted", () => {
+  const s = new Store(":memory:");
+  const cm = (id: number) => ({ id, nodeId: `IC_${id}`, author: "x", body: `c${id}`, createdAt: "2026-11-19T08:00:00Z", updatedAt: "2026-11-19T08:00:00Z" });
+  s.upsertFromGitHub(ghIssue(12, { comments: [cm(1), cm(2)] }), { asBase: true });
+  const r = s.syncComments("12", [cm(1)], "hub-bot");
+  expect(r.deleted).toHaveLength(1);
+  const cs = s.getIssue("12")!.comments;
+  expect(cs).toHaveLength(2);
+  expect(cs.find((c) => c.ghId === 2)!.deleted).toBe(true);
+});
+
+test("syncState is pending while a change is queued, synced after markChanges(pushed) + setBase", () => {
+  const s = seeded();
+  s.editIssue("12", { Status: "Done" }, "tiago", 1);
+  const i = s.getIssue("12")!;
+  expect(i.sync.state).toBe("pending");
+  expect(i.sync.pendingFields).toEqual(["Status"]);
+  const ids = s.pendingChanges().map((c) => c.id);
+  s.markChanges(ids, "pushed");
+  s.setBase("12", "Status", "Done");
+  s.touchMatched("12");
+  const j = s.getIssue("12")!;
+  expect(j.sync.state).toBe("synced");
+  expect(j.sync.matchedAt).toBe("2026-11-19T10:00:00.000Z");
+  expect(s.base("12", "Status")).toBe("Done");
+});
+
+test("store survives reopen: pending queue is still there", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hgs-store-"));
+  const path = join(dir, "hub.sqlite");
+  const a = new Store(path);
+  a.upsertFromGitHub(ghIssue(3), { asBase: true });
+  a.editIssue("3", { title: "t" }, "tiago", 1);
+  a.close();
+  const b = new Store(path);
+  expect(b.pendingChanges().map((c) => c.field)).toEqual(["title"]);
+  expect(b.getIssue("3")!.fields.title).toBe("t");
+  b.close();
+});
+
+test("filter by status, assignee, label, worker and q (title/body substring, case-insensitive)", () => {
+  const s = new Store(":memory:");
+  s.upsertFromGitHub(ghIssue(1, { title: "Slugify helper", labels: ["bug"], assignees: ["tiago"], projectFields: { Status: "Ready", Worker: "mbp/claude-1" } }), { asBase: true });
+  s.upsertFromGitHub(ghIssue(2, { body: "about SLUGS", labels: ["chore"], projectFields: { Status: "Done" } }), { asBase: true });
+  s.upsertFromGitHub(ghIssue(3, { labels: ["bug"], projectFields: { Status: "Ready" } }), { asBase: true });
+  const ids = (f: Parameters<Store["listIssues"]>[0]) => s.listIssues(f).map((i) => i.id);
+  expect(ids({ status: "Ready" })).toEqual(["1", "3"]);
+  expect(ids({ assignee: "tiago" })).toEqual(["1"]);
+  expect(ids({ label: "bug", status: "Ready" })).toEqual(["1", "3"]);
+  expect(ids({ worker: "mbp/claude-1" })).toEqual(["1"]);
+  expect(ids({ q: "slug" })).toEqual(["1", "2"]);
+});
+
+test("statusChangedAt moves when Status changes from the hub or from GitHub, not on other edits", () => {
+  let t = new Date("2026-11-19T10:00:00Z");
+  const s = new Store(":memory:", { now: () => t });
+  s.upsertFromGitHub(ghIssue(12), { asBase: true });
+  const first = s.getIssue("12")!.statusChangedAt;
+  t = new Date("2026-11-19T11:00:00Z");
+  s.editIssue("12", { title: "x" }, "tiago", 1);
+  expect(s.getIssue("12")!.statusChangedAt).toBe(first);
+  s.editIssue("12", { Status: "Ready" }, "tiago", 2);
+  expect(s.getIssue("12")!.statusChangedAt).toBe("2026-11-19T11:00:00.000Z");
+  t = new Date("2026-11-19T12:00:00Z");
+  s.applyPull("12", { Status: "Done" });
+  expect(s.getIssue("12")!.statusChangedAt).toBe("2026-11-19T12:00:00.000Z");
+});
+
+test("a failed change shows in sync.errors with attempts, firstFailedAt, nextTryAt and permanent", () => {
+  const s = seeded();
+  s.editIssue("12", { Status: "Gone" }, "tiago", 1);
+  s.editIssue("12", { title: "t2" }, "tiago", 2);
+  const [st, ti] = s.pendingChanges();
+  s.markChanges([ti!.id], "pending", "network down", { nextTryAt: "2026-11-19T10:05:00.000Z" });
+  s.markChanges([st!.id], "failed", "unknown option Gone");
+  const e = s.getIssue("12")!.sync;
+  expect(e.state).toBe("error");
+  expect(e.errors).toEqual([
+    { field: "Status", message: "unknown option Gone", attempts: 1, firstFailedAt: "2026-11-19T10:00:00.000Z", nextTryAt: null, permanent: true },
+    { field: "title", message: "network down", attempts: 1, firstFailedAt: "2026-11-19T10:00:00.000Z", nextTryAt: "2026-11-19T10:05:00.000Z", permanent: false },
+  ]);
+  expect(s.pendingChanges().map((c) => c.id)).toEqual([ti!.id]);
+});
+
+test("conflict shows until the issue's next edit or 24 h", () => {
+  let t = new Date("2026-11-19T10:00:00Z");
+  const s = new Store(":memory:", { now: () => t });
+  s.upsertFromGitHub(ghIssue(12), { asBase: true });
+  s.recordConflicts("12", [{ field: "Status", ghValue: "Done", commentId: null }]);
+  expect(s.getIssue("12")!.sync.state).toBe("conflict");
+  expect(s.getIssue("12")!.sync.conflicts[0]!.ghValue).toBe("Done");
+  t = new Date("2026-11-20T10:00:01Z");
+  expect(s.getIssue("12")!.sync.state).toBe("synced");
+  s.recordConflicts("12", [{ field: "Status", ghValue: "Done", commentId: 9 }]);
+  s.editIssue("12", { title: "x" }, "tiago", 1);
+  expect(s.getIssue("12")!.sync.conflicts).toEqual([]);
+});
+
+test("number lookup finds a hub-born issue once it has a GitHub number", () => {
+  const s = new Store(":memory:");
+  const i = s.createIssue({ title: "a" }, "tiago");
+  s.setGitHubIds(i.id, { nodeId: "I_40", number: 40, itemId: "PVTI_40" });
+  expect(s.getIssue("40")!.id).toBe("L-1");
+  expect(s.findByNode("I_40")!.id).toBe("L-1");
+});
+
+test("links touching an issue are returned and setLinks queues one link change", () => {
+  const s = new Store(":memory:");
+  s.upsertFromGitHub(ghIssue(1, { links: [{ kind: "parent", from: "I_1", to: "I_2" }] }), { asBase: true });
+  s.upsertFromGitHub(ghIssue(2, { links: [{ kind: "parent", from: "I_1", to: "I_2" }] }), { asBase: true });
+  expect(s.getLinks("2")).toEqual([{ kind: "parent", from: "I_1", to: "I_2" }]);
+  s.setLinks("2", [], "tiago");
+  expect(s.getLinks("1")).toEqual([]);
+  expect(s.linkBase("I_1")).toEqual([{ kind: "parent", from: "I_1", to: "I_2" }]);
+  expect(s.pendingChanges().map((c) => c.field)).toEqual(["link"]);
+});

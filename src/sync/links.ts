@@ -16,3 +16,9 @@ export function mergeLinks(base: Link[], hub: Link[], gh: Link[]): { result: Lin
   }
   return { result, addToGh, removeFromGh };
 }
+
+/** relates_to has no direction: store it with from < to so both sides report the same link. */
+export function canonLink(l: Link): Link {
+  if (l.kind === "relates_to" && l.from > l.to) return { kind: l.kind, from: l.to, to: l.from };
+  return { kind: l.kind, from: l.from, to: l.to };
+}

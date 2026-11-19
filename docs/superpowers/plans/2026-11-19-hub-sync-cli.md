@@ -461,3 +461,19 @@ Asks for the author's go-ahead before the first run. Budget per run ≤ 150 poin
 | Unit tests: three-way diff, coalescing, every conflict row, marker dedupe | `diff.test.ts` · `coalesce.test.ts` · `links.test.ts` · `markers.test.ts` · `cycle.test.ts` |
 
 Spec decisions this plan makes where the spec is silent (flag in review): Conflict state shows until the next edit or 24 h; permanent vs transient push errors; `start`/`stop` as their own endpoints with Worker = `<token name>/<agent>`; replay buffer of 1000 events; port 7417; hub config file `hub.json`.
+
+## Deviations
+
+Choices made during implementation where the plan was silent, ambiguous, or in conflict with `docs/project-structure.md`.
+
+1. **Task 1 — `check` script.** `project-structure.md` has `check` = typecheck, test, then `herdr-app check mod`. `mod/` belongs to the pane plan and does not exist yet, so `check` is `bun run typecheck && bun run test`; the pane plan adds the `herdr-app check mod` step.
+2. **Task 1 — `bun init` extras** (`index.ts`, `CLAUDE.md`, a stub `README.md`) were deleted; `tsconfig` drops `noUncheckedIndexedAccess` (not required by the structure doc: "strict, noEmit, types: bun").
+3. **Task 1 — coordinator addition:** `src/shared/types.ts` exports `EVENT_TYPES` and `HubEvent["type"]` derives from it. Also added `SyncStatus`, `CycleReport`, `GhPr`, `ProjectFieldOption` and `GitHubError` (`errors.ts`, with `permanent` / `rateLimited`) so later tasks share one definition.
+4. **Task 4 — `Push.field` is `ChangeKind`** (not `FieldName`), because create/close/link/comment pass through as pushes. `coalesce` takes an optional third argument `onDropped(ids)` so changes that drop out at base can be marked pushed.
+5. **Task 5 — conflict comment header.** The Global Constraints quote `Overwritten by hub; GitHub had: ` (trailing space); the Task 5 test expects `Overwritten by hub; GitHub had:` followed by a newline and one line per field. The test wins. Empty values print `(empty)`, lists join with `, `.
+6. **Task 6 — destructive pushes** are `close` changes and `state` → `CLOSED`. Issue deletes and Project removals are not things the hub sends; they are found by reconcile, which has its own > 20 guard (Task 15).
+7. **Task 7 — store imports pure rules.** The plan says the Store consumes `normalize`; the structure doc's rule table allows `src/store` only `src/shared`. Ruling: the store imports the pure, I/O-free `src/sync/fields.ts`, `links.ts` and `markers.ts` (normalize, link canonical form, marker strip/dedupe). Cost if wrong: move those three files under `src/shared`.
+8. **Task 7 — ids.** Issues keep the id they were born with: `"12"` for GitHub issues, `"L-3"` for hub-born ones even after GitHub assigns a number; `getIssue("40")` also finds an issue by GitHub number, so both ids work everywhere.
+9. **Task 7 — link storage.** Links are stored once (node ids; `relates_to` canonicalised with `from < to`) and an issue's links are those touching its node. Links can only be set on issues that already have a GitHub node id (a hub-born issue gets links after its first push); otherwise 422.
+10. **Task 7 — extra Store methods** the plan didn't list but later tasks need: `deleteLocal`, `findByNode`, `setGitHubIds`, `applyPull`, `syncComments`, `recordConflicts`, `touchMatched`, `baseMap`, `linkBase`/`setLinkBase`/`putLinks`, `markGone`, `failPending`, users (`putUser`/`userByHash`/`revokeUser`), `history`. `markChanges(ids, "pending", error, { nextTryAt })` records a transient failure (stays queued); `"failed"` is permanent. Any change with an error makes the issue's sync state `error` (transient ones too, with `permanent: false`).
+11. **Task 7 — Store clock.** `new Store(path, { now })` takes an injected clock for timestamps; the default is the real clock.
