@@ -30,6 +30,8 @@ import { TextPopup, NewIssueDialog } from "./ui/editors.js";
 import { actions } from "./actions.js";
 import { myAgents, myAgentsHeight } from "./ui/agents.js";
 import { settingsPane } from "./ui/settings.js";
+import { PREFS_KEY, parsePrefs, setPref, timed } from "./lib/settings.js";
+import { VERSION } from "./lib/version.js";
 
 /** on_size_change reports logical px; Task 1 could not measure zoom (see the plan's Deviations). */
 const WIDTH_INCLUDES_ZOOM = true;
@@ -307,14 +309,41 @@ class Pane extends View {
   openSettings() {
     this.urlInput.set_value(this.cfg?.hubUrl ?? "");
     this.urlNote = null;
+    this.editingUrl = false;
     this.nav.push({ kind: "settings" });
   }
 
-  settingsEl(s, L) {
+  settingsEl(s, L, cx) {
+    if (cx) this.settingsTicker(cx);
+    const prefs = parsePrefs(shared(PREFS_KEY));
     return settingsPane(s, settingsView({ cfg: this.cfg, meta: this.model.meta, sync: this.model.sync, connection: this.connection, since: this.liveSince, lastEventAt: this.lastEventAt,
-      filters: this.filters, size: this.size, zoom: Number(settings()?.zoom) || 1, configPath: CONFIG(), now: this.now }), {
-      urlInput: this.urlInput, saveNote: this.urlNote,
+      latencyMs: this.latencyMs, filters: this.filters, prefs, configPath: CONFIG(), version: VERSION, now: this.now }), {
+      urlInput: this.urlInput, saveNote: this.urlNote, editingUrl: this.editingUrl || !this.cfg,
+      onEditUrl: (_e, cx) => { this.editingUrl = !this.editingUrl; this.urlNote = null; this.urlInput.set_value(this.cfg?.hubUrl ?? ""); cx.notify(); },
       onSaveUrl: (_e, cx) => this.saveUrl(cx), onLogin: () => this.login(),
+      onPref: (key, value, cx) => { setShared(PREFS_KEY, setPref(prefs, key, value)); cx.notify(); },
+      onResetFilters: (_e, cx) => { this.search.set_value(""); this.setFilters({}); cx.notify(); },
+    });
+  }
+
+  /** While Settings shows: a 1 s data timer for the countdown, and a timed GET /sync (latency) every 15 s. */
+  settingsTicker(cx) {
+    if (this.settingsTimer || checking()) return;
+    let n = 0;
+    this.pollSync(cx);
+    this.settingsTimer = cx.timer.every(1000, (cx) => {
+      if (this.nav.top().kind !== "settings") { this.settingsTimer?.cancel(); this.settingsTimer = null; return; }
+      this.now = Date.now();
+      if (++n % 15 === 0) this.pollSync(cx);
+      cx.notify();
+    });
+  }
+
+  pollSync(cx) {
+    if (!this.api || this.connection !== "live") return;
+    cx.spawn(async (cx) => {
+      try { const r = await timed(() => this.api.sync()); this.latencyMs = r.ms; this.model.sync = r.value; } catch { this.latencyMs = null; }
+      cx.notify();
     });
   }
 
@@ -565,7 +594,7 @@ class Pane extends View {
         onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx), onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); },
       });
       case "issue": return this.issueEl(s, L);
-      default: return this.settingsEl(s, L);
+      default: return this.settingsEl(s, L, cx);
     }
   }
 }

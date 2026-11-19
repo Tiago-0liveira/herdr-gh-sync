@@ -17,7 +17,8 @@ export const SAMPLE_META = {
   ],
   assignable: ["tiago", "jma"], labels: ["bug", "chore"], milestones: ["v0.1"],
 };
-export const SAMPLE_SYNC = { repo: "o/hgs-sandbox", project: "hgs-sandbox", lastCycle: { startedAt: at(40), finishedAt: at(41), durationMs: 900, points: 3, pulled: 1, pushed: 1 }, nextCycleAt: at(46), running: false, queueLength: 3, errors: [{ issue: "12", field: "assignees", message: "no access" }], budget: null, paused: null };
+export const SAMPLE_SYNC = { repo: "o/hgs-sandbox", project: "hgs-sandbox", lastCycle: { startedAt: at(40), finishedAt: at(41), durationMs: 900, points: 3, pulled: 1, pushed: 1 }, nextCycleAt: at(46), running: false, queueLength: 3, errors: [{ issue: "12", field: "assignees", message: "no access" }], budget: { remaining: 4812, limit: 5000, resetAt: at(60) }, paused: null,
+  cycleIntervalS: 300, recent: [3, 3, 8, 3, 3, 4, 3].map((points, i) => ({ at: at(41 - 5 * i), durationMs: 900, points, pushed: 0, pulled: 0 })) };
 export const SAMPLE_ISSUES = [
   issue(108, "Fix the slug parser for unicode titles 🚀", "In progress", { fields: { Priority: "P0", Size: "M", labels: ["bug"], Worker: "mbp/claude-1", assignees: ["tiago"] }, claim: { worker: "mbp/claude-1", owner: "tiago", since: at(10), host: "sample", terminal: "t1" }, sync: sync("pending", { pendingFields: ["title"] }),
     comments: [{ id: 1, ghId: 5, author: "jma", hubUser: null, viaHub: false, state: "posted", deleted: false, body: "Looks good", createdAt: at(5), updatedAt: at(5) }], prs: [{ number: 57, url: "", title: "Slug fix", state: "OPEN" }] }),
