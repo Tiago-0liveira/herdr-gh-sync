@@ -10,7 +10,7 @@ const keys = (parts) => parts.map((p) => p.key);
 test("narrow row is one line: id, worker dot, title, sync glyph", () => {
   const r = rowView(claimed(), ctx({ bp: "narrow", width: 240 }));
   expect(r.lines).toBe(1);
-  expect(r.id).toBe("#108");
+  expect(r.idText).toBe("#108");
   expect(r.workerDot).toBe(true);
   expect(r.title).toBe("Fix the slug parser");
   expect(r.syncGlyph).toBe("synced");
@@ -40,7 +40,7 @@ test("a 300-character emoji title keeps id, sync glyph and error pill", () => {
     const r = rowView(i, ctx({ bp, width }));
     expect(r.title).toBe(title); // the title is the only part that truncates, in the UI
     expect(r.errorPill).toBe(true);
-    expect(r.id).toBe("#7");
+    expect(r.idText).toBe("#7");
     expect([...r.line1, ...keys(r.line2)]).toContain("id");
     expect(r.dropped).not.toContain("id");
     expect(r.dropped).not.toContain("errorPill");
@@ -308,4 +308,17 @@ test("issue meta line: author and age, sync age, and the parent at wide", () => 
   const i = hubIssue(12, { author: "jma", createdAt: "2026-11-17T12:00:00Z" });
   expect(issueMeta(i, { bp: "default", now: NOW, parent: { id: "#101", title: "Epic" } })).toEqual({ status: "Backlog", opened: "@jma opened 2 d ago", sync: "synced 43 min ago", crumb: null });
   expect(issueMeta(i, { bp: "wide", now: NOW, parent: { id: "#101", title: "Epic" } }).crumb).toBe("sub-issue of #101 Epic");
+});
+
+test("a row's id is the issue's key, never its display text, at every width (opening it must find the issue)", () => {
+  for (const [bp, width] of [["narrow", 240], ["default", 340], ["wide", 600]]) {
+    const r = rowView(claimed(), ctx({ bp, width }));
+    expect(r.id).toBe("108");
+    expect(r.idText).toBe("#108");
+  }
+  expect(rowView(hubIssue("L-3", { number: null }), ctx()).id).toBe("L-3");
+});
+
+test("a card's id is the issue's key too", () => {
+  expect(cardView(claimed(), ctx({ bp: "board", progress: null })).id).toBe("108");
 });

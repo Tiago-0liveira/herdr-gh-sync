@@ -29,7 +29,7 @@ export function rowView(issue, ctx) {
   const base = { id: issue.id, idText: id, title: f.title ?? "", ...syncOf(issue), fresh: !!ctx.fresh, selected: !!ctx.selected };
   const claimed = !!workerOf(issue);
   if (bp === "narrow") {
-    return { ...base, id, lines: 1, line1: ["id", ...(claimed ? ["workerDot"] : []), "title", "sync"], line2: [], workerDot: claimed, avatar: null, dropped: [], age: null };
+    return { ...base, lines: 1, line1: ["id", ...(claimed ? ["workerDot"] : []), "title", "sync"], line2: [], workerDot: claimed, avatar: null, dropped: [], age: null };
   }
   const parts = [];
   if (!wide) parts.push({ key: "id", text: id, w: textW(id) });
@@ -49,7 +49,7 @@ export function rowView(issue, ctx) {
   if (hubBorn(issue)) line2.push({ key: "note", text: "not on GitHub yet" });
   const as = f.assignees ?? [];
   return {
-    ...base, id, lines: 2, line1: wide ? ["id", "title", "age", "sync"] : ["title", "sync"], line2,
+    ...base, lines: 2, line1: wide ? ["id", "title", "age", "sync"] : ["title", "sync"], line2,
     workerDot: fit.shown.includes("workerDot"), avatar: { initials: initials(as[0]) }, dropped: fit.dropped, age: wide ? ageOf(issue, now) : null,
   };
 }
