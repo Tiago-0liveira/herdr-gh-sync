@@ -12,7 +12,7 @@ import { createNav, createPicks, boardRows, moveSelection, headerKey, pushErrorT
 import { keyAction } from "./lib/keys.js";
 import { matchAgent, agentTooltip, myAgentsView } from "./lib/agents.js";
 import { breakpoint, heightMode, logicalSize, columns as columnWidth, screenBreakpoint } from "./lib/layout.js";
-import { bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterChips, filterGroups, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText, settingsView } from "./lib/view.js";
+import { bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterButtons, filterMenu, filterMenuHeight, filterButtonText, FILTER_KINDS, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText, settingsView } from "./lib/view.js";
 import { cycleStrip as cycleText, syncTooltip, syncBadge, issueId, clock } from "./lib/format.js";
 import { statusColor } from "./lib/tokens.js";
 import { SAMPLE_ISSUES, SAMPLE_META, SAMPLE_SYNC } from "./lib/sample.js";
@@ -24,7 +24,7 @@ import * as states from "./ui/states.js";
 import { board } from "./ui/board.js";
 import { columns } from "./ui/columns.js";
 import { filterBar } from "./ui/filters.js";
-import { PopupCopy, PICK_KEY } from "./ui/popup.js";
+import { PopupCopy, FilterPopup, PICK_KEY } from "./ui/popup.js";
 import { issueBody } from "./ui/issue.js";
 import { TextPopup, NewIssueDialog } from "./ui/editors.js";
 import { actions } from "./actions.js";
@@ -43,7 +43,7 @@ class Pane extends View {
     ({ role: this.role, props: this.props } = copyRole(p, props));
     this.handle = cx.focus_handle();
     this.size = { width: 340, height: 800 };
-    if (this.role === "menu") { this.popup = this.props.kind === "text" ? new TextPopup(this.handle) : new PopupCopy(cx, this.handle); return; }
+    if (this.role === "menu") { this.popup = this.props.kind === "text" ? new TextPopup(this.handle) : this.props.menu === "filter" ? new FilterPopup(this.handle) : new PopupCopy(cx, this.handle); return; }
     if (this.role === "dialog") { this.popup = new NewIssueDialog(this.handle); return; }
     if (this.role === "button") { this.button = new ButtonCopy(cx); return; }
     this.owner = `${this.role}-${Math.random().toString(36).slice(2, 10)}`;
@@ -80,6 +80,7 @@ class Pane extends View {
         const a = commandAction(await nextCommand(), this.role);
         if (a?.kind === "focus") this.handle?.focus();
         else if (a?.kind === "boardTab") this.openBoardTab();
+        else if (a?.kind === "filterMenu") this.openFilterMenu(a.menu);
         else if (a?.kind === "open" && this.role === "board" && this.layoutInfo().w >= 1100) { this.nav.board.selection = a.id; this.detailId = a.id; this.handle.focus(); }
         else if (a?.kind === "open") { this.nav.push({ kind: "issue", id: a.id }); this.handle.focus(); }
         cx.notify();
@@ -107,6 +108,7 @@ class Pane extends View {
       new PopupCopy(null, this.handle, { menu: "cycle", title: "Sync cycle", lines: [["Next", "12:46"]], groups: [] }),
       new TextPopup(this.handle, { menu: "text", kind: "text", title: "Worker", value: "mbp/claude-1", clear: "Clear claim" }),
       new NewIssueDialog(this.handle, { dialog: "new", status: "Ready", statuses: SAMPLE_META.fields[0].options, me: "tiago" }),
+      ...FILTER_KINDS.map((kind) => new FilterPopup(this.handle, { menu: "filter", kind, data: this.filterData(), current: { label: ["bug"], assignee: "jma" } })),
     ];
   }
 
@@ -162,6 +164,7 @@ class Pane extends View {
       if (!shared(this.doneSeenKey())) setShared(this.doneSeenKey(), new Date().toISOString());
       const saved = shared(this.filtersKey());
       if (saved && typeof saved === "object") { this.filters = { ...saved }; if (saved.q) this.search.set_value(saved.q); }
+      void this.loadFilterData().then(() => cx.notify());
     } catch (e) {
       if (e instanceof AuthError) this.setConn("refused");
       else if (!(e instanceof UnreachableError)) console.log(`herdr-gh-sync: snapshot failed: ${e.message}`);
@@ -215,16 +218,51 @@ class Pane extends View {
   }
 
   async applyPick(pick, cx) {
-    if (pick.kind === "filters" || pick.kind === "filter") { this.setFilters(setFilter(this.filters, pick.value.key, pick.value.value)); return; }
+    if (pick.kind === "filter") { this.setFilters(setFilter(this.filters, pick.value.key, pick.value.value)); return; }
+    if (pick.kind === "filters") { this.openFilterMenu(pick.value); return; }
     await this.applyPickAction(pick, cx);
   }
 
-  openFilters(viaKey, group = null) {
-    const groups = filterGroups(this.model.meta, this.model.all(), this.filters);
-    const spec = group ? { groups: groups.filter((g) => g.key === group), title: groups.find((g) => g.key === group)?.label, search: group !== "worker" }
-      : { groups, multi: true, groupsAreFilters: true, footnote: "Saved for you on this hub" };
-    if (group) this.openPick("filter", spec, { viaKey, width: 280 });
-    else this.openPick("filters", spec, { viaKey, width: 280 });
+  /** f or the header's filter icon (narrow panes): pick which filter, then its menu. */
+  openFilters(viaKey) {
+    const NAME = { assignee: "Assignee", label: "Label", worker: "Worker", state: "State" };
+    const options = FILTER_KINDS.map((k) => { const t = filterButtonText(k, this.filters); return { value: k, text: t === NAME[k] ? NAME[k] : `${NAME[k]}: ${t}` }; });
+    this.openPick("filters", { title: "Filter by", groups: [{ options }], footnote: "Saved for you on this hub" }, { viaKey, width: 240 });
+  }
+
+  /** A GitHub-style filter menu at the button (design §8, §10): it writes the filter back through a pick. */
+  openFilterMenu(kind, viaKey = false) {
+    const go = () => {
+      const data = this.filterData();
+      const menu = filterMenu(kind, data, this.filters, "");
+      const nonce = this.picks.request("filter", null, null, null, { multi: kind === "label" });
+      openOverlay({ mod: "herdr-gh-sync", ...(viaKey ? { kind: "dialog", modal: false } : { kind: "popup", at: "pointer" }), width: 300, height: filterMenuHeight(menu),
+        props: { menu: "filter", kind, data, current: this.filters, nonce, owner: this.owner } });
+    };
+    if (kind === "worker" && this.api) { this.refreshWorkers().finally(go); return; }
+    go();
+  }
+
+  /** The menus' rows: users, labels (with colors) and workers from the hub, loaded with the snapshot. */
+  filterData() {
+    const meta = this.model.meta;
+    const labels = this.hubLabels ?? (meta?.labels ?? []).map((l) => (typeof l === "string" ? { name: l, color: null, description: null } : l));
+    const users = this.hubUsers ?? (meta?.assignable ?? []).map((login) => ({ login, hubUser: null }));
+    const workers = (this.hubWorkers ?? this.model.all().filter((i) => i.claim).map((i) => ({ worker: i.claim.worker, issue: i.number ?? i.id, since: i.claim.since, owner: i.claim.owner })))
+      .map((w) => ({ ...w, title: w.title ?? this.model.issue(String(w.issue))?.fields.title ?? null }));
+    return { me: this.model.me, users, labels, workers };
+  }
+
+  async loadFilterData() {
+    const [labels, users] = await Promise.all([this.api.labels().catch(() => null), this.api.users().catch(() => null)]);
+    if (Array.isArray(labels)) this.hubLabels = labels;
+    if (Array.isArray(users)) this.hubUsers = users;
+    await this.refreshWorkers();
+  }
+
+  async refreshWorkers() {
+    const w = await this.api.workers().catch(() => null);
+    if (Array.isArray(w)) this.hubWorkers = w;
   }
 
   login() { run("terminal.open", { argv: ["hgs", "login"], place: "down" }); }
@@ -358,21 +396,21 @@ class Pane extends View {
     });
   }
 
+  /** Search row 42 + the buttons row 30 (two rows when a narrow pane wraps them). */
   filterBarH(L) {
     const shown = (L.hm !== "tiny" && L.bp !== "narrow") || this.searchOpen || this.filters.q;
     if (!shown) return 0;
-    const chips = L.bp !== "wide" && L.bp !== "board" && L.hm === "full" && filterChips(this.filters).length ? 28 : 0;
-    return 40 + chips;
+    return 42 + (L.w < 340 ? 60 : 30);
   }
 
   filterBarEl(s, L, extra = {}) {
     return filterBar(s, { ...extra,
       bp: L.bp, hm: L.hm, input: this.search, q: this.filters.q, searchFocused: this.searchFocused,
-      chips: filterChips(this.filters), groups: filterGroups(this.model.meta, this.model.all(), this.filters),
+      buttons: filterButtons(this.filters, this.filterData()),
       onFocus: () => this.search.focus(),
       onClearQ: (cx) => { this.search.set_value(""); this.setFilters({ ...this.filters, q: "" }); cx.notify(); },
-      onChip: (key, cx) => { this.setFilters(setFilter(this.filters, key, null)); cx.notify(); },
-      onDropdown: (g) => this.openFilters(false, g.key),
+      onOpen: (kind) => this.openFilterMenu(kind),
+      onClear: (kind, cx) => { this.setFilters(setFilter(this.filters, kind, null)); cx.notify(); },
     });
   }
 

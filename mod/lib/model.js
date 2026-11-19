@@ -12,7 +12,13 @@ export function matchesFilters(issue, f = {}) {
     const as = fl.assignees ?? [];
     if (f.assignee === "none" ? as.length > 0 : !as.includes(f.assignee)) return false;
   }
-  if (f.label && !(fl.labels ?? []).includes(f.label)) return false;
+  const want = Array.isArray(f.label) ? f.label : f.label ? [f.label] : [];
+  if (want.length) {
+    const has = fl.labels ?? [];
+    if (want.includes("none") ? has.length > 0 : !want.every((l) => has.includes(l))) return false; // AND, as on the hub
+  }
+  if (f.state === "open" && fl.state === "CLOSED") return false; // State is client-side (the pane holds every issue)
+  if (f.state === "closed" && fl.state !== "CLOSED") return false;
   if (f.worker) {
     const w = fl.Worker ?? issue.claim?.worker ?? null;
     if (f.worker === "any" ? !w : w !== f.worker) return false;

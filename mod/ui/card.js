@@ -11,7 +11,7 @@ export function card(s, cv, o) {
     .child(h_flex().h(16).gap(6).items_center().text_size(s.ts(11)).text_color(s.r.sec)
       .children(cv.meta.map((p) => p.key === "id" ? idText(s, p.text) : p.key === "priority" ? priority(s, p.text) : p.key === "size" ? sizeTag(s, p.text) : div().flex_none().child(p.text)))
       .child(div().flex_1()).child(glyph))
-    .child(div().whitespace_normal().max_h(36).overflow_hidden().text_size(s.ts(13)).text_color(s.r.text).child(cv.title))
+    .child(div().whitespace_normal().max_h(36).overflow_hidden().text_size(s.ts(13)).text_color(cv.closed ? s.r.textMuted : s.r.text).child(cv.title))
     .child(h_flex().h(16).gap(6).items_center().min_w(0).overflow_hidden()
       .children(cv.bottom.map((p) => p.key === "avatar" ? avatar(s, p.initials) : p.key === "worker" ? workerChip(s, `cwk-${cv.id}`, p, o.tips.worker) : p.key === "progress" ? progress(s, p) : tag(s, p.text)))
       .when(Boolean(cv.note), (x) => x.child(div().text_size(s.ts(11)).text_color(s.r.sec).child(cv.note))));

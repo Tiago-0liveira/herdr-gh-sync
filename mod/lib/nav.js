@@ -196,6 +196,7 @@ export function commandAction(cmd, role) {
   const c = parseCommand(cmd);
   if (c.name === "focus") return { kind: "focus" };
   if (c.name === "board") return role === "main" ? { kind: "boardTab" } : null;
+  if (c.name === "filter") return (role === "main" || role === "board") && ["assignee", "label", "worker", "state"].includes(c.issue) ? { kind: "filterMenu", menu: c.issue } : null;
   if (c.name === "open" && c.issue && (role === "main" || role === "board")) return { kind: "open", id: c.issue };
   return null;
 }

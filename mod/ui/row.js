@@ -21,7 +21,7 @@ function part(s, rv, p, tips) {
 /** rv from rowView; o: { tips: { sync, worker }, onOpen, onMenu, onHover } */
 export function row(s, rv, o) {
   const sel = rv.selected;
-  const fg = sel && s.win98 ? s.r.selectedFg : s.r.text;
+  const fg = sel && s.win98 ? s.r.selectedFg : rv.closed ? s.r.textMuted : s.r.text; // closed issues stay, muted (v2 State filter)
   const glyph = rv.errorPill ? syncGlyph(s, `sg-${rv.id}`, "error", o.tips.sync) : syncGlyph(s, `sg-${rv.id}`, rv.syncGlyph, o.tips.sync);
   let el = h_flex().id(`row-${rv.id}`).relative().w_full().flex_none().px(8).rounded(s.rad(8)).cursor_pointer()
     .when(sel, (x) => x.bg(s.r.selectedBg)).hover((x) => x.bg(sel ? s.r.selectedBg : s.r.rowHover))
