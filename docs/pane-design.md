@@ -27,6 +27,7 @@ Changes after the author used the built pane. Each section below is edited in pl
 7. **GitHub markdown** (§8a, new): exact sizes and tokens for every GFM element, so the pane can render it with its own GPUI elements if `TextView.markdown` can't take theme colors.
 8. **Title line height** (§4): line heights are pixel values, `line_height("21px")`. A bare number multiplies the font size.
 9. **Hub additions** (§16): label colors and descriptions, assignable users, multi-value filters, `none` and `any` filter values, recent cycle history, latency, and per-user "needs you" counts.
+10. **Board tab Table view** (§6a, v2.1): a GitHub-Projects-style table, the Board tab's default view, with a Table | Board switch.
 
 ## 1. Principles
 
@@ -254,6 +255,40 @@ Width-driven drop order, applied first to last as a card gets tighter at any bre
 
 ### Split pane vs docked
 The rules are the same except: there is no board (the copy shows one issue, followed live), no back button and no own card border. The header shows id, sync badge and ⋯. Closing it is `pane.close`. At ≥ 760 the split uses the main+sidebar layout. The docked copy at ≥ 1200 may also show the issue as a right detail pane (w420) beside the board instead of replacing it. That is the only layout addition. Build it last; it isn't required for v1.
+
+## 6a. Board tab: Table view (v2.1, 19 Nov)
+
+The author asked for the Board tab to offer a list like GitHub's Project table view as well (screenshot shared on 19 Nov; it doesn't need to be exact). The Board tab has two views, picked with a segmented control in its header: **Table** (default) and **Board** (the columns of §6). The choice is saved per person with `setShared("herdr-gh-sync.boardView/<hubUrl>/<me>")`.
+
+- **Columns**, left to right:
+  - `#` (row number): w40, 11 mono, `sec`, right-aligned.
+  - Title: flex, min 320.
+  - Assignees: w180.
+  - Status: w140.
+  - Linked PRs: w150.
+  - Sub-issues: w170.
+- **Header row:** h32, `border_b` 1 `border`, with 1 px `border` dividers between columns. Labels are 12 medium `muted`. No sorting or column menus in v2.1: rows keep the board's order.
+- **Rows:** h36, `border_b` 1 `border`, the same dividers, `hover` and `selected` fills as list rows, and j/k / ↑↓ move the selection.
+- **Title cell:**
+  - 16 px of indent per level.
+  - A chevron (11, `muted`) when the issue has sub-issues. Folding is saved per person (`…/tableFolds`); folded by default except for top-level epics.
+  - A state glyph (14):
+    - open: `circle` in `ansi2`;
+    - closed as completed: `circle-check` in `ansi5`;
+    - closed as not planned or duplicate: `ban` in `dim`.
+  - The title in 13 `foreground`, which truncates, then `#n` in 12 `sec`.
+- **Hierarchy:** a sub-issue sits under its parent. A sub-issue whose parent is filtered out shows at the top level.
+- **Assignees cell:** a 16 px initials avatar, then the first login in 12.5 `foreground`, then "+n" in `sec`. Empty cells stay blank.
+- **Status cell:** a pill, h20, px8, radius 10: background `alpha(statusColor, 16%)`, a 1 px `alpha(statusColor, 45%)` border, and 11.5 medium text in `statusColor`. In win98 the text uses `foreground`, and the pill is outlined and square. Click opens the status picker.
+- **Linked PRs cell:** the PR icon in its state color, then `#57`. When there are several: the first PR, then "+n".
+- **Sub-issues cell:** "1 / 4" in 11.5 mono `muted`, then a 4-segment bar 60×4 (track `input`, fill `ansi5`), then "25%" in 11.5 `sec`. Blank without sub-issues.
+- **Width:**
+  - under 1000 px the Linked PRs column drops;
+  - under 820 px the Sub-issues percentage drops;
+  - under 700 px Assignees shows only the avatar.
+
+  The detail pane rule of §6 applies: at ≥ 1100 the issue opens beside the table; below that it replaces it.
+- **Footer row:** h32, "+ New issue" as a plain button (`muted`). It opens the new-issue dialog.
 
 ## 7. Views and navigation
 
@@ -532,3 +567,7 @@ These are not new features, only fields the views above display. Check that the 
 2. **Done in the stacked board. Decided 19 Nov: folded by default**, with a "+N" badge while folded for issues that finished since the person last opened it.
 3. **Issues button badge (v2).** The design counts only "your changes that need you" (your own Errors and lost Conflicts), so the button stays quiet most of the time; "My open issues" is a setting. Is "needs you" the right default?
 4. **Board tab scope (v2).** The design opens one Board tab per space, because a tab lives in a space. Should there be one for the whole window instead (opening it from another space would switch to that space)?
+
+## Later (decided 19 Nov)
+
+- **One board per Space, for several projects at once.** Each Space shows the issues of its own project. Because one hub syncs one Project (spec non-goal), this means one hub per project and a Space → hub map in `config.json` (for example by the Space folder's git remote), with the pane switching hubs as the focused Space changes. The v2 Board tab is already one per Space, so it carries over.
