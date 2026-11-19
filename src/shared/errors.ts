@@ -1,0 +1,21 @@
+import type { HubIssue } from "./types.ts";
+
+export class StaleVersionError extends Error {
+  constructor(public current: HubIssue) { super("stale version"); this.name = "StaleVersionError"; }
+}
+export class ForbiddenError extends Error {
+  constructor(message = "forbidden") { super(message); this.name = "ForbiddenError"; }
+}
+export class ScopeError extends Error {
+  constructor(message: string) { super(message); this.name = "ScopeError"; }
+}
+export class ValidationError extends Error {
+  constructor(message: string, public details: Record<string, unknown> = {}) { super(message); this.name = "ValidationError"; }
+}
+export class NotFoundError extends Error {
+  constructor(message = "not found") { super(message); this.name = "NotFoundError"; }
+}
+/** A GitHub call failure. permanent: retrying will not help (unknown option, unknown user, 404). */
+export class GitHubError extends Error {
+  constructor(message: string, public permanent: boolean, public rateLimited = false) { super(message); this.name = "GitHubError"; }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "herdr-gh-sync",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "bun test test/unit test/integration test/mod",
+    "test:live": "HGS_LIVE=1 bun test test/live",
+    "typecheck": "tsc --noEmit",
+    "check": "bun run typecheck && bun run test",
+    "hub": "bun bin/herdr-gh-sync serve",
+    "fixtures": "bun scripts/record-fixtures.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.4",
+    "typescript": "^7.0.2"
+  }
+}

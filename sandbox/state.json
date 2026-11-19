@@ -1,0 +1,296 @@
+{
+ "blocked:cli-color<cli-args": true,
+ "blocked:cli-count<cli-args": true,
+ "blocked:cli-slug<cli-args": true,
+ "blocked:cli-stdin<cli-args": true,
+ "blocked:release<readme": true,
+ "blocked:release<s-helpers": true,
+ "close:chore-license": true,
+ "close:dup-ascii": true,
+ "close:feat-reverse": true,
+ "close:t-runner": true,
+ "close:wordcount": true,
+ "comment:0": 7009204864,
+ "comment:1": 7009205613,
+ "comment:10": 7009212779,
+ "comment:11": 7009213507,
+ "comment:12": 7009214322,
+ "comment:13": 7009215110,
+ "comment:2": 7009206398,
+ "comment:3": 7009207221,
+ "comment:4": 7009208050,
+ "comment:5": 7009208811,
+ "comment:6": 7009209667,
+ "comment:7": 7009210415,
+ "comment:8": 7009211192,
+ "comment:9": 7009212006,
+ "field:Estimate": "PVTF_lAHOAMdnz84BsVcVzhqkD9w",
+ "field:Iteration": "PVTIF_lAHOAMdnz84BsVcVzhqkD-s",
+ "field:Priority": "PVTSSF_lAHOAMdnz84BsVcVzhqkD5Q",
+ "field:Size": "PVTSSF_lAHOAMdnz84BsVcVzhqkD9I",
+ "field:Start date": "PVTF_lAHOAMdnz84BsVcVzhqkEAg",
+ "field:Status": "PVTSSF_lAHOAMdnz84BsVcVzhqkD00",
+ "field:Target date": "PVTF_lAHOAMdnz84BsVcVzhqkEBM",
+ "fields:bug-ascii": true,
+ "fields:bug-crlf": true,
+ "fields:bug-emoji": true,
+ "fields:changelog": true,
+ "fields:chore-editorconfig": true,
+ "fields:chore-license": true,
+ "fields:cli-args": true,
+ "fields:cli-color": true,
+ "fields:cli-count": true,
+ "fields:cli-json": true,
+ "fields:cli-slug": true,
+ "fields:cli-stdin": true,
+ "fields:contrib": true,
+ "fields:dup-ascii": true,
+ "fields:epic": true,
+ "fields:examples": true,
+ "fields:feat-reverse": true,
+ "fields:perf-wordcount": true,
+ "fields:q-titlecase": true,
+ "fields:readme": true,
+ "fields:release": true,
+ "fields:s-cli": true,
+ "fields:s-docs": true,
+ "fields:s-helpers": true,
+ "fields:s-test": true,
+ "fields:slugify": true,
+ "fields:t-coverage": true,
+ "fields:t-runner": true,
+ "fields:t-slugify": true,
+ "fields:titlecase": true,
+ "fields:truncate": true,
+ "fields:wordcount": true,
+ "issue:bug-ascii": {
+  "id": 6489623088,
+  "node": "I_kwDOV0Snes8AAAABgs_KMA",
+  "number": 22
+ },
+ "issue:bug-crlf": {
+  "id": 6489621662,
+  "node": "I_kwDOV0Snes8AAAABgs_Eng",
+  "number": 20
+ },
+ "issue:bug-emoji": {
+  "id": 6489622381,
+  "node": "I_kwDOV0Snes8AAAABgs_HbQ",
+  "number": 21
+ },
+ "issue:changelog": {
+  "id": 6489628627,
+  "node": "I_kwDOV0Snes8AAAABgs_f0w",
+  "number": 31
+ },
+ "issue:chore-editorconfig": {
+  "id": 6489623839,
+  "node": "I_kwDOV0Snes8AAAABgs_NHw",
+  "number": 23
+ },
+ "issue:chore-license": {
+  "id": 6489624388,
+  "node": "I_kwDOV0Snes8AAAABgs_PRA",
+  "number": 24
+ },
+ "issue:cli-args": {
+  "id": 6489614939,
+  "node": "I_kwDOV0Snes8AAAABgs-qWw",
+  "number": 10
+ },
+ "issue:cli-color": {
+  "id": 6489628009,
+  "node": "I_kwDOV0Snes8AAAABgs_daQ",
+  "number": 30
+ },
+ "issue:cli-count": {
+  "id": 6489616241,
+  "node": "I_kwDOV0Snes8AAAABgs-vcQ",
+  "number": 12
+ },
+ "issue:cli-json": {
+  "id": 6489626115,
+  "node": "I_kwDOV0Snes8AAAABgs_WAw",
+  "number": 27
+ },
+ "issue:cli-slug": {
+  "id": 6489615623,
+  "node": "I_kwDOV0Snes8AAAABgs-tBw",
+  "number": 11
+ },
+ "issue:cli-stdin": {
+  "id": 6489616941,
+  "node": "I_kwDOV0Snes8AAAABgs-yLQ",
+  "number": 13
+ },
+ "issue:contrib": {
+  "id": 6489618278,
+  "node": "I_kwDOV0Snes8AAAABgs-3Zg",
+  "number": 15
+ },
+ "issue:dup-ascii": {
+  "id": 6489625609,
+  "node": "I_kwDOV0Snes8AAAABgs_UCQ",
+  "number": 26
+ },
+ "issue:epic": {
+  "id": 6489608490,
+  "node": "I_kwDOV0Snes8AAAABgs-RKg",
+  "number": 1
+ },
+ "issue:examples": {
+  "id": 6489618954,
+  "node": "I_kwDOV0Snes8AAAABgs-6Cg",
+  "number": 16
+ },
+ "issue:feat-reverse": {
+  "id": 6489625046,
+  "node": "I_kwDOV0Snes8AAAABgs_R1g",
+  "number": 25
+ },
+ "issue:perf-wordcount": {
+  "id": 6489627358,
+  "node": "I_kwDOV0Snes8AAAABgs_a3g",
+  "number": 29
+ },
+ "issue:q-titlecase": {
+  "id": 6489626761,
+  "node": "I_kwDOV0Snes8AAAABgs_YiQ",
+  "number": 28
+ },
+ "issue:readme": {
+  "id": 6489617537,
+  "node": "I_kwDOV0Snes8AAAABgs-0gQ",
+  "number": 14
+ },
+ "issue:release": {
+  "id": 6489629337,
+  "node": "I_kwDOV0Snes8AAAABgs_imQ",
+  "number": 32
+ },
+ "issue:s-cli": {
+  "id": 6489609994,
+  "node": "I_kwDOV0Snes8AAAABgs-XCg",
+  "number": 3
+ },
+ "issue:s-docs": {
+  "id": 6489610628,
+  "node": "I_kwDOV0Snes8AAAABgs-ZhA",
+  "number": 4
+ },
+ "issue:s-helpers": {
+  "id": 6489609238,
+  "node": "I_kwDOV0Snes8AAAABgs-UFg",
+  "number": 2
+ },
+ "issue:s-test": {
+  "id": 6489611332,
+  "node": "I_kwDOV0Snes8AAAABgs-cRA",
+  "number": 5
+ },
+ "issue:slugify": {
+  "id": 6489612121,
+  "node": "I_kwDOV0Snes8AAAABgs-fWQ",
+  "number": 6
+ },
+ "issue:t-coverage": {
+  "id": 6489620981,
+  "node": "I_kwDOV0Snes8AAAABgs_B9Q",
+  "number": 19
+ },
+ "issue:t-runner": {
+  "id": 6489620406,
+  "node": "I_kwDOV0Snes8AAAABgs-_tg",
+  "number": 18
+ },
+ "issue:t-slugify": {
+  "id": 6489619602,
+  "node": "I_kwDOV0Snes8AAAABgs-8kg",
+  "number": 17
+ },
+ "issue:titlecase": {
+  "id": 6489613575,
+  "node": "I_kwDOV0Snes8AAAABgs-lBw",
+  "number": 8
+ },
+ "issue:truncate": {
+  "id": 6489612878,
+  "node": "I_kwDOV0Snes8AAAABgs-iTg",
+  "number": 7
+ },
+ "issue:wordcount": {
+  "id": 6489614218,
+  "node": "I_kwDOV0Snes8AAAABgs-nig",
+  "number": 9
+ },
+ "item:bug-ascii": "PVTI_lAHOAMdnz84BsVcVzhKJypE",
+ "item:bug-crlf": "PVTI_lAHOAMdnz84BsVcVzhKJyeY",
+ "item:bug-emoji": "PVTI_lAHOAMdnz84BsVcVzhKJyjw",
+ "item:changelog": "PVTI_lAHOAMdnz84BsVcVzhKJzeg",
+ "item:chore-editorconfig": "PVTI_lAHOAMdnz84BsVcVzhKJyxA",
+ "item:chore-license": "PVTI_lAHOAMdnz84BsVcVzhKJy1I",
+ "item:cli-args": "PVTI_lAHOAMdnz84BsVcVzhKJwzQ",
+ "item:cli-color": "PVTI_lAHOAMdnz84BsVcVzhKJzXQ",
+ "item:cli-count": "PVTI_lAHOAMdnz84BsVcVzhKJw4s",
+ "item:cli-json": "PVTI_lAHOAMdnz84BsVcVzhKJzGg",
+ "item:cli-slug": "PVTI_lAHOAMdnz84BsVcVzhKJw4E",
+ "item:cli-stdin": "PVTI_lAHOAMdnz84BsVcVzhKJw5M",
+ "item:contrib": "PVTI_lAHOAMdnz84BsVcVzhKJw3o",
+ "item:dup-ascii": "PVTI_lAHOAMdnz84BsVcVzhKJzBc",
+ "item:epic": "PVTI_lAHOAMdnz84BsVcVzhKJwtg",
+ "item:examples": "PVTI_lAHOAMdnz84BsVcVzhKJw4U",
+ "item:feat-reverse": "PVTI_lAHOAMdnz84BsVcVzhKJy7w",
+ "item:perf-wordcount": "PVTI_lAHOAMdnz84BsVcVzhKJzRU",
+ "item:q-titlecase": "PVTI_lAHOAMdnz84BsVcVzhKJzNc",
+ "item:readme": "PVTI_lAHOAMdnz84BsVcVzhKJw3Q",
+ "item:release": "PVTI_lAHOAMdnz84BsVcVzhKJzkA",
+ "item:s-cli": "PVTI_lAHOAMdnz84BsVcVzhKJwww",
+ "item:s-docs": "PVTI_lAHOAMdnz84BsVcVzhKJwxg",
+ "item:s-helpers": "PVTI_lAHOAMdnz84BsVcVzhKJwv0",
+ "item:s-test": "PVTI_lAHOAMdnz84BsVcVzhKJwyE",
+ "item:slugify": "PVTI_lAHOAMdnz84BsVcVzhKJwzA",
+ "item:t-coverage": "PVTI_lAHOAMdnz84BsVcVzhKJw1U",
+ "item:t-runner": "PVTI_lAHOAMdnz84BsVcVzhKJw0w",
+ "item:t-slugify": "PVTI_lAHOAMdnz84BsVcVzhKJw0M",
+ "item:titlecase": "PVTI_lAHOAMdnz84BsVcVzhKJw0c",
+ "item:truncate": "PVTI_lAHOAMdnz84BsVcVzhKJwzs",
+ "item:wordcount": "PVTI_lAHOAMdnz84BsVcVzhKJw1E",
+ "label:area:cli": "area:cli",
+ "label:area:core": "area:core",
+ "label:chore": "chore",
+ "label:epic": "epic",
+ "label:perf": "perf",
+ "label:story": "story",
+ "milestone:v0.1": 1,
+ "milestone:v0.2": 2,
+ "project": {
+  "id": "PVT_kwHOAMdnz84BsVcV",
+  "number": 5,
+  "url": "https://github.com/users/Tiago-0liveira/projects/5"
+ },
+ "relates:bug-ascii~slugify": true,
+ "relates:bug-emoji~truncate": true,
+ "relates:perf-wordcount~wordcount": true,
+ "repo": {
+  "full": "Tiago-0liveira/herdr-gh-sync-sandbox",
+  "id": "R_kgDOV0Sneg"
+ },
+ "sub:epic>s-cli": true,
+ "sub:epic>s-docs": true,
+ "sub:epic>s-helpers": true,
+ "sub:epic>s-test": true,
+ "sub:s-cli>cli-args": true,
+ "sub:s-cli>cli-count": true,
+ "sub:s-cli>cli-slug": true,
+ "sub:s-cli>cli-stdin": true,
+ "sub:s-docs>contrib": true,
+ "sub:s-docs>examples": true,
+ "sub:s-docs>readme": true,
+ "sub:s-helpers>slugify": true,
+ "sub:s-helpers>titlecase": true,
+ "sub:s-helpers>truncate": true,
+ "sub:s-helpers>wordcount": true,
+ "sub:s-test>t-coverage": true,
+ "sub:s-test>t-runner": true,
+ "sub:s-test>t-slugify": true
+}

@@ -1,0 +1,35 @@
+#  1 Epic: textkit v0.1 — a tiny text utilities library
+#  2 Story: string helpers
+#  3 Story: CLI wrapper
+#  4 Story: docs and examples
+#  5 Story: testing
+#  6 Add slugify(text)
+#  7 Add truncate(text, max) with ellipsis
+#  8 Add titleCase(text)
+#  9 Add wordCount(text)
+# 10 CLI: parse arguments
+# 11 CLI: `textkit slug` command
+# 12 CLI: `textkit count` command
+# 13 CLI: read from stdin when no file is given
+# 14 Docs: README usage section
+# 15 Docs: CONTRIBUTING.md
+# 16 Docs: examples/ folder
+# 17 Tests: slugify edge cases
+# 18 Tests: set up bun test
+# 19 Tests: coverage report
+# 20 wordCount counts a CRLF line break as an extra word
+# 21 truncate splits emoji surrogate pairs
+# 22 slugify drops non-ASCII letters (é should become e)
+# 23 Add .editorconfig
+# 24 Pick a license
+# 25 Add reverse(text) helper
+# 26 Accented letters vanish from slugs
+# 27 CLI: `--json` output for every command
+# 28 Should titleCase keep small words lowercase?
+# 29 wordCount is slow on 10 MB input
+# 30 CLI: colour output when stdout is a TTY
+# 31 Docs: CHANGELOG.md
+# 32 Release v0.1 checklist
+project https://github.com/users/Tiago-0liveira/projects/5
+done: 159 write requests this run
+{'rateLimit': {'remaining': 4807, 'cost': 1}}

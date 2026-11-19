@@ -1,0 +1,143 @@
+# herdr-gh-sync — Project structure
+
+Nov 19, 2026. The layout, tools and module rules for the whole repo: the hub, `hgs` and the Herdr mod.
+Plans refer to this file for paths; change paths here first.
+
+## Layout
+
+```
+herdr-gh-sync/
+  README.md                  run the hub, use hgs, install the mod; links to docs/
+  package.json               scripts (below); devDependencies: typescript, @types/bun
+  tsconfig.json              strict, noEmit, types: bun; includes src, test, scripts
+  bunfig.toml                test settings only
+  .gitignore                 node_modules, *.sqlite*, gh-token, .env
+  bin/
+    herdr-gh-sync            2-line shim → src/hub/main.ts   (hub: init | serve | user add | sync run)
+    hgs                      2-line shim → src/cli/main.ts   (client CLI)
+
+  src/
+    shared/                  no I/O; imported by everything in src/
+      types.ts               FieldName lists, FieldMap, HubIssue, GhIssue, Change, Link, HubEvent, Role, SyncState
+      errors.ts              StaleVersionError, ForbiddenError, ScopeError, ValidationError, NotFoundError
+      config.ts              client config (config.json) and hub config (hub.json): load, save (mode 600)
+    store/                   SQLite only
+      schema.ts              DDL + migrate(db); one schema version table
+      store.ts               Store: issues, items, comments, links, base, changes, history, users, meta
+    sync/
+      fields.ts              normalize, sameValue                       ┐
+      diff.ts                three-way diff per field / issue            │ pure rules:
+      links.ts               three-way link-set merge                    │ no I/O, no clock,
+      coalesce.ts            pending changes → pushes                    │ exhaustive unit tests
+      markers.ts             L-<n> / c<id> markers, hub + conflict copy  │
+      guard.ts               > 20 destructive changes held               ┘
+      github.ts              GitHubClient interface (the only seam to GitHub)
+      graphql.ts             GraphQLGitHub: the only code that calls api.github.com
+      queries.ts             GraphQL documents
+      scope.ts               ScopedGitHub: refuses any repo/Project but the configured one
+      cycle.ts               runCycle: pull → diff → push → settle → broadcast
+      init.ts                first import
+      reconcile.ts           nightly full read
+    hub/
+      auth.ts                tokens (SHA-256 at rest), roles
+      events.ts              EventHub: seq numbers, replay buffer, publish
+      api.ts                 handle(Request) → Response; maps shared/errors to HTTP codes
+      server.ts              Bun.serve (127.0.0.1), WebSocket, cycle + reconcile scheduling
+      main.ts                hub commands; the only place that reads env and wires real deps
+    cli/
+      client.ts              HubClient over fetch (the API, as any client sees it)
+      commands.ts            one function per hgs command
+      main.ts                argument parsing, --json, exit codes
+
+  mod/                       the Herdr app mod: plain JS, run by Herdr, imports nothing from src/
+    mod.json                 { "place": "right", "size": 340, "focusable": true }
+    main.js                  View: screen routing, connection lifecycle, on_size_change
+    lib/                     pure logic, no "herdr"/"gpui-kit" imports; unit-tested with bun test
+      api.js                 REST calls with fetch
+      live.js                WebSocket: token first, since=<seq> replay, backoff
+      model.js               board state: apply events, filter, group by Status
+      layout.js              breakpoints from {width, height}
+      format.js              "synced 4 min ago", ids, counts
+      tokens.js              semantic role → theme() token name (from pane-design.md)
+    ui/                      render functions, one file per component in pane-design.md
+    icons/                   16 px stroke SVGs not shipped by Herdr
+
+  test/
+    unit/                    src/shared, src/sync pure rules, store, auth, config
+    integration/             real Bun.serve on port 0, :memory: SQLite, FakeGitHub; hgs spawned as a process
+    mod/                     bun tests for mod/lib/*.js, plus contract.test.ts (below)
+    live/                    opt-in (HGS_LIVE=1) against the sandbox only
+    fakes/                   fake-github.ts, clock.ts
+    fixtures/github/         responses recorded once from the sandbox
+
+  scripts/
+    record-fixtures.ts       read-only, ≤ 15 points; refreshes test/fixtures/github
+    link-mod.sh              links mod/ into ~/.config/herdr-app/mods/herdr-gh-sync, runs herdr-app check
+
+  sandbox/                   seed.py, state.json, README.md (the test repo and Project)
+  docs/                      spec, spec changes, pane-design.md, this file, superpowers/plans/
+```
+
+## Module rules
+
+Arrows mean "may import". Anything not listed may not.
+
+| Module | May import |
+| --- | --- |
+| `src/shared` | nothing (only TypeScript types from `bun`) |
+| `src/sync` pure rules | `src/shared` |
+| `src/store` | `src/shared`, `bun:sqlite` |
+| `src/sync/graphql.ts`, `scope.ts` | `src/shared`, `src/sync/github.ts`, `fetch` |
+| `src/sync/cycle.ts`, `init.ts`, `reconcile.ts` | `src/shared`, pure rules, `src/store`, `github.ts` (interface only), `src/hub/events.ts` |
+| `src/hub` | everything in `src/` except `src/cli` |
+| `src/cli` | `src/shared` only; it reaches the hub through the API like any client |
+| `mod/lib` | nothing (plain JS, `fetch` and `WebSocket` come from Herdr) |
+| `mod/ui`, `mod/main.js` | `mod/lib`, `gpui-kit`, `gpui-base`, `herdr` |
+
+- Time and GitHub are injected (`clock`, `GitHubClient`), so every test of the orchestration runs on `FakeClock` + `FakeGitHub` and makes no network calls.
+- Only `src/hub/main.ts` and `src/cli/main.ts` read environment variables, files outside the store, or the real clock.
+- Errors are the classes in `src/shared/errors.ts`; only `src/hub/api.ts` turns them into HTTP status codes, and only `src/cli/main.ts` turns them into exit codes.
+- The mod can't load TypeScript from `src/`, so the API is the contract. `test/mod/contract.test.ts` checks that the routes and event type names `mod/lib/api.js` and `live.js` use are the ones `src/shared/types.ts` and `src/hub/api.ts` define.
+
+## Tools
+
+| Tool | Used for |
+| --- | --- |
+| Bun (latest stable, `brew install oven-sh/bun/bun`) | runtime, `bun test`, `bun:sqlite`, `Bun.serve` |
+| TypeScript (`bunx tsc --noEmit`) | type check; no build step, Bun runs `.ts` directly |
+| `herdr-app check mod/`, `herdr-app shot` | the mod's load check and visual check |
+| `gh` | only `scripts/record-fixtures.ts` and `sandbox/seed.py`; the hub itself uses `fetch` with its token |
+| git | local repo, a commit per plan task; no remote unless asked |
+
+No linter, formatter, bundler or framework. Add one only when a task needs it.
+
+`package.json` scripts:
+
+| Script | Runs |
+| --- | --- |
+| `test` | `bun test test/unit test/integration test/mod` |
+| `test:live` | `HGS_LIVE=1 bun test test/live` (asks first; budget-capped) |
+| `typecheck` | `tsc --noEmit` |
+| `check` | `typecheck`, then `test`, then `herdr-app check mod` |
+| `hub` | `bun bin/herdr-gh-sync serve` |
+| `fixtures` | `bun scripts/record-fixtures.ts` |
+
+## Files outside the repo
+
+| Path | What | Written by |
+| --- | --- | --- |
+| `~/.config/herdr-gh-sync/config.json` (600) | `{ hubUrl, token }` for `hgs` and the mod | `hgs login`, `hgs config set` |
+| `~/.config/herdr-gh-sync/hub.json` | repo, repoId, projectId, port 7417, dbPath, intervalMs | by hand, once |
+| `~/.config/herdr-gh-sync/gh-token` (600) | GitHub token (or `GH_TOKEN`) | by hand; while testing `gh auth token` |
+| `~/.local/share/herdr-gh-sync/hub.sqlite` | the store; `backups/` holds the nightly copy | the hub |
+| `~/.config/herdr-app/mods/herdr-gh-sync` | link to `mod/` | `scripts/link-mod.sh` |
+
+The mod keeps each person's saved filters in its `localStorage`, and reads `config.json` with `readTextFile`.
+It saves settings with `exec("hgs", ["config", "set", …])`, because a mod can write files only under `~/.config/herdr-app`.
+
+## Conventions
+
+- File names are lowercase, one word where possible, kebab-case otherwise. A test mirrors its module: `src/sync/diff.ts` → `test/unit/diff.test.ts`.
+- One responsibility per file. Split a file when it passes about 400 lines.
+- Every behavior lands test-first (superpowers:test-driven-development), with one commit per plan task.
+- `bun run check` passes before every commit.
