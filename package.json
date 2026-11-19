@@ -3,10 +3,10 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "test": "bun test test/unit test/integration test/mod",
+    "test": "bun test test/unit test/integration test/mod test/mod-header",
     "test:live": "HGS_LIVE=1 bun test test/live",
     "typecheck": "tsc --noEmit",
-    "check": "bun run typecheck && bun run test && herdr-app check mod",
+    "check": "bun run typecheck && bun run test && herdr-app check mod && herdr-app check mod-header",
     "hub": "bun bin/herdr-gh-sync serve",
     "fixtures": "bun scripts/record-fixtures.ts"
   },

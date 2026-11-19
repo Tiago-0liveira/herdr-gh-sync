@@ -52,3 +52,23 @@ export function installPane(layout: LayoutNode): LayoutNode {
   row.children.push({ id: BUTTON_ID, type: "block", size: { px: 92 }, window_drag: true, content: { mod: "herdr-gh-sync", props: { button: true } } });
   return out;
 }
+
+/** herdr-gh-sync's copy of Herdr's `pane` header (mod-header/, installed by scripts/link-mod.sh). */
+export const HEADER_MOD = "hgs-pane";
+const HEADER_MODS = ["pane", HEADER_MOD];
+
+/**
+ * Returns a new layout whose tab blocks frame panes with `mod` (HEADER_MOD, or "pane" to restore Herdr's).
+ * Only headers drawn by `pane` or `hgs-pane` change; any other header mod is the person's and is kept. Idempotent.
+ */
+export function setHeaderMod(layout: LayoutNode, mod: string): LayoutNode {
+  const out = structuredClone(layout);
+  const walk = (n: LayoutNode) => {
+    const c = n.content as { tab?: unknown; pane?: { header?: { content?: { mod?: string } } } } | undefined;
+    const hc = c?.tab ? c.pane?.header?.content : undefined;
+    if (hc && HEADER_MODS.includes(hc.mod ?? "")) hc.mod = mod;
+    for (const k of n.children ?? []) walk(k);
+  };
+  walk(out);
+  return out;
+}

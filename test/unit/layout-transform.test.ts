@@ -63,3 +63,33 @@ test("names every missing id", () => {
     expect((e as LayoutShapeError).missing).toEqual(["work", "tabs", "panel", "panel-body"]);
   }
 });
+
+import { setHeaderMod, HEADER_MOD } from "../../scripts/layout-transform.ts";
+const headerMods = (n: Node): string[] => {
+  const own = n.content?.tab && n.content?.pane?.header ? [n.content.pane.header.content?.mod] : [];
+  return [...own, ...(n.children ?? []).flatMap(headerMods)];
+};
+
+test("frames the tab's panes with hgs-pane, keeping the rest of the header", () => {
+  const out = setHeaderMod(copy(), HEADER_MOD) as Node;
+  expect(HEADER_MOD).toBe("hgs-pane");
+  expect(headerMods(out).length).toBeGreaterThan(0);
+  expect(headerMods(out).every((m) => m === "hgs-pane")).toBe(true);
+  expect(find(out, "main")!.content.pane.header).toEqual({ content: { mod: "hgs-pane" }, reveal: "always", height: 30, position: "top" });
+  expect(find(out, "main")!.content.pane.lone).toBe(true);
+});
+
+test("setting the header twice changes nothing, and does not change its input", () => {
+  const input = copy();
+  const once = setHeaderMod(input, HEADER_MOD);
+  expect(setHeaderMod(structuredClone(once), HEADER_MOD)).toEqual(once);
+  expect(input).toEqual(copy());
+});
+
+test("--restore-header puts Herdr's pane back, and leaves any other header mod alone", () => {
+  const back = setHeaderMod(setHeaderMod(copy(), HEADER_MOD), "pane");
+  expect(back).toEqual(copy());
+  const other = copy();
+  find(other, "main")!.content.pane.header.content.mod = "my-header";
+  expect(find(setHeaderMod(other, HEADER_MOD) as Node, "main")!.content.pane.header.content.mod).toBe("my-header");
+});

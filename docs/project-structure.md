@@ -66,17 +66,27 @@ herdr-gh-sync/
     ui/                      render functions, one file per component in pane-design.md
     icons/                   16 px stroke SVGs not shipped by Herdr
 
+  mod-header/                hgs-pane: a copy of Herdr's shipped `pane` header mod (Herdr 0.1.16, mod.clone);
+                             installed as mods/hgs-pane; no Herdr updates. Imports nothing from mod/
+    main.js                  Herdr's header as shipped, except on the Board tab's pane: its title bar
+    lib/kind.js              pure: headerKind (board | default), boardBarView, settingsCommand
+    mod.json, *.svg          from the clone
+
   test/
     unit/                    src/shared, src/sync pure rules, store, auth, config
     integration/             real Bun.serve on port 0, :memory: SQLite, FakeGitHub; hgs spawned as a process
     mod/                     bun tests for mod/lib/*.js, plus contract.test.ts (below)
+    mod-header/              bun tests for mod-header/lib/*.js; checks its shared keys match mod/lib/board-tab.js
     live/                    opt-in (HGS_LIVE=1) against the sandbox only
     fakes/                   fake-github.ts, clock.ts
     fixtures/github/         responses recorded once from the sandbox
 
   scripts/
     record-fixtures.ts       read-only, ≤ 15 points; refreshes test/fixtures/github
-    link-mod.sh              links mod/ into ~/.config/herdr-app/mods/herdr-gh-sync, runs herdr-app check
+    link-mod.sh              copies mod/ to ~/.config/herdr-app/mods/herdr-gh-sync and mod-header/ to mods/hgs-pane
+                             (.hgs-copy marker; --link symlinks), runs herdr-app check on both
+    layout-transform.ts      pure: installPane (panel pane, Issues button), setHeaderMod (tab frame header mod)
+    install-layout.ts        backs up, then applies both to main-issues.json; --restore-header puts `pane` back
     dev-hub.ts               the real hub on FakeGitHub (127.0.0.1:7418) for pane work; never calls GitHub
 
   sandbox/                   seed.py, state.json, README.md (the test repo and Project)
@@ -98,6 +108,8 @@ Arrows mean "may import". Anything not listed may not.
 | `src/cli` | `src/shared` only; it reaches the hub through the API like any client |
 | `mod/lib` | nothing (plain JS, `fetch` and `WebSocket` come from Herdr) |
 | `mod/ui`, `mod/main.js` | `mod/lib`, `gpui-kit`, `gpui-base`, `herdr` |
+| `mod-header/lib` | nothing (it copies the shared key names; `test/mod-header` checks them) |
+| `mod-header/main.js` | `mod-header/lib`, `gpui-kit`, `gpui-base`, `herdr` |
 
 - Time and GitHub are injected (`clock`, `GitHubClient`), so every test of the orchestration runs on `FakeClock` + `FakeGitHub` and makes no network calls.
 - Only `src/hub/main.ts` and `src/cli/main.ts` read environment variables, files outside the store, or the real clock.
@@ -120,10 +132,10 @@ No linter, formatter, bundler or framework. Add one only when a task needs it.
 
 | Script | Runs |
 | --- | --- |
-| `test` | `bun test test/unit test/integration test/mod` |
+| `test` | `bun test test/unit test/integration test/mod test/mod-header` |
 | `test:live` | `HGS_LIVE=1 bun test test/live` (asks first; budget-capped) |
 | `typecheck` | `tsc --noEmit` |
-| `check` | `typecheck`, then `test`, then `herdr-app check mod` |
+| `check` | `typecheck`, then `test`, then `herdr-app check mod` and `herdr-app check mod-header` |
 | `hub` | `bun bin/herdr-gh-sync serve` |
 | `fixtures` | `bun scripts/record-fixtures.ts` |
 
@@ -135,7 +147,9 @@ No linter, formatter, bundler or framework. Add one only when a task needs it.
 | `~/.config/herdr-gh-sync/hub.json` | repo, repoId, projectId, port 7417, dbPath, intervalMs | by hand, once |
 | `~/.config/herdr-gh-sync/gh-token` (600) | GitHub token (or `GH_TOKEN`) | by hand; while testing `gh auth token` |
 | `~/.local/share/herdr-gh-sync/hub.sqlite` | the store; `backups/` holds the nightly copy | the hub |
-| `~/.config/herdr-app/mods/herdr-gh-sync` | link to `mod/` | `scripts/link-mod.sh` |
+| `~/.config/herdr-app/mods/herdr-gh-sync` | copy of `mod/` | `scripts/link-mod.sh` |
+| `~/.config/herdr-app/mods/hgs-pane` | copy of `mod-header/` | `scripts/link-mod.sh` |
+| `~/.config/herdr-app/layouts/main-issues.json` | the author's layout: panel pane, Issues button, `hgs-pane` header | `scripts/install-layout.ts` (backs up first) |
 
 The mod keeps each person's saved filters in its `localStorage`, and reads `config.json` with `readTextFile`.
 It saves settings with `exec("hgs", ["config", "set", …])`, because a mod can write files only under `~/.config/herdr-app`.
