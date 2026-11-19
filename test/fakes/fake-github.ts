@@ -99,6 +99,18 @@ export class FakeGitHub implements GitHubClient {
     this.links = this.links.filter((l) => l.from !== i.nodeId && l.to !== i.nodeId);
   }
   removeFromProject(number: number) { const i = this.raw(number); i.itemId = null; this.touch(i); }
+  /** A person opens an issue on github.com (optionally adding it to the Project). */
+  createOnGitHub(author: string, title: string, body: string, onProject = true): GhIssue {
+    const number = Math.max(0, ...[...this.issues.values()].map((i) => i.number)) + 1;
+    const t = this.stamp();
+    const i: GhIssue = {
+      nodeId: `I_gh${number}`, number, repo: this.repo, title, body, state: "OPEN", stateReason: null, duplicateOf: null,
+      author, createdAt: t, updatedAt: t, labels: [], assignees: [], milestone: null, issueType: null,
+      itemId: onProject ? `PVTI_gh${this.nextItem++}` : null, itemArchived: false, projectFields: {}, comments: [], commentsEndCursor: null, links: [], prs: [],
+    };
+    this.issues.set(i.nodeId, i);
+    return this.snapshot(i);
+  }
   readdToProject(number: number) { const i = this.raw(number); i.itemId = `PVTI_re${this.nextItem++}`; this.touch(i); }
   setOptions(field: string, names: string[]) {
     const f = this.fields.find((x) => x.name === field)!;

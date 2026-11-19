@@ -71,6 +71,13 @@ export class Store {
   }
   resolveId(id: IssueId): IssueId | null { return this.row(id)?.id ?? null; }
   isGone(id: IssueId): string | null { return this.row(id)?.gone ?? null; }
+  /** The Project item timestamp last seen by an items scan; an unchanged one needs no details. */
+  seenAt(id: IssueId): string | null {
+    return (this.db.query("SELECT ts FROM seen WHERE issue = ?").get(this.row(id)?.id ?? id) as { ts: string } | null)?.ts ?? null;
+  }
+  setSeen(id: IssueId, ts: string) {
+    this.db.query("INSERT INTO seen (issue, ts) VALUES (?, ?) ON CONFLICT(issue) DO UPDATE SET ts = excluded.ts").run(this.mustRow(id).id, ts);
+  }
 
   getIssue(id: IssueId): HubIssue | null {
     const r = this.row(id);
@@ -183,10 +190,13 @@ export class Store {
       const issue = this.mustRow(id).id;
       const out: CommentSyncResult = { created: [], updated: [], deleted: [] };
       const seen = new Set<number>();
+      // A comment with a hub edit or delete still queued keeps the hub's version (the hub wins).
+      const queued = new Set(this.pendingChanges().filter((c) => c.field === "comment").map((c) => (c.value as { commentId: number }).commentId));
       for (const c of gh) {
         seen.add(c.id);
         const ex = this.db.query("SELECT * FROM comments WHERE gh_id = ?").get(c.id) as CommentRow | null;
         if (ex) {
+          if (queued.has(ex.id)) continue;
           const expected = ex.via_hub && ex.hub_user ? hubComment(ex.hub_user, ex.body, ex.id) : ex.body;
           if (expected.replace(/\r\n/g, "\n") !== c.body.replace(/\r\n/g, "\n") && stripMarkers(c.body) !== ex.body) {
             const body = ex.via_hub ? stripHubPrefix(stripMarkers(c.body)) : stripMarkers(c.body);
@@ -213,6 +223,7 @@ export class Store {
       const stored = this.db.query("SELECT * FROM comments WHERE issue = ? AND gh_id IS NOT NULL AND deleted = 0").all(issue) as CommentRow[];
       for (const s of stored) {
         if (seen.has(s.gh_id!)) continue;
+        if (queued.has(s.id)) continue;
         if (!opts.complete && (oldest === null || s.created_at < oldest)) continue;
         this.db.query("UPDATE comments SET deleted = 1 WHERE id = ?").run(s.id);
         out.deleted.push(this.comment(s.id));
@@ -449,6 +460,11 @@ export class Store {
       this.db.query("INSERT INTO conflicts (issue, field, gh_value, detected_at, comment_id) VALUES (?, ?, ?, ?, ?) ON CONFLICT(issue, field) DO UPDATE SET gh_value = excluded.gh_value, detected_at = excluded.detected_at, comment_id = excluded.comment_id")
         .run(issue, c.field, j(c.ghValue), this.iso(), c.commentId);
   }
+  /** After a successful cycle: every issue with nothing queued or failed matches GitHub as of now. */
+  touchAllMatched() {
+    this.db.query(`UPDATE issues SET matched_at = ? WHERE gone IS NULL AND node_id IS NOT NULL AND id NOT IN
+      (SELECT issue FROM changes WHERE state = 'pending' OR state = 'failed')`).run(this.iso());
+  }
   touchMatched(id: IssueId) { this.db.query("UPDATE issues SET matched_at = ? WHERE id = ?").run(this.iso(), this.mustRow(id).id); }
 
   syncState(id: IssueId): IssueSync { return this.syncOf(this.mustRow(id)); }
@@ -462,7 +478,7 @@ export class Store {
       if (c.state === "pending" && isFieldName(c.field) && !pendingFields.includes(c.field)) pendingFields.push(c.field);
       if (c.error) errors.push({ field: c.field as FieldName, message: c.error, attempts: c.attempts, firstFailedAt: c.first_failed_at ?? c.at, nextTryAt: c.next_try_at, permanent: !!c.permanent });
     }
-    const conflicts = (this.db.query("SELECT * FROM conflicts WHERE issue = ?").all(r.id) as { field: FieldName; gh_value: string; detected_at: string; comment_id: number | null }[])
+    const conflicts = (this.db.query("SELECT * FROM conflicts WHERE issue = ? ORDER BY rowid").all(r.id) as { field: FieldName; gh_value: string; detected_at: string; comment_id: number | null }[])
       .filter((c) => now - Date.parse(c.detected_at) <= CONFLICT_TTL_MS)
       .map((c) => ({ field: c.field, ghValue: p(c.gh_value), detectedAt: c.detected_at, commentId: c.comment_id }));
     const pending = changes.some((c) => c.state === "pending");

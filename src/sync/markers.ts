@@ -2,7 +2,7 @@ import type { FieldName, Json } from "../shared/types.ts";
 
 const ISSUE_RE = /<!-- hub:(L-\d+) -->/;
 const COMMENT_RE = /<!-- hub:c(\d+) -->/;
-const ANY_RE = /(\n\n)?<!-- hub:(?:L-\d+|c\d+) -->/g;
+const ANY_RE = /\s*<!-- hub:(?:L-\d+|c\d+) -->/g;
 
 export const issueMarker = (localId: string) => `<!-- hub:${localId} -->`;
 
