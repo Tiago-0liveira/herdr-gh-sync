@@ -88,9 +88,12 @@ export function issueBody(s, d, o) {
     kids.push(commentEl(s, cv, { washed: d.washComment === cv.id, confirming: d.confirmDelete === cv.id, editor: d.commentEditors?.get(cv.id), onMenu: iv.editable ? o.onCommentMenu : null, onDelete: (e, cx) => o.onDeleteComment(cv, cx), onCancelDelete: (e, cx) => o.onCancelDelete(cx) }));
   }
   kids.push(div().h(12));
+  // Wide: the title and its meta line head both columns, as on GitHub; the columns below fill the height.
+  const head = wide ? v_flex().flex_none().px(20).pb(12).border_b(1).border_color(s.r.divider).children(kids.splice(0, 2)) : null;
   let scroll = v_flex().id("iv-scroll").flex_1().min_h(0).px(wide ? 20 : 14).overflow_y_scrollbar().children(kids);
   if (o.scroll) scroll = scroll.track_scroll(o.scroll);
-  let main = v_flex().flex_1().min_w(wide ? 360 : 0).min_h(0).child(s.win98 ? div().flex_1().min_h(0).m(4).child(well(s, scroll.size_full())) : scroll).when(Boolean(d.composer), (x) => x.child(d.composer));
+  // h_full: inside an h_flex row (items_center) a column would shrink to its content and the scroll area to zero.
+  let main = v_flex().flex_1().min_w(wide ? 360 : 0).min_h(0).when(wide, (x) => x.h_full()).child(s.win98 ? div().flex_1().min_h(0).m(4).child(well(s, scroll.size_full())) : scroll).when(Boolean(d.composer), (x) => x.child(d.composer));
   if (!wide) return { el: main, commentIndex };
   const side = v_flex().id("iv-side").w(280).flex_none().h_full().border_l(1).border_color(s.r.divider).px(14).py(8).overflow_y_scrollbar()
     .child(fieldsBlock(s, iv.fields, { layout: "sidebar", editable: iv.editable, onEdit: o.onField }))
@@ -99,5 +102,5 @@ export function issueBody(s, d, o) {
       .child(h_flex().gap(8).child(div().w(84).text_color(s.r.textMuted).child("State")).child(syncBadge(s, d.issue.sync.state, d.badge)))
       .child(h_flex().gap(8).child(div().w(84).text_color(s.r.textMuted).child("Last matched")).child(div().text_color(s.r.text).child(d.meta.sync)))
       .child(h_flex().gap(8).child(div().w(84).text_color(s.r.textMuted).child("Reaches GitHub")).child(div().text_color(s.r.text).child(d.reaches ?? "—"))));
-  return { el: h_flex().flex_1().min_h(0).child(main).child(side), commentIndex };
+  return { el: v_flex().flex_1().min_h(0).child(head).child(h_flex().flex_1().min_h(0).child(main).child(side)), commentIndex };
 }
