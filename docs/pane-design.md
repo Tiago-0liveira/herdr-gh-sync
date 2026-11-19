@@ -457,6 +457,17 @@ v1 settings, for reference: sections Hub (URL input + Save → `exec("hgs", ["co
 
 **Empty and error states** · centered block, 28 px side padding: icon 22 dim, heading 13 semibold, 12 `muted` text, then buttons h32. Cases: no config or token ("Not signed in to the hub", which points to `hgs login`, button "Run hgs login" → `run("terminal.open", { argv: ["hgs","login"], place: "down" })`), token refused (401, `blocked` key icon), empty search ("No issues match “…”" + Clear search / Clear filters).
 
+### Issue view layout and timeline (v2.1, 19 Nov)
+
+The author asked for the issue view to be as close to GitHub as possible.
+- **Order:** title, then the meta line (both head the two columns when wide), then body, then sub-issues, then the timeline, then the composer.
+- **Pinned composer:** only the area between the head and the composer scrolls. The composer never scrolls away.
+- **Development:** linked PRs live in the sidebar's Development section, as on GitHub.
+- **Timeline:**
+  - Comments (§8) and events interleave by time.
+  - An event is one line, 12 px `muted`, with a 16 px glyph in `sec` on a 1 px `border` rule down the timeline's left edge (x = 10). The actor shows as `@login`, or "on GitHub" for changes pulled from GitHub, followed by the change and the relative time.
+  - Runs of 3 or more events from one actor within 10 minutes fold into one line ("@x made 4 changes") that expands on click.
+
 ## 8a. Markdown (GitHub-flavored, in Herdr tokens; v2)
 
 Descriptions and comments are GFM. Specimen: `#artboard-V2Issue`. Sizes are px at zoom 1, and every line height is a px string.
