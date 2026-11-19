@@ -6,7 +6,7 @@
     "test": "bun test test/unit test/integration test/mod",
     "test:live": "HGS_LIVE=1 bun test test/live",
     "typecheck": "tsc --noEmit",
-    "check": "bun run typecheck && bun run test",
+    "check": "bun run typecheck && bun run test && herdr-app check mod",
     "hub": "bun bin/herdr-gh-sync serve",
     "fixtures": "bun scripts/record-fixtures.ts"
   },

@@ -1,0 +1,22 @@
+// The mod can't import src/, so the API is the contract: every route and event the
+// pane uses must be one the hub defines, and the pane never starts a sync.
+import { expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { EVENT_TYPES } from "../../src/shared/types.ts";
+import { ROUTES } from "../../src/hub/api.ts";
+
+// Each check is enforced from the task that creates its module (model.js: Task 5, api.js: Task 7).
+const has = (f) => existsSync(new URL(`../../mod/lib/${f}`, import.meta.url).pathname);
+
+test.skipIf(!has("api.js"))("every route the mod uses is a hub route, and none is POST /sync/run", async () => {
+  const { ROUTES_USED } = await import("../../mod/lib/api.js");
+  expect(ROUTES_USED.length).toBeGreaterThan(0);
+  for (const r of ROUTES_USED) expect(ROUTES).toContain(r);
+  expect(ROUTES_USED).not.toContain("POST /sync/run");
+});
+
+test.skipIf(!has("model.js"))("every event the model handles is a hub event type", async () => {
+  const { EVENTS_HANDLED } = await import("../../mod/lib/model.js");
+  expect(EVENTS_HANDLED.length).toBeGreaterThan(0);
+  for (const e of EVENTS_HANDLED) expect(EVENT_TYPES).toContain(e);
+});
