@@ -224,3 +224,17 @@ test("parseConfig reads { hubUrl, token } and nothing else", () => {
   expect(parseConfig("not json")).toBeNull();
   expect(parseConfig(null)).toBeNull();
 });
+
+import { columnView } from "../../mod/lib/view.js";
+
+test("a Done column shows its newest 5 and 'Show N more'; other columns show all", () => {
+  const issues = [1, 2, 3, 4, 5, 6, 7].map((n) => hubIssue(n, { fields: { Status: "Done" }, statusChangedAt: `2026-11-19T10:0${n}:00Z` }));
+  const c = columnView({ status: "Done", color: "ORANGE", count: 7, issues }, { expanded: false });
+  expect(c.issues.map((i) => i.id)).toEqual(["7", "6", "5", "4", "3"]);
+  expect(c.more).toBe("Show 2 more");
+  expect(columnView({ status: "Done", color: "ORANGE", count: 7, issues }, { expanded: true }).issues).toHaveLength(7);
+  const r = columnView({ status: "Ready", color: "BLUE", count: 7, issues }, { expanded: false });
+  expect(r.issues).toHaveLength(7);
+  expect(r.more).toBeNull();
+  expect(columnView({ status: "Ready", color: "BLUE", count: 0, issues: [] }, {})).toMatchObject({ empty: "No issues", newLabel: "+ New in Ready" });
+});

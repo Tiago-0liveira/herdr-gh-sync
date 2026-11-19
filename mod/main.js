@@ -10,8 +10,8 @@ import { createModel } from "./lib/model.js";
 import { createNav, createPicks, boardRows, moveSelection, headerKey } from "./lib/nav.js";
 import { keyAction } from "./lib/keys.js";
 import { matchAgent, agentTooltip } from "./lib/agents.js";
-import { breakpoint, heightMode, unzoom } from "./lib/layout.js";
-import { bannerView, headerView, screenFor, rowView, sectionView } from "./lib/view.js";
+import { breakpoint, heightMode, unzoom, columns as columnWidth } from "./lib/layout.js";
+import { bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView } from "./lib/view.js";
 import { cycleStrip as cycleText, syncTooltip } from "./lib/format.js";
 import { SAMPLE_ISSUES, SAMPLE_META, SAMPLE_SYNC } from "./lib/sample.js";
 import { style, v_flex, div } from "./ui/kit.js";
@@ -20,6 +20,7 @@ import { cycleStrip } from "./ui/cycle.js";
 import { banners } from "./ui/banner.js";
 import * as states from "./ui/states.js";
 import { board } from "./ui/board.js";
+import { columns } from "./ui/columns.js";
 
 /** on_size_change reports logical px; Task 1 could not measure zoom (see the plan's Deviations). */
 const WIDTH_INCLUDES_ZOOM = true;
@@ -187,6 +188,19 @@ export default class Pane extends View {
     });
   }
 
+  columnItems() {
+    const all = agents(), me = this.model.me, sel = this.nav.board.selection;
+    this.expanded ??= new Set();
+    return this.model.sections(this.filters ?? {}).map((sec) => {
+      const cv = columnView(sec, { expanded: this.expanded.has(sec.status) });
+      return { cv, cards: cv.issues.map((i) => {
+        const agent = i.claim ? matchAgent(i.claim, all, this.hostnames) : null;
+        return { cv: cardView(i, { bp: "board", now: this.now, agent, progress: this.model.progress(i), fresh: this.model.isFresh(i.id), selected: sel === i.id }),
+          tips: { sync: syncTooltip(i, this.now, this.model.sync?.nextCycleAt), worker: i.claim ? agentTooltip(i.claim, me, agent) : null } };
+      }) };
+    });
+  }
+
   fold(status, cx) {
     const key = status ?? "__none";
     const f = this.nav.board.folds;
@@ -255,7 +269,16 @@ export default class Pane extends View {
       case "refused": return states.refused(s, () => this.login());
       case "unreachable": return states.unreachable(s, this.retryIn != null ? `Reconnecting · next try in ${this.retryIn} s` : "Reconnecting…");
       case "loading": return states.skeleton(s);
-      case "board": return board(s, this.boardItems(L), {
+      case "board": if (L.bp === "board") {
+        const cols = this.columnItems(), cw = columnWidth(L.w, cols.length);
+        return columns(s, cols, {
+          width: cw.width, scroll: cw.scroll, height: Math.max(80, L.h - o.used),
+          onOpen: (id, e, cx) => this.open(id, cx, e?.modifiers?.shift), onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx),
+          onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); },
+          onNew: (status, cx) => this.newIssue?.(status, cx), onMore: (status, cx) => { this.expanded.add(status); cx.notify(); },
+        });
+      }
+      return board(s, this.boardItems(L), {
         height: Math.max(60, L.h - o.used),
         onFold: (sv, cx) => this.fold(sv.status, cx), onOpen: (id, e, cx) => this.open(id, cx, e?.modifiers?.shift),
         onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx), onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); },

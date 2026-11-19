@@ -1,0 +1,22 @@
+// Board columns side by side (w ≥ 760): one per Status, each scrolling alone; sideways scroll when tight.
+import { div, h_flex, v_flex, iconButton, statusDot, button, well } from "./kit.js";
+import { card } from "./card.js";
+
+/** cols: [{ cv: columnView, cards: [{ cv, tips }] }]; o: { width, scroll, height, onOpen, onMenu, onHover, onNew, onMore } */
+export function columns(s, cols, o) {
+  const col = (c) => v_flex().id(`col-${c.cv.key}`).w(o.width).flex_none().h_full().min_h(0)
+    .child(h_flex().h(32).flex_none().px(4).gap(6).items_center()
+      .child(statusDot(s, c.cv.color))
+      .child(div().min_w(0).truncate().text_size(s.ts(12)).font_medium().text_color(s.r.text).child(c.cv.label))
+      .child(div().text_size(s.ts(11)).text_color(s.r.sec).child(String(c.cv.count)))
+      .child(div().flex_1())
+      .child(iconButton(s, `col-new-${c.cv.key}`, "plus", (e, cx) => o.onNew(c.cv.status, cx), { tooltip: `New in ${c.cv.label}` })))
+    .child(div().flex_1().min_h(0).rounded(s.rad(8)).bg(s.r.columnWell).child(well(s,
+      v_flex().id(`col-list-${c.cv.key}`).size_full().p(6).gap(6).overflow_y_scrollbar()
+        .children(c.cards.map((k) => card(s, k.cv, { tips: k.tips, onOpen: (e, cx) => o.onOpen(k.cv.id, e, cx), onMenu: (e, cx) => o.onMenu(k.cv.id, e, cx), onHover: (cx) => o.onHover(k.cv.id, cx) })))
+        .when(Boolean(c.cv.more), (x) => x.child(div().id(`col-more-${c.cv.key}`).h(28).flex().items_center().justify_center().text_size(s.ts(12)).text_color(s.r.textMuted).cursor_pointer().hover((y) => y.text_color(s.r.text)).on_click((e, cx) => o.onMore(c.cv.status, cx)).child(c.cv.more)))
+        .when(Boolean(c.cv.empty), (x) => x.child(v_flex().pt(24).gap(8).items_center().child(div().text_size(s.ts(12)).text_color(s.r.sec).child(c.cv.empty)).child(button(s, `col-empty-new-${c.cv.key}`, c.cv.newLabel, (e, cx) => o.onNew(c.cv.status, cx), { kind: "plain" })))))));
+  let row = h_flex().id("columns").h(o.height).px(8).pb(8).gap(8).items_start();
+  if (o.scroll) row = row.overflow_x_scrollbar();
+  return row.children(cols.map(col));
+}

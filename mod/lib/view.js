@@ -158,3 +158,16 @@ export function screenFor({ connection, hasSnapshot, view }) {
   if (!hasSnapshot) return connection === "unreachable" ? "unreachable" : "loading";
   return view.kind === "issue" ? "issue" : "board";
 }
+
+/** A board column: Done shows its newest 5 (by statusChangedAt) until expanded. */
+export function columnView(section, { expanded = false } = {}) {
+  const done = section.status === "Done";
+  let issues = section.issues;
+  if (done) issues = [...issues].sort((a, b) => Date.parse(b.statusChangedAt ?? b.updatedAt) - Date.parse(a.statusChangedAt ?? a.updatedAt));
+  const cut = done && !expanded && issues.length > 5;
+  return {
+    key: section.status ?? "__none", label: section.status ?? "No Status", status: section.status, color: section.color, count: section.count,
+    issues: cut ? issues.slice(0, 5) : issues, more: cut ? `Show ${issues.length - 5} more` : null,
+    empty: section.count === 0 ? "No issues" : null, newLabel: `+ New in ${section.status ?? "No Status"}`,
+  };
+}
