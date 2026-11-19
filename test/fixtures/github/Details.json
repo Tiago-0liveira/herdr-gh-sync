@@ -1,0 +1,573 @@
+{
+ "request": {
+  "operationName": "Details",
+  "variables": {
+   "ids": [
+    "I_kwDOV0Snes8AAAABgs-RKg",
+    "I_kwDOV0Snes8AAAABgs-nig",
+    "I_kwDOV0Snes8AAAABgs_KMA",
+    "I_kwDOV0Snes8AAAABgs_UCQ"
+   ]
+  }
+ },
+ "response": {
+  "data": {
+   "rateLimit": {
+    "cost": 1,
+    "remaining": 4924,
+    "limit": 5000,
+    "resetAt": "2026-11-19T13:53:59Z"
+   },
+   "nodes": [
+    {
+     "id": "I_kwDOV0Snes8AAAABgs-RKg",
+     "number": 1,
+     "title": "Epic: textkit v0.1 — a tiny text utilities library",
+     "body": "Ship a small, dependency-free text toolkit: a library (`src/`) and a CLI (`textkit`).\n\n## Stories\n- string helpers\n- CLI wrapper\n- docs and examples\n- testing\n\nOwner: @Tiago-0liveira",
+     "state": "OPEN",
+     "stateReason": null,
+     "createdAt": "2026-11-19T12:29:44Z",
+     "updatedAt": "2026-11-19T12:32:03Z",
+     "repository": {
+      "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox"
+     },
+     "author": {
+      "login": "Tiago-0liveira"
+     },
+     "duplicateOf": null,
+     "labels": {
+      "nodes": [
+       {
+        "name": "epic"
+       }
+      ]
+     },
+     "assignees": {
+      "nodes": [
+       {
+        "login": "Tiago-0liveira"
+       }
+      ]
+     },
+     "milestone": {
+      "title": "v0.1"
+     },
+     "issueType": null,
+     "parent": null,
+     "subIssues": {
+      "nodes": [
+       {
+        "id": "I_kwDOV0Snes8AAAABgs-UFg"
+       },
+       {
+        "id": "I_kwDOV0Snes8AAAABgs-XCg"
+       },
+       {
+        "id": "I_kwDOV0Snes8AAAABgs-ZhA"
+       },
+       {
+        "id": "I_kwDOV0Snes8AAAABgs-cRA"
+       }
+      ]
+     },
+     "blockedBy": {
+      "nodes": []
+     },
+     "blocking": {
+      "nodes": []
+     },
+     "relatesTo": {
+      "nodes": []
+     },
+     "closedByPullRequestsReferences": {
+      "nodes": []
+     },
+     "comments": {
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": "Y3Vyc29yOnYyOpHPAAAAAaHH_W0="
+      },
+      "nodes": [
+       {
+        "databaseId": 7009204864,
+        "id": "IC_kwDOV0Snes8AAAABocf6gA",
+        "author": {
+         "login": "Tiago-0liveira"
+        },
+        "body": "Kick-off: first sprint covers the helpers and the test runner.",
+        "createdAt": "2026-11-19T12:32:00Z",
+        "updatedAt": "2026-11-19T12:32:00Z"
+       },
+       {
+        "databaseId": 7009205613,
+        "id": "IC_kwDOV0Snes8AAAABocf9bQ",
+        "author": {
+         "login": "Tiago-0liveira"
+        },
+        "body": "@Tiago-0liveira CLI work moves to sprint 2 so the helpers land first.",
+        "createdAt": "2026-11-19T12:32:03Z",
+        "updatedAt": "2026-11-19T12:32:03Z"
+       }
+      ]
+     },
+     "projectItems": {
+      "nodes": [
+       {
+        "id": "PVTI_lAHOAMdnz84BsVcVzhKJwtg",
+        "isArchived": false,
+        "project": {
+         "id": "PVT_kwHOAMdnz84BsVcV"
+        },
+        "fieldValues": {
+         "nodes": [
+          {
+           "__typename": "ProjectV2ItemFieldUserValue"
+          },
+          {
+           "__typename": "ProjectV2ItemFieldRepositoryValue"
+          },
+          {
+           "__typename": "ProjectV2ItemFieldLabelValue"
+          },
+          {
+           "__typename": "ProjectV2ItemFieldMilestoneValue"
+          },
+          {
+           "__typename": "ProjectV2ItemFieldTextValue",
+           "text": "Epic: textkit v0.1 — a tiny text utilities library",
+           "field": {
+            "name": "Title"
+           }
+          },
+          {
+           "__typename": "ProjectV2ItemFieldSingleSelectValue",
+           "name": "In progress",
+           "field": {
+            "name": "Status"
+           }
+          },
+          {
+           "__typename": "ProjectV2ItemFieldSingleSelectValue",
+           "name": "P0",
+           "field": {
+            "name": "Priority"
+           }
+          },
+          {
+           "__typename": "ProjectV2ItemFieldSingleSelectValue",
+           "name": "XL",
+           "field": {
+            "name": "Size"
+           }
+          },
+          {
+           "__typename": "ProjectV2ItemFieldNumberValue",
+           "number": 21,
+           "field": {
+            "name": "Estimate"
+           }
+          },
+          {
+           "__typename": "ProjectV2ItemFieldIterationValue",
+           "title": "Sprint 1",
+           "field": {
+            "name": "Iteration"
+           }
+          },
+          {
+           "__typename": "ProjectV2ItemFieldDateValue",
+           "date": "2026-11-09",
+           "field": {
+            "name": "Start date"
+           }
+          },
+          {
+           "__typename": "ProjectV2ItemFieldDateValue",
+           "date": "2026-12-06",
+           "field": {
+            "name": "Target date"
+           }
+          }
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "I_kwDOV0Snes8AAAABgs-nig",
+     "number": 9,
+     "title": "Add wordCount(text)",
+     "body": "Count words separated by any whitespace.\r\n\r\nThis body was written on Windows (CRLF line endings) on purpose:\r\nthe hub must normalise CRLF to LF before diffing.\r\n",
+     "state": "CLOSED",
+     "stateReason": "COMPLETED",
+     "createdAt": "2026-11-19T12:30:04Z",
+     "updatedAt": "2026-11-19T12:36:04Z",
+     "repository": {
+      "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox"
+     },
+     "author": {
+      "login": "Tiago-0liveira"
+     },
+     "duplicateOf": null,
+     "labels": {
+      "nodes": [
+       {
+        "name": "area:core"
+       },
+       {
+        "name": "enhancement"
+       }
+      ]
+     },
+     "assignees": {
+      "nodes": []
+     },
+     "milestone": {
+      "title": "v0.1"
+     },
+     "issueType": null,
+     "parent": {
+      "id": "I_kwDOV0Snes8AAAABgs-UFg"
+     },
+     "subIssues": {
+      "nodes": []
+     },
+     "blockedBy": {
+      "nodes": []
+     },
+     "blocking": {
+      "nodes": []
+     },
+     "relatesTo": {
+      "nodes": [
+       {
+        "id": "I_kwDOV0Snes8AAAABgs_a3g"
+       }
+      ]
+     },
+     "closedByPullRequestsReferences": {
+      "nodes": []
+     },
+     "comments": {
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      },
+      "nodes": []
+     },
+     "projectItems": {
+      "nodes": [
+       {
+        "id": "PVTI_lAHOAMdnz84BsVcVzhKJw1E",
+        "isArchived": false,
+        "project": {
+         "id": "PVT_kwHOAMdnz84BsVcV"
+        },
+        "fieldValues": {
+         "nodes": [
+          {
+           "__typename": "ProjectV2ItemFieldRepositoryValue"
+          },
+          {
+           "__typename": "ProjectV2ItemFieldLabelValue"
+          },
+          {
+           "__typename": "ProjectV2ItemFieldMilestoneValue"
+          },
+          {
+           "__typename": "ProjectV2ItemFieldTextValue",
+           "text": "Add wordCount(text)",
+           "field": {
+            "name": "Title"
+           }
+          },
+          {
+           "__typename": "ProjectV2ItemFieldSingleSelectValue",
+           "name": "Done",
+           "field": {
+            "name": "Status"
+           }
+          },
+          {
+           "__typename": "ProjectV2ItemFieldSingleSelectValue",
+           "name": "P1",
+           "field": {
+            "name": "Priority"
+           }
+          },
+          {
+           "__typename": "ProjectV2ItemFieldSingleSelectValue",
+           "name": "XS",
+           "field": {
+            "name": "Size"
+           }
+          },
+          {
+           "__typename": "ProjectV2ItemFieldNumberValue",
+           "number": 1,
+           "field": {
+            "name": "Estimate"
+           }
+          },
+          {
+           "__typename": "ProjectV2ItemFieldIterationValue",
+           "title": "Sprint 1",
+           "field": {
+            "name": "Iteration"
+           }
+          },
+          {
+           "__typename": "ProjectV2ItemFieldDateValue",
+           "date": "2026-11-10",
+           "field": {
+            "name": "Start date"
+           }
+          },
+          {
+           "__typename": "ProjectV2ItemFieldDateValue",
+           "date": "2026-11-12",
+           "field": {
+            "name": "Target date"
+           }
+          }
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "I_kwDOV0Snes8AAAABgs_KMA",
+     "number": 22,
+     "title": "slugify drops non-ASCII letters (é should become e)",
+     "body": "`slugify(\"Café déjà vu\")` gives `caf-dj-vu`; expected `cafe-deja-vu`. Normalise with NFKD and strip marks.",
+     "state": "OPEN",
+     "stateReason": null,
+     "createdAt": "2026-11-19T12:30:35Z",
+     "updatedAt": "2026-11-19T12:30:35Z",
+     "repository": {
+      "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox"
+     },
+     "author": {
+      "login": "Tiago-0liveira"
+     },
+     "duplicateOf": null,
+     "labels": {
+      "nodes": [
+       {
+        "name": "area:core"
+       },
+       {
+        "name": "bug"
+       }
+      ]
+     },
+     "assignees": {
+      "nodes": []
+     },
+     "milestone": {
+      "title": "v0.1"
+     },
+     "issueType": null,
+     "parent": null,
+     "subIssues": {
+      "nodes": []
+     },
+     "blockedBy": {
+      "nodes": []
+     },
+     "blocking": {
+      "nodes": []
+     },
+     "relatesTo": {
+      "nodes": [
+       {
+        "id": "I_kwDOV0Snes8AAAABgs-fWQ"
+       }
+      ]
+     },
+     "closedByPullRequestsReferences": {
+      "nodes": []
+     },
+     "comments": {
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": null
+      },
+      "nodes": []
+     },
+     "projectItems": {
+      "nodes": [
+       {
+        "id": "PVTI_lAHOAMdnz84BsVcVzhKJypE",
+        "isArchived": false,
+        "project": {
+         "id": "PVT_kwHOAMdnz84BsVcV"
+        },
+        "fieldValues": {
+         "nodes": [
+          {
+           "__typename": "ProjectV2ItemFieldRepositoryValue"
+          },
+          {
+           "__typename": "ProjectV2ItemFieldLabelValue"
+          },
+          {
+           "__typename": "ProjectV2ItemFieldMilestoneValue"
+          },
+          {
+           "__typename": "ProjectV2ItemFieldTextValue",
+           "text": "slugify drops non-ASCII letters (é should become e)",
+           "field": {
+            "name": "Title"
+           }
+          },
+          {
+           "__typename": "ProjectV2ItemFieldSingleSelectValue",
+           "name": "Ready",
+           "field": {
+            "name": "Status"
+           }
+          },
+          {
+           "__typename": "ProjectV2ItemFieldSingleSelectValue",
+           "name": "P1",
+           "field": {
+            "name": "Priority"
+           }
+          },
+          {
+           "__typename": "ProjectV2ItemFieldSingleSelectValue",
+           "name": "S",
+           "field": {
+            "name": "Size"
+           }
+          },
+          {
+           "__typename": "ProjectV2ItemFieldNumberValue",
+           "number": 2,
+           "field": {
+            "name": "Estimate"
+           }
+          },
+          {
+           "__typename": "ProjectV2ItemFieldIterationValue",
+           "title": "Sprint 2",
+           "field": {
+            "name": "Iteration"
+           }
+          }
+         ]
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "I_kwDOV0Snes8AAAABgs_UCQ",
+     "number": 26,
+     "title": "Accented letters vanish from slugs",
+     "body": "`slugify(\"Ångström\")` → `ngstrm`.",
+     "state": "CLOSED",
+     "stateReason": "DUPLICATE",
+     "createdAt": "2026-11-19T12:30:44Z",
+     "updatedAt": "2026-11-19T12:36:14Z",
+     "repository": {
+      "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox"
+     },
+     "author": {
+      "login": "Tiago-0liveira"
+     },
+     "duplicateOf": {
+      "id": "I_kwDOV0Snes8AAAABgs_KMA"
+     },
+     "labels": {
+      "nodes": [
+       {
+        "name": "bug"
+       },
+       {
+        "name": "duplicate"
+       }
+      ]
+     },
+     "assignees": {
+      "nodes": []
+     },
+     "milestone": null,
+     "issueType": null,
+     "parent": null,
+     "subIssues": {
+      "nodes": []
+     },
+     "blockedBy": {
+      "nodes": []
+     },
+     "blocking": {
+      "nodes": []
+     },
+     "relatesTo": {
+      "nodes": []
+     },
+     "closedByPullRequestsReferences": {
+      "nodes": []
+     },
+     "comments": {
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": "Y3Vyc29yOnYyOpHPAAAAAaHIGWs="
+      },
+      "nodes": [
+       {
+        "databaseId": 7009212779,
+        "id": "IC_kwDOV0Snes8AAAABocgZaw",
+        "author": {
+         "login": "Tiago-0liveira"
+        },
+        "body": "Duplicate of #22.",
+        "createdAt": "2026-11-19T12:32:22Z",
+        "updatedAt": "2026-11-19T12:32:22Z"
+       }
+      ]
+     },
+     "projectItems": {
+      "nodes": [
+       {
+        "id": "PVTI_lAHOAMdnz84BsVcVzhKJzBc",
+        "isArchived": false,
+        "project": {
+         "id": "PVT_kwHOAMdnz84BsVcV"
+        },
+        "fieldValues": {
+         "nodes": [
+          {
+           "__typename": "ProjectV2ItemFieldRepositoryValue"
+          },
+          {
+           "__typename": "ProjectV2ItemFieldLabelValue"
+          },
+          {
+           "__typename": "ProjectV2ItemFieldTextValue",
+           "text": "Accented letters vanish from slugs",
+           "field": {
+            "name": "Title"
+           }
+          },
+          {
+           "__typename": "ProjectV2ItemFieldSingleSelectValue",
+           "name": "Done",
+           "field": {
+            "name": "Status"
+           }
+          }
+         ]
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ }
+}

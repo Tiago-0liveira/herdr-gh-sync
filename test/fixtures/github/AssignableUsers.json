@@ -1,0 +1,29 @@
+{
+ "request": {
+  "operationName": "AssignableUsers",
+  "variables": {
+   "owner": "Tiago-0liveira",
+   "name": "herdr-gh-sync-sandbox"
+  }
+ },
+ "response": {
+  "data": {
+   "rateLimit": {
+    "cost": 1,
+    "remaining": 4923,
+    "limit": 5000,
+    "resetAt": "2026-11-19T13:53:59Z"
+   },
+   "repository": {
+    "assignableUsers": {
+     "nodes": [
+      {
+       "id": "MDQ6VXNlcjEzMDY4MjM5",
+       "login": "Tiago-0liveira"
+      }
+     ]
+    }
+   }
+  }
+ }
+}

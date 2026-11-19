@@ -1,0 +1,232 @@
+{
+ "request": {
+  "operationName": "ProjectFields",
+  "variables": {
+   "project": "PVT_kwHOAMdnz84BsVcV"
+  }
+ },
+ "response": {
+  "data": {
+   "rateLimit": {
+    "cost": 1,
+    "remaining": 4927,
+    "limit": 5000,
+    "resetAt": "2026-11-19T13:53:59Z"
+   },
+   "node": {
+    "title": "herdr-gh-sync sandbox",
+    "number": 5,
+    "url": "https://github.com/users/Tiago-0liveira/projects/5",
+    "fields": {
+     "nodes": [
+      {
+       "__typename": "ProjectV2Field",
+       "id": "PVTF_lAHOAMdnz84BsVcVzhqkD0k",
+       "name": "Title",
+       "dataType": "TITLE"
+      },
+      {
+       "__typename": "ProjectV2Field",
+       "id": "PVTF_lAHOAMdnz84BsVcVzhqkD0s",
+       "name": "Assignees",
+       "dataType": "ASSIGNEES"
+      },
+      {
+       "__typename": "ProjectV2SingleSelectField",
+       "id": "PVTSSF_lAHOAMdnz84BsVcVzhqkD00",
+       "name": "Status",
+       "dataType": "SINGLE_SELECT",
+       "options": [
+        {
+         "id": "ed8b1be0",
+         "name": "Backlog",
+         "color": "GREEN"
+        },
+        {
+         "id": "0f444428",
+         "name": "Ready",
+         "color": "BLUE"
+        },
+        {
+         "id": "cfa18e0a",
+         "name": "In progress",
+         "color": "YELLOW"
+        },
+        {
+         "id": "def9ff4a",
+         "name": "In review",
+         "color": "PURPLE"
+        },
+        {
+         "id": "93c7a664",
+         "name": "Done",
+         "color": "ORANGE"
+        }
+       ]
+      },
+      {
+       "__typename": "ProjectV2Field",
+       "id": "PVTF_lAHOAMdnz84BsVcVzhqkD1E",
+       "name": "Labels",
+       "dataType": "LABELS"
+      },
+      {
+       "__typename": "ProjectV2Field",
+       "id": "PVTF_lAHOAMdnz84BsVcVzhqkD1Q",
+       "name": "Linked pull requests",
+       "dataType": "LINKED_PULL_REQUESTS"
+      },
+      {
+       "__typename": "ProjectV2Field",
+       "id": "PVTF_lAHOAMdnz84BsVcVzhqkD1g",
+       "name": "Milestone",
+       "dataType": "MILESTONE"
+      },
+      {
+       "__typename": "ProjectV2Field",
+       "id": "PVTF_lAHOAMdnz84BsVcVzhqkD1s",
+       "name": "Repository",
+       "dataType": "REPOSITORY"
+      },
+      {
+       "__typename": "ProjectV2Field",
+       "id": "PVTF_lAHOAMdnz84BsVcVzhqkD2I",
+       "name": "Reviewers",
+       "dataType": "REVIEWERS"
+      },
+      {
+       "__typename": "ProjectV2Field",
+       "id": "PVTF_lAHOAMdnz84BsVcVzhqkD2U",
+       "name": "Parent issue",
+       "dataType": "PARENT_ISSUE"
+      },
+      {
+       "__typename": "ProjectV2Field",
+       "id": "PVTF_lAHOAMdnz84BsVcVzhqkD2k",
+       "name": "Sub-issues progress",
+       "dataType": "SUB_ISSUES_PROGRESS"
+      },
+      {
+       "__typename": "ProjectV2Field",
+       "id": "PVTF_lAHOAMdnz84BsVcVzhqkD3k",
+       "name": "Created",
+       "dataType": "CREATED"
+      },
+      {
+       "__typename": "ProjectV2Field",
+       "id": "PVTF_lAHOAMdnz84BsVcVzhqkD3w",
+       "name": "Updated",
+       "dataType": "UPDATED"
+      },
+      {
+       "__typename": "ProjectV2Field",
+       "id": "PVTF_lAHOAMdnz84BsVcVzhqkD30",
+       "name": "Closed",
+       "dataType": "CLOSED"
+      },
+      {
+       "__typename": "ProjectV2SingleSelectField",
+       "id": "PVTSSF_lAHOAMdnz84BsVcVzhqkD5Q",
+       "name": "Priority",
+       "dataType": "SINGLE_SELECT",
+       "options": [
+        {
+         "id": "c0237a32",
+         "name": "P0",
+         "color": "RED"
+        },
+        {
+         "id": "797e31d5",
+         "name": "P1",
+         "color": "ORANGE"
+        },
+        {
+         "id": "ed92a463",
+         "name": "P2",
+         "color": "GRAY"
+        }
+       ]
+      },
+      {
+       "__typename": "ProjectV2SingleSelectField",
+       "id": "PVTSSF_lAHOAMdnz84BsVcVzhqkD9I",
+       "name": "Size",
+       "dataType": "SINGLE_SELECT",
+       "options": [
+        {
+         "id": "de9e3263",
+         "name": "XS",
+         "color": "GREEN"
+        },
+        {
+         "id": "89cb35e0",
+         "name": "S",
+         "color": "BLUE"
+        },
+        {
+         "id": "da852aca",
+         "name": "M",
+         "color": "YELLOW"
+        },
+        {
+         "id": "69e1d6ce",
+         "name": "L",
+         "color": "ORANGE"
+        },
+        {
+         "id": "9e7286d9",
+         "name": "XL",
+         "color": "RED"
+        }
+       ]
+      },
+      {
+       "__typename": "ProjectV2Field",
+       "id": "PVTF_lAHOAMdnz84BsVcVzhqkD9w",
+       "name": "Estimate",
+       "dataType": "NUMBER"
+      },
+      {
+       "__typename": "ProjectV2IterationField",
+       "id": "PVTIF_lAHOAMdnz84BsVcVzhqkD-s",
+       "name": "Iteration",
+       "dataType": "ITERATION",
+       "configuration": {
+        "iterations": [
+         {
+          "id": "f05e2372",
+          "title": "Sprint 1",
+          "startDate": "2026-11-09"
+         },
+         {
+          "id": "3e77a398",
+          "title": "Sprint 2",
+          "startDate": "2026-11-23"
+         },
+         {
+          "id": "c4abb770",
+          "title": "Sprint 3",
+          "startDate": "2026-12-07"
+         }
+        ],
+        "completedIterations": []
+       }
+      },
+      {
+       "__typename": "ProjectV2Field",
+       "id": "PVTF_lAHOAMdnz84BsVcVzhqkEAg",
+       "name": "Start date",
+       "dataType": "DATE"
+      },
+      {
+       "__typename": "ProjectV2Field",
+       "id": "PVTF_lAHOAMdnz84BsVcVzhqkEBM",
+       "name": "Target date",
+       "dataType": "DATE"
+      }
+     ]
+    }
+   }
+  }
+ }
+}

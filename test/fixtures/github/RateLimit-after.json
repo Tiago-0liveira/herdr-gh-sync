@@ -1,0 +1,19 @@
+{
+ "request": {
+  "operationName": "RateLimit",
+  "variables": {}
+ },
+ "response": {
+  "data": {
+   "rateLimit": {
+    "cost": 1,
+    "remaining": 4986,
+    "limit": 5000,
+    "resetAt": "2026-11-19T13:57:59Z"
+   },
+   "viewer": {
+    "login": "Tiago-0liveira"
+   }
+  }
+ }
+}

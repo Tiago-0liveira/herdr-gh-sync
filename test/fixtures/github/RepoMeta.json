@@ -1,0 +1,91 @@
+{
+ "request": {
+  "operationName": "RepoMeta",
+  "variables": {
+   "owner": "Tiago-0liveira",
+   "name": "herdr-gh-sync-sandbox",
+   "project": "PVT_kwHOAMdnz84BsVcV"
+  }
+ },
+ "response": {
+  "data": {
+   "rateLimit": {
+    "cost": 1,
+    "remaining": 4922,
+    "limit": 5000,
+    "resetAt": "2026-11-19T13:53:59Z"
+   },
+   "repository": {
+    "labels": {
+     "nodes": [
+      {
+       "id": "LA_kwDOV0Snes8AAAADD3NdSw",
+       "name": "epic"
+      },
+      {
+       "id": "LA_kwDOV0Snes8AAAADD3NeTQ",
+       "name": "story"
+      },
+      {
+       "id": "LA_kwDOV0Snes8AAAADD3NfWg",
+       "name": "chore"
+      },
+      {
+       "id": "LA_kwDOV0Snes8AAAADD3NgjQ",
+       "name": "area:core"
+      },
+      {
+       "id": "LA_kwDOV0Snes8AAAADD3Nhjw",
+       "name": "area:cli"
+      },
+      {
+       "id": "LA_kwDOV0Snes8AAAADD3Ni1A",
+       "name": "perf"
+      },
+      {
+       "id": "LA_kwDOV0Snes8AAAADD3Nrxg",
+       "name": "documentation"
+      },
+      {
+       "id": "LA_kwDOV0Snes8AAAADD3Nv6A",
+       "name": "enhancement"
+      },
+      {
+       "id": "LA_kwDOV0Snes8AAAADD3OIDg",
+       "name": "bug"
+      },
+      {
+       "id": "LA_kwDOV0Snes8AAAADD3OQLw",
+       "name": "wontfix"
+      },
+      {
+       "id": "LA_kwDOV0Snes8AAAADD3ORcw",
+       "name": "duplicate"
+      },
+      {
+       "id": "LA_kwDOV0Snes8AAAADD3OTyQ",
+       "name": "question"
+      }
+     ]
+    },
+    "milestones": {
+     "nodes": [
+      {
+       "id": "MI_kwDOV0Snes4BLHVR",
+       "title": "v0.1"
+      },
+      {
+       "id": "MI_kwDOV0Snes4BLHVS",
+       "title": "v0.2"
+      }
+     ]
+    }
+   },
+   "node": {
+    "title": "herdr-gh-sync sandbox",
+    "number": 5,
+    "url": "https://github.com/users/Tiago-0liveira/projects/5"
+   }
+  }
+ }
+}
