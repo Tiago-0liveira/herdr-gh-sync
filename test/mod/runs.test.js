@@ -23,8 +23,12 @@ test("runView adds the round from 2", () => { expect(R.runView(iss({ progress: p
 test("segments", () => { expect(R.segments(2, 4, "on")).toEqual(["on", "on", "", ""]); });
 test("blockedIds collects my blocked issues via agentFor", () => {
   const a = iss({ id: "1", number: 1 }), b = iss({ id: "2", number: 2 });
-  const ids = R.blockedIds([a, b], (i) => (i.id === "1" ? { status: "blocked" } : { status: "working" }));
+  const ids = R.blockedIds([a, b], (i) => (i.id === "1" ? { status: "blocked" } : { status: "working" }), "tiago");
   expect([...ids]).toEqual(["1"]);
+});
+test("blockedIds ignores another person's blocked agent", () => {
+  const mine = iss({ id: "1", number: 1 }), theirs = iss({ id: "2", number: 2, claim: { ...iss().claim, owner: "jma" } });
+  expect([...R.blockedIds([mine, theirs], () => ({ status: "blocked" }), "tiago")]).toEqual(["1"]);
 });
 test("needsYouFirst section mode prepends a Needs you section and removes those issues below", () => {
   const a = { id: "12" }, b = { id: "24" };

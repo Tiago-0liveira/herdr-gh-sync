@@ -41,12 +41,10 @@ export function runView(issue, agent, owner) {
   return { text, label, index, total, round, segs: segments(index, total, tone), live, blocked, mine, tooltip, stopped };
 }
 
-export function blockedIds(issues, agentFor) {
+export function blockedIds(issues, agentFor, owner) {
   const out = new Set();
   for (const issue of issues) {
-    if (!issue.claim) continue;
-    const v = runView(issue, agentFor(issue), issue.claim.owner);
-    if (v?.blocked) out.add(issue.id);
+    if (issue.claim?.owner === owner && agentFor(issue)?.status === "blocked") out.add(issue.id);
   }
   return out;
 }
