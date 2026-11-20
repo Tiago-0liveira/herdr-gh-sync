@@ -326,3 +326,18 @@ test("status order flips in the table only", () => {
 | Saving per person, malformed → default, no writes during a drag | 2 (parse), 5 |
 | Gallery and `herdr-app check` | 5 |
 | Docs | 6 |
+
+
+## Deviations
+1. **Test-first was followed** for every task (each new test run and seen failing before the implementation). Task 4's weak "progress" test was rewritten to build two parents with different done/total counts, so it really exercises the table's own `progress` ctx.
+2. **Task 1 menu height.** The Board-order menu is 409 (not in the plan, which only gave 507 for the Order case); both asserted.
+3. **Task 3 drag start for Title.** `beginDrag`'s `start` is the column's current width (Title has no separate `titleMin` on its column), so dragging Title's handle makes its current width the new minimum.
+4. **Pinned drags.** A live move of `#` or Title ends as `{}` (nothing saved); a click on them sorts. Extra test "dragging a pinned header changes nothing".
+5. **Task 4.** `tableView` still accepts `extraColumns` (spliced before `+`); Title now has a numeric width, so the old `{ width: null, min: 280 }` assertion became `{ width: 548, resizable: true }`.
+6. **Task 5 handlers take the event, not x.** `onDragMove(e, cx)` / `onDragUp(e, cx)`; `boardtab.contentX(e)` = `e.position.x - e.bounds.x`, with the press's origin as a fallback. The listeners sit on the content wrapper (the element inside the sideways scroll), not on the root, so `bounds.x` already includes the scroll offset. They are always registered; only the "press while a drag is open" cancel is conditional.
+7. **Resize handle sits inside the header cell** (8 px at its right edge) rather than straddling the border, because the next cell paints over an outer half. Its hover line is driven by `on_hover` state (`this.colHot`), as gpui-kit's `hover()` only styles the element itself.
+8. **Header presses.** The header cell does not stop propagation on a move/click press; a press while `colDrag` is set only cancels it (no new drag), as the review focus asks.
+9. **Gallery.** One extra shot (900 wide, rows filtered to "Story:") with the plan's sample layout and a live move. A second shot with a live resize and a full row set raised the `herdr-app check` "interrupted" rate to about 3 in 10 runs, so the resize tooltip is not drawn in the gallery. The filtered single shot passed 12 of 12 runs.
+10. **Sideways scroll:** `overflow_x_scrollbar` around header + body (plain and virtual list) passed `herdr-app check`, so the clamp fallback was not used. Whether it behaves live is unverified.
+11. **New icon** `mod/icons/grip.svg` (and `"grip"` in `kit.js`'s own icons) for the lifted header.
+12. **Verification.** `bun run check`: tsc clean, 613 tests, `check passed: mod`, `check passed: mod-header`. Task 6 Step 3 (live check) not done.

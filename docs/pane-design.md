@@ -287,7 +287,7 @@ The column set comes from `T`, **the table's own width**: the tab width, minus t
 | Sub-issues | 156 | "Sub-issues" | "1 / 4" (11.5 mono `muted`, w34) + a segmented bar + "25%" (11.5 sec, w34, right-aligned). Blank without sub-issues. |
 | `+` | 36 | a `plus` icon in `dim` | none. It opens the column picker (below). |
 
-- **Header row**: h32, 12 medium `muted`, cell px10. Each row has a `border_b` 1 `border`, and each cell a 1 px `border` on its right (none on the last). The header stays pinned while the body scrolls. Rows keep board order unless a sort is set (§6b). There is no column menu.
+- **Header row**: h32, 12 medium `muted`, cell px10. Each row has a `border_b` 1 `border`, and each cell a 1 px `border` on its right (none on the last). The header stays pinned while the body scrolls. Rows keep board order unless a sort is set (§6b). There is no column menu; columns resize, move and sort from their headers (§6c).
 - **Body rows**: h36, cell px10, gap 6, the same dividers. A virtual `list` (all rows are 36 px, so `uniform_list` also works).
 - **Footer row**: h34, px14, gap 8: `plus` 13 + "New issue" 12 `muted` + an `n` key hint. It opens the new-issue dialog.
 
@@ -364,6 +364,11 @@ At the three design widths:
 One per-person sort (key + direction) orders issues within each Status in the panel's sections, the Board columns and the Table. Done keeps its own order. Spec: `docs/superpowers/specs/2026-11-20-sort-options-design.md`; design: canvas artboard `#artboard-V2Sort`.
 The Sort button sits after the filter buttons (panel: at the right end of the filter row); `⇧S` opens the menu.
 Sort column: for Priority, Updated, Created, Size and Target date the Table adds a w104 column after Title when `T ≥ 1040`; Title, Number and Assignee get a header arrow instead.
+
+### 6c. Table columns (v2.4, 20 Nov)
+Drag a header's right edge to resize it (60-480 px; Title's edge sets its minimum, 280-800), drag a header sideways to move it (`#` and Title stay left, `+` stays right), click a header to sort by it (a second click flips; Status flips its group order in the Table only). Double-click an edge to reset the width.
+Less than 4 px between press and release is a click. Widths and order are saved per person (`tableLayout`) on mouse-up only; when they don't fit, the header and rows scroll sideways together. The Linked PRs and Sub-issues keys also sit in the Sort menu.
+Spec: `docs/superpowers/specs/2026-11-20-table-columns-design.md`; plan: `docs/superpowers/plans/2026-11-20-table-columns.md`; design: canvas artboard `#artboard-V2TableColumns`.
 
 ## 7. Views and navigation
 
