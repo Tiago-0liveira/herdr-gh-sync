@@ -366,7 +366,7 @@ export default class Agents extends View {
           })).child(pic)))
         .when(Boolean(bar), el => el.tooltip(bar.tooltip))
         .child(v_flex().flex_1().min_w(0)
-          .child(h_flex().min_w(0).gap(5).items_center().line_height(17)
+          .child(h_flex().min_w(0).gap(5).items_center().line_height("17px")
             .child(nameEl)
             .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`))))
           .when(Boolean(bar), el => el.child(h_flex().mt(3).h(2).gap(1).w_full()

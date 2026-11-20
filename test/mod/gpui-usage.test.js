@@ -8,8 +8,8 @@ const files = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
   e.isDirectory() ? files(join(dir, e.name)) : e.name.endsWith(".js") ? [join(dir, e.name)] : []);
 
 test("line_height is always given in px, never as a bare number", () => {
-  const root = join(import.meta.dir, "../../mod");
-  const bad = files(root).flatMap((f) => readFileSync(f, "utf8").split("\n")
+  const root = join(import.meta.dir, "../..");
+  const bad = ["mod", "mod-agents", "mod-header"].flatMap((d) => files(join(root, d))).flatMap((f) => readFileSync(f, "utf8").split("\n")
     .map((line, i) => (/\.line_height\(\s*\d/.test(line) ? `${f.slice(root.length + 1)}:${i + 1}` : null)).filter(Boolean));
   expect(bad).toEqual([]);
 });
