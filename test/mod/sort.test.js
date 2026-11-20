@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { BOARD_SORT, formatSort, parseSort, sortIssues } from "../../mod/lib/sort.js";
+import { BOARD_SORT, formatSort, parseSort, sortButton, sortChoice, sortColumn, sortedHeader, sortIssues, sortMenu, sortMenuHeight, sortValue } from "../../mod/lib/sort.js";
 import { hubIssue, META } from "./fixtures.js";
 
 const ids = (l) => l.map((i) => i.id);
@@ -78,4 +78,38 @@ test("parseSort falls back", () => {
   expect(parseSort("updated:desc")).toEqual({ key: "updated", dir: "desc" });
   expect(formatSort(parseSort("size:asc"))).toBe("size:asc");
   expect(formatSort(BOARD_SORT)).toBe("board");
+});
+
+test("sortButtonText", () => {
+  expect(sortButton(BOARD_SORT)).toMatchObject({ set: false, text: "Sort" });
+  expect(sortButton(parseSort("priority:asc"))).toMatchObject({ set: true, text: "Priority", icon: "arrow-up" });
+  expect(sortButton(parseSort("updated:desc"))).toMatchObject({ set: true, text: "Updated", icon: "arrow-down" });
+});
+test("sortMenu rows", () => {
+  const m = sortMenu(parseSort("updated:desc"));
+  expect(m.keys.map((k) => k.text)).toEqual(["Board order", "Priority", "Updated", "Created", "Number", "Title", "Size", "Assignee", "Target date"]);
+  expect(m.keys.filter((k) => k.on).map((k) => k.value)).toEqual(["updated"]);
+  expect(m.order.map((o) => [o.text, o.on])).toEqual([["Newest first", true], ["Oldest first", false]]);
+  expect(m.reset).toBe(true);
+  const b = sortMenu(BOARD_SORT);
+  expect(b.order).toBeNull();
+  expect(b.reset).toBe(false);
+  expect(sortMenuHeight(b)).toBe(347);
+  expect(sortMenuHeight(sortMenu(parseSort("priority:asc")))).toBe(442);
+});
+test("sortChoice: a key keeps the menu open with its default direction; a direction closes it", () => {
+  const cur = parseSort("priority:asc");
+  expect(sortChoice(cur, { kind: "key", value: "updated" })).toEqual({ value: "updated:desc", close: false });
+  expect(sortChoice(cur, { kind: "key", value: "board" })).toEqual({ value: "board", close: true });
+  expect(sortChoice(cur, { kind: "dir", value: "desc" })).toEqual({ value: "priority:desc", close: true });
+  expect(sortChoice(cur, { kind: "reset" })).toEqual({ value: "board", close: true });
+});
+test("sort column and cell values", () => {
+  expect(sortColumn(parseSort("title:asc"))).toBeNull();
+  expect(sortedHeader(parseSort("title:desc"))).toEqual({ column: "title", dir: "desc" });
+  expect(sortColumn(parseSort("priority:asc"))).toEqual({ id: "sort", label: "Priority", width: 104, dir: "asc" });
+  const now = Date.parse("2026-11-19T08:04:00Z");
+  expect(sortValue(hubIssue(1), parseSort("updated:desc"), now)).toEqual({ text: "4m", missing: false });
+  expect(sortValue(hubIssue(1, { fields: { "Target date": "2026-11-28" } }), parseSort("target:asc"), now)).toEqual({ text: "Nov 28", missing: false });
+  expect(sortValue(hubIssue(1), parseSort("priority:asc"), now)).toEqual({ text: "—", missing: true });
 });

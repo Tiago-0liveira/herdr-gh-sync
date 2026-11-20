@@ -82,3 +82,72 @@ export function sortIssues(list, sort, meta) {
   const cmp = compareIssues(sort, meta);
   return list.map((issue, i) => ({ issue, i })).sort((a, b) => cmp(a.issue, b.issue) || a.i - b.i).map((e) => e.issue);
 }
+
+// ---- view models ----
+
+const TOOLTIP = "Sort · ⇧S";
+const arrowIcon = (dir) => (dir === "asc" ? "arrow-up" : "arrow-down");
+
+export function sortButton(sort) {
+  if (sort.key === "board") return { set: false, text: "Sort", tooltip: TOOLTIP };
+  return { set: true, text: keyDef(sort.key).text, dir: sort.dir, icon: arrowIcon(sort.dir), tooltip: TOOLTIP };
+}
+
+export function sortMenu(sort) {
+  const def = keyDef(sort.key);
+  let order = null;
+  if (def.dir) {
+    const dirs = def.dir === "asc" ? ["asc", "desc"] : ["desc", "asc"];
+    order = dirs.map((d) => ({ kind: "dir", value: d, text: def.labels[d], icon: arrowIcon(d), on: sort.dir === d }));
+  }
+  return {
+    title: "Sort by",
+    reset: sort.key !== "board",
+    keys: SORT_KEYS.map((k) => ({ kind: "key", value: k.id, text: k.text, on: k.id === sort.key })),
+    order,
+    foot: "↑↓ move · ↵ pick · esc close",
+  };
+}
+
+export const sortMenuHeight = (menu) =>
+  10 + 30 + menu.keys.length * 31 + (menu.order ? 9 + 24 + menu.order.length * 31 : 0) + 28;
+
+/** What a menu pick does: the value to save and whether the menu closes. */
+export function sortChoice(current, row) {
+  if (row.kind === "reset") return { value: "board", close: true };
+  if (row.kind === "dir") return { value: formatSort({ key: current.key, dir: row.value }), close: true };
+  const def = keyDef(row.value);
+  return { value: formatSort({ key: def.id, dir: def.dir }), close: def.id === "board" };
+}
+
+const OWN_COLUMN = { title: "title", number: "num", assignee: "assignees" };
+
+export function sortColumn(sort) {
+  if (sort.key === "board" || OWN_COLUMN[sort.key]) return null;
+  return { id: "sort", label: keyDef(sort.key).text, width: 104, dir: sort.dir };
+}
+
+export function sortedHeader(sort) {
+  const column = OWN_COLUMN[sort.key];
+  return column ? { column, dir: sort.dir } : null;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export function sortValue(issue, sort, now) {
+  if (!sortColumn(sort)) return null;
+  const f = issue.fields ?? {};
+  const MISSING = { text: "—", missing: true };
+  const ok = (t) => ({ text: t, missing: false });
+  switch (sort.key) {
+    case "priority": return f.Priority ? ok(f.Priority) : MISSING;
+    case "size": return f.Size ? ok(f.Size) : MISSING;
+    case "updated": return time(issue.updatedAt) == null ? MISSING : ok(short(issue.updatedAt, now));
+    case "created": return time(issue.createdAt) == null ? MISSING : ok(short(issue.createdAt, now));
+    case "target": {
+      const m = /^\d{4}-(\d{2})-(\d{2})/.exec(f["Target date"] ?? "");
+      return m && MONTHS[Number(m[1]) - 1] ? ok(`${MONTHS[Number(m[1]) - 1]} ${Number(m[2])}`) : MISSING;
+    }
+    default: return null;
+  }
+}
