@@ -2,13 +2,15 @@
 // order with sub-issues under their parent, folding, and the cell data mod/ui/table.js draws.
 import { matchesFilters } from "./model.js";
 import { issueId } from "./format.js";
+import { BOARD_SORT, compareIssues, sortColumn, sortedHeader, sortValue } from "./sort.js";
 
 const DONE = "Done";
 const initials = (login) => (login ? login.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase() : null);
 
 /** Columns at table width T: < 940 drops PRs, < 800 compacts Sub-issues, < 680 drops # and shrinks Assignees. */
-export function tableColumns(T, extraColumns = []) {
+export function tableColumns(T, extraColumns = [], sort = BOARD_SORT) {
   const cols = [];
+  const sc = sortColumn(sort), sh = sortedHeader(sort);
   if (T >= 680) cols.push({ id: "num", label: "", width: 40 });
   cols.push({ id: "title", label: "Title", width: null, min: 280 });
   cols.push(T >= 680 ? { id: "assignees", label: "Assignees", width: 168, mode: "full" } : { id: "assignees", label: "Who", width: 48, mode: "avatar" });
@@ -17,6 +19,8 @@ export function tableColumns(T, extraColumns = []) {
   cols.push(T >= 800 ? { id: "progress", label: "Sub-issues", width: 156, mode: "full" } : { id: "progress", label: "Sub-issues", width: 96, mode: "compact" });
   cols.push(...extraColumns);
   cols.push({ id: "add", label: "", width: 36 });
+  if (sc && T >= 1040) cols.splice(cols.findIndex((c) => c.id === "title") + 1, 0, sc);
+  if (sh) { const c = cols.find((x) => x.id === sh.column); if (c) c.sorted = sh.dir; }
   return cols;
 }
 
@@ -38,12 +42,14 @@ export function toggleFold(folds, row) {
  * issues: every issue on the board (insertion order); meta: GET /meta.
  * o: { width (T), folds, filters, selected, extraColumns, isFresh? }
  */
-export function tableView(issues, meta, { width, folds = {}, filters = {}, selected = null, extraColumns = [], isFresh = () => false }) {
+export function tableView(issues, meta, { width, folds = {}, filters = {}, selected = null, extraColumns = [], isFresh = () => false, sort = BOARD_SORT, now = Date.now() }) {
   const opts = meta?.fields?.find((f) => f.name === "Status")?.options ?? [];
   const rank = new Map(opts.map((o, n) => [o.name, n]));
   const byNode = new Map(issues.filter((i) => i.nodeId).map((i) => [i.nodeId, i]));
   const board = issues.map((i, n) => ({ i, n })).sort((a, b) => (rank.get(a.i.fields.Status) ?? opts.length) - (rank.get(b.i.fields.Status) ?? opts.length) || a.n - b.n).map((x) => x.i);
   const order = new Map(board.map((i, n) => [i.id, n]));
+  const cmp = compareIssues(sort, meta);
+  const byBoard = (a, b) => cmp(a, b) || order.get(a.id) - order.get(b.id);
   const shown = new Set(board.filter((i) => matchesFilters(i, filters)).map((i) => i.id));
 
   const parentOf = (i) => { const l = i.links.find((x) => x.kind === "parent" && x.to === i.nodeId); return l ? byNode.get(l.from) ?? null : null; };
@@ -56,23 +62,21 @@ export function tableView(issues, meta, { width, folds = {}, filters = {}, selec
     if (placed.has(i.id)) return;
     placed.add(i.id);
     const kids = kidsOf(i);
-    const visibleKids = kids.filter((k) => shown.has(k.id)).sort((a, b) => order.get(a.id) - order.get(b.id));
+    const visibleKids = kids.filter((k) => shown.has(k.id)).sort(byBoard);
     const fold = kids.length ? (folded(folds, i.id, depth) ? "closed" : "open") : null;
-    rows.push(rowOf(i, { depth, parentKey, chevron: fold, kids, blocked: blocked(i), opts, selected, fresh: isFresh(i.id) }));
+    rows.push(rowOf(i, { depth, parentKey, chevron: fold, kids, blocked: blocked(i), opts, selected, fresh: isFresh(i.id), sortValue: sortValue(i, sort, now) }));
     if (fold === "open") for (const k of visibleKids) emit(k, depth + 1, i.id);
   };
-  for (const i of board) {
-    if (!shown.has(i.id)) continue;
-    const p = parentOf(i);
-    if (p && shown.has(p.id)) continue; // drawn under its parent
-    emit(i, 0, null);
-  }
+  const rootRank = (i) => rank.get(i.fields.Status) ?? opts.length;
+  const roots = board.filter((i) => { const p = parentOf(i); return shown.has(i.id) && !(p && shown.has(p.id)); }) // else drawn under its parent
+    .sort((a, b) => rootRank(a) - rootRank(b) || byBoard(a, b));
+  for (const i of roots) emit(i, 0, null);
   const inLoop = (i) => { const seen = new Set(); for (let p = parentOf(i); p; p = parentOf(p)) { if (p.id === i.id) return true; if (seen.has(p.id)) return false; seen.add(p.id); } return false; };
   for (const i of board) if (shown.has(i.id) && !placed.has(i.id) && inLoop(i)) emit(i, 0, null); // a loop has no root
-  return { columns: tableColumns(width, extraColumns), rows };
+  return { columns: tableColumns(width, extraColumns, sort), rows };
 }
 
-function rowOf(i, { depth, parentKey, chevron, kids, blocked, opts, selected, fresh }) {
+function rowOf(i, { depth, parentKey, chevron, kids, blocked, opts, selected, fresh, sortValue }) {
   const f = i.fields, as = f.assignees ?? [], prs = i.prs ?? [];
   const opt = opts.find((o) => o.name === f.Status);
   const done = kids.filter((k) => k.fields.Status === DONE || isClosed(k)).length;
@@ -84,7 +88,7 @@ function rowOf(i, { depth, parentKey, chevron, kids, blocked, opts, selected, fr
     status: { name: f.Status ?? "No Status", color: opt?.color ?? "GRAY" },
     prs: prs.length ? { first: { number: prs[0].number, state: String(prs[0].state).toLowerCase() }, more: prs.length - 1 } : null,
     progress: kids.length ? { done, total: kids.length, pct: Math.round((done / kids.length) * 100), segmented: kids.length <= 10 } : null,
-    fresh, selected: selected === i.id, extra: {},
+    fresh, selected: selected === i.id, extra: {}, sortValue,
   };
 }
 

@@ -120,3 +120,36 @@ test("keys: ↑↓ move, → unfolds, ← folds, ← on a child selects its pare
   expect(tableKey(v.rows, v.rows[0].key, "up")).toEqual({ select: v.rows[0].key });
   expect(tableKey(v.rows, "23", "right")).toBeNull();
 });
+
+import { parseSort } from "../../mod/lib/sort.js";
+import { tableColumns } from "../../mod/lib/table.js";
+
+test("tableView sorts within status and per level", () => {
+  const pri = { 2: "P2", 3: "P0", 4: null, 5: "P1" };
+  const issues = ISSUES.map((i) => (pri[i.id] !== undefined ? { ...i, fields: { ...i.fields, Priority: pri[i.id] } } : i));
+  const v = tableView(issues, SANDBOX_META, { width: 1200, folds: {}, filters: {}, selected: null, sort: parseSort("priority:asc") });
+  const at = keys(v).indexOf("1");
+  expect(keys(v).slice(at + 1, at + 5)).toEqual(["3", "5", "2", "4"]);
+  for (const k of ["3", "5", "2", "4"]) expect(row(v, k).depth).toBe(1);
+  expect(row(v, "1")).toMatchObject({ depth: 0, number: 1 });
+  expect(row(v, "3").sortValue).toEqual({ text: "P0", missing: false });
+  expect(row(v, "4").sortValue).toEqual({ text: "—", missing: true });
+  // the Status group order of the roots is unchanged
+  const plain = view();
+  const statusOf = (vv) => vv.rows.filter((r) => r.depth === 0).map((r) => r.status.name);
+  expect(statusOf(v)).toEqual(statusOf(plain));
+  // Done roots keep board order: P2 first, then P0
+  const a = { ...ISSUES[22], id: "DA", nodeId: "NDA", number: 100, links: [], fields: { ...ISSUES[22].fields, Status: "Done", Priority: "P2" } };
+  const b = { ...ISSUES[22], id: "DB", nodeId: "NDB", number: 101, links: [], fields: { ...ISSUES[22].fields, Status: "Done", Priority: "P0" } };
+  const d = tableView([a, b], SANDBOX_META, { width: 1200, folds: {}, filters: {}, selected: null, sort: parseSort("priority:asc") });
+  expect(keys(d)).toEqual(["DA", "DB"]);
+});
+
+test("sort column", () => {
+  const cols = (T, s) => tableColumns(T, [], parseSort(s)).map((c) => c.id);
+  expect(cols(1200, "priority:asc")).toEqual(["num", "title", "sort", "assignees", "status", "prs", "progress", "add"]);
+  expect(cols(1000, "priority:asc")).toEqual(["num", "title", "assignees", "status", "prs", "progress", "add"]);
+  expect(cols(1200, "title:asc")).toEqual(["num", "title", "assignees", "status", "prs", "progress", "add"]);
+  expect(tableColumns(1200, [], parseSort("title:desc")).find((c) => c.id === "title").sorted).toBe("desc");
+  expect(cols(1200, "board")).not.toContain("sort");
+});

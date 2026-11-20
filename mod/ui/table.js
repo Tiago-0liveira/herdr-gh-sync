@@ -79,6 +79,10 @@ function bodyCell(s, col, r, o) {
   switch (col.id) {
     case "num": return [div().flex_1(), mono(s, div().text_size(s.ts(11)).text_color(s.r.sec).child(r.number != null ? String(r.number) : ""))];
     case "title": return titleCell(s, r, o);
+    case "sort": {
+      const v = r.sortValue;
+      return v ? [mono(s, div().min_w(0).truncate().text_size(s.ts(11.5)).text_color(v.missing ? s.r.sec : s.r.text).child(v.text))] : [];
+    }
     case "assignees": {
       if (!r.assignees.first) return [];
       const a = r.assignees;
@@ -111,7 +115,10 @@ export function table(s, tv, o) {
       let el = cell(s, c, n === lastI);
       if (c.id === "title") el = el.pl(30);
       if (c.id === "add") return el.justify_center().child(icon(s, "plus", 13, s.t.dim));
-      return el.child(div().min_w(0).truncate().child(c.label));
+      const on = Boolean(c.sorted) || c.id === "sort";
+      const dir = c.sorted ?? c.dir;
+      return el.child(div().min_w(0).truncate().when(on, (x) => x.text_color(s.r.text)).child(c.label))
+        .when(on && Boolean(dir), (x) => x.child(svg(iconPath(dir === "asc" ? "arrow-up" : "arrow-down")).size(12).flex_none().text_color(s.t.accent)));
     }));
   const rowEl = (r) => {
     const fill = r.selected ? s.r.selectedBg : r.fresh ? alpha(s.t.accent, 14) : null;
