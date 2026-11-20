@@ -8,7 +8,7 @@ Start here in a new session. It replaces the very long 19 Nov session.
 
 ## What exists
 - **Repo:** `~/Projects/herdr-gh-sync`, git only (no remote). `main` holds the hub, `hgs` and the sync. **`pane-mod`** (57 commits ahead of `main`) holds the Herdr pane v1 and v2, the header copy and all fixes; it isn't merged into `main` yet.
-- **Agent runs (20 Nov):** branch **`agent-runs`**, a branch off `pane-mod`, in the worktree `.worktrees/agent-runs`; not merged. Spec `docs/superpowers/specs/2026-11-20-agent-runs-design.md` (its "Decided while building" section lists the rulings), plan `docs/superpowers/plans/2026-11-20-agent-runs.md`, design `docs/pane-design.md` "Agent runs (v2.5)", artboards `#artboard-V2AgentSidebar` and `#artboard-V2AgentRuns`. Built: the assignee scope, the progress property and steps, `hgs step | launch | review | stop --clean | config`, the pane's progress bars, Needs you pulse, review chips, Start with agent and Settings, and `mod-agents` (`hgs-agents`). The live check (plan Task 13 Step 3) has not run.
+- **Agent runs (20 Nov):** merged into `pane-mod` at `93880b1` (the `agent-runs` branch and worktree are gone). The build ledger with every ruling is in `.superpowers/sdd/2026-11-20-agent-runs/progress.md` (ignored by git). Spec `docs/superpowers/specs/2026-11-20-agent-runs-design.md` (its "Decided while building" section lists the rulings), plan `docs/superpowers/plans/2026-11-20-agent-runs.md`, design `docs/pane-design.md` "Agent runs (v2.5)", artboards `#artboard-V2AgentSidebar` and `#artboard-V2AgentRuns`. Built: the assignee scope, the progress property and steps, `hgs step | launch | review | stop --clean | config`, the pane's progress bars, Needs you pulse, review chips, Start with agent and Settings, and `mod-agents` (`hgs-agents`). The live check (plan Task 13 Step 3) has not run.
   - **`hub.json`:** `assignees: [logins]` limits the mirror to issues assigned to them (absent or empty means everything; a claimed issue stays until `hgs stop`). Optional `steps: [{id, label}]` replaces the 11 default steps (ids match `^[a-z][a-z0-9-]{0,20}$`).
   - **New `hgs` commands:** `hgs step <id> <step> [--round <n>]` (the lead reports its step); `hgs launch <id> [--focus] [--cwd <path>]` (worktree, branch and agent tab); `hgs review <id> --pr <n>` (from the lead's terminal; starts the reviewers as children); `hgs stop <id> --clean` (also removes the worktree, keeps an unmerged branch); `hgs config get|set|unset <key> [value]` for `hubUrl`, `token`, `launch.program|argv|name|prompt|base` and `reviewPrompt`. `launch.argv` is a JSON list, e.g. `'["claude"]'`. `hgs start` now needs Ready status.
   - **`hgs-agents`:** `mod-agents/`, a read-only copy of Herdr's `agents` mod (0.1.16) that draws the slim progress bar. `scripts/link-mod.sh` installs it and `bun scripts/install-layout.ts` swaps it into `main-issues`. To get Herdr's stock Agents sidebar back: `bun scripts/install-layout.ts --restore-agents`.
@@ -29,7 +29,7 @@ Start here in a new session. It replaces the very long 19 Nov session.
   - The hub, `hgs` and scripts are TypeScript on Bun (`Bun.serve`, `bun:sqlite`, `fetch` to GitHub GraphQL), with no frameworks.
   - The pane (`mod/`) and the header copy (`mod-header/`) are plain JS on Herdr's gpui-kit/gpui-base plus the `herdr` module.
   - The sandbox scripts are Python 3 (stdlib, calling `gh`).
-- **Tests:** `bun run check` runs tsc, about 559 tests, and `herdr-app check` on both mods. Everything was green at `9d69180`.
+- **Tests:** `bun run check` runs tsc, 743 tests, and `herdr-app check` on `mod`, `mod-header` and `mod-agents`. Everything was green at `93880b1`.
 
 ## Running right now
 - **The hub:** a Herdr terminal labelled `app=herdr-gh-sync-hub` (it was `t2d` at handoff), started detached from the repo.
@@ -46,7 +46,7 @@ Start here in a new session. It replaces the very long 19 Nov session.
 - **Other session:** a separate Claude session runs in the "PR linkage brainstorm" tab, in the herdr-gh-sync Space. It's brainstorming PR linkage, apparently a PR list and a PR view. It will write `docs/pr-linkage.md`; read that if it exists.
 
 ## Waiting on the author
-0. **Agent runs:** the live check (plan Task 13 Step 3, sandbox only: it starts real agents and installs into Herdr) and merging `agent-runs`. Needs the author's go.
+0. **Agent runs:** the live check (plan Task 13 Step 3, sandbox only: it starts real agents, installs into Herdr, and the hub migrates its store to schema v2 on its next start). Needs the author's go.
 1. **Realistic sandbox content.**
    - `sandbox/seed-v2.json` holds longer bodies, 41 comments, 6 labels and 7 PRs (3 merged, which close #6, #20, #22 and #29), modeled on the real board's style without copying it.
    - `sandbox/apply-v2.py` applies it: 113 paced writes, resumable, with `--dry-run`.
