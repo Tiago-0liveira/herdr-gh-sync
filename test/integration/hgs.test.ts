@@ -66,7 +66,10 @@ test("hgs edit adds and removes labels", async () => {
   expect(JSON.parse((await hgs(["show", "8", "--json"])).out).fields.labels).toEqual(["area:core", "bug"]);
 });
 
+const ready = (id: string) => store.editIssue(id, { Status: "Ready" }, "tiago", store.getIssue(id)!.version);
+
 test("hgs start 7 --agent claude-1 with a machine token mbp → Worker mbp/claude-1, and HC_TERMINAL_ID=t11 sets the claim's terminal", async () => {
+  ready("7");
   const r = await hgs(["start", "7", "--agent", "claude-1", "--json"], { token: tokens.mbp, env: { HC_TERMINAL_ID: "t11" } });
   expect(r.code).toBe(0);
   const i = JSON.parse(r.out);
@@ -79,6 +82,7 @@ test("hgs start 7 --agent claude-1 with a machine token mbp → Worker mbp/claud
 });
 
 test("hgs start takes the agent name from HGS_AGENT", async () => {
+  ready("8");
   const i = JSON.parse((await hgs(["start", "8", "--json"], { token: tokens.mbp, env: { HGS_AGENT: "codex-2" } })).out);
   expect(i.fields.Worker).toBe("mbp/codex-2");
 });

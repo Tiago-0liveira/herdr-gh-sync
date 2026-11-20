@@ -4,7 +4,8 @@ import { ROLE_RANK, checkIdentity } from "./auth.ts";
 import type { EventHub } from "./events.ts";
 import type { CycleReport, EventType, FieldMap, FieldName, HubIssue, Json, Link, ProjectFieldDef, RepoLabel, Role, SyncStatus } from "../shared/types.ts";
 import { isFieldName } from "../shared/types.ts";
-import { BusyError, ForbiddenError, NotFoundError, ScopeError, StaleVersionError, ValidationError } from "../shared/errors.ts";
+import { nextProgress } from "../shared/agent-runs.ts";
+import { BusyError, ForbiddenError, NotFoundError, ScopeError, StaleVersionError, StateError, ValidationError } from "../shared/errors.ts";
 
 export interface SyncControl {
   status(): SyncStatus;
@@ -179,12 +180,28 @@ const TABLE: Route[] = [
     const agent = c.body?.agent;
     if (typeof agent !== "string" || !AGENT_RE.test(agent)) throw new ValidationError("agent must match ^[a-z0-9._-]{1,40}$", { field: "agent" });
     const worker = `${c.me.name}/${agent}`;
+    const host = str(c.body?.host), terminal = str(c.body?.terminal);
+    const rerun = !!cur.claim && cur.claim.worker === worker && cur.claim.host === host && cur.claim.terminal === terminal;
+    const status = cur.fields.Status;
+    if (status !== "Ready" && !rerun && !(c.body?.force === true && c.me.role === "admin"))
+      throw new StateError(`issue is not Ready (status: ${status ?? "none"})`, { status });
     const patch = validateFields(d, { Worker: worker, Status: "In progress" });
     const i = d.store.tx(() => {
       d.store.editIssue(cur.id, patch, c.me.name, cur.version);
-      d.store.claim(cur.id, { worker, owner: c.me.owner, since: d.store.now().toISOString(), host: str(c.body?.host), terminal: str(c.body?.terminal) });
+      d.store.claim(cur.id, { worker, owner: c.me.owner, since: d.store.now().toISOString(), host, terminal });
+      if (!rerun) d.store.setProgress(cur.id, nextProgress(d.store.steps(), null, d.store.steps()[0]!.id, { at: d.store.now().toISOString(), by: worker }), c.me.name);
       return mustIssue(d, cur.id);
     });
+    publishIssue(d, "issue.updated", i, c.me.name);
+    return ok(i);
+  } },
+  { method: "POST", path: "/issues/:id/step", role: "write", handler: (d, c) => {
+    const cur = mustIssue(d, c.params.id!);
+    if (!cur.claim) throw new StateError("issue has no claim: start it first");
+    const step = c.body?.step;
+    if (typeof step !== "string") throw new ValidationError("step is required", { field: "step", allowed: d.store.steps().map((s) => s.id) });
+    const p = nextProgress(d.store.steps(), cur.progress, step, { round: c.body?.round, at: d.store.now().toISOString(), by: cur.claim.worker });
+    const i = d.store.setProgress(cur.id, p, c.me.name);
     publishIssue(d, "issue.updated", i, c.me.name);
     return ok(i);
   } },
@@ -269,6 +286,7 @@ export function createApi(deps: ApiDeps): (req: Request) => Promise<Response> {
 export function toResponse(e: unknown): Response {
   if (e instanceof StaleVersionError) return json(409, { error: "stale version", current: e.current });
   if (e instanceof BusyError) return json(409, { error: e.message });
+  if (e instanceof StateError) return json(409, { error: e.message, ...e.details });
   if (e instanceof ValidationError) return json(422, { error: e.message, ...e.details });
   if (e instanceof ForbiddenError) return json(403, { error: e.message });
   if (e instanceof ScopeError) return json(403, { error: e.message });

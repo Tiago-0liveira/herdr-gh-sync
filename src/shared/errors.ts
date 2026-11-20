@@ -12,6 +12,10 @@ export class ScopeError extends Error {
 export class ValidationError extends Error {
   constructor(message: string, public details: Record<string, unknown> = {}) { super(message); this.name = "ValidationError"; }
 }
+/** The request is valid but the issue is in the wrong state for it (not Ready, not claimed). */
+export class StateError extends Error {
+  constructor(message: string, public details: Record<string, unknown> = {}) { super(message); this.name = "StateError"; }
+}
 export class NotFoundError extends Error {
   constructor(message = "not found") { super(message); this.name = "NotFoundError"; }
 }
