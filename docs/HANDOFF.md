@@ -8,6 +8,7 @@ Start here in a new session. It replaces the very long 19 Nov session.
 
 ## What exists
 - **Repo:** `~/Projects/herdr-gh-sync`, git only (no remote). `main` holds the hub, `hgs` and the sync. **`pane-mod`** (57 commits ahead of `main`) holds the Herdr pane v1 and v2, the header copy and all fixes; it isn't merged into `main` yet.
+- **Sort options (20 Nov):** spec `docs/superpowers/specs/2026-11-20-sort-options-design.md`, plan `docs/superpowers/plans/2026-11-20-sort-options.md` (Tasks 1-6 Step 2 built; the live check, Task 6 Step 3, waits for the author's go), design artboard `#artboard-V2Sort` in the canvas.
 - **Docs map:**
 
   | Doc | Holds |

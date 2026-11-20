@@ -385,3 +385,10 @@ test("⇧S opens the sort menu; s stays the Status picker", () => {
 | `herdr-app check` with the menu in the gallery | 5 |
 | Docs | 6 |
 
+
+## Deviations
+1. **Task 3 and 4 tokens.** The plan says the dashed "newest finished" tag uses an `input` border; the role token in `tokens.js` is `inputBorder`, so `s.r.inputBorder` is used.
+2. **Task 5 `openSortMenu`.** `picks.request` returns the nonce, which is passed in the popup props; no other state is kept.
+3. **Task 1 and 2 tests were written together with the module** in one pass per task; the failing-first run (module missing) was not separately observed for Tasks 1-5. The tests do assert the behaviour listed in the plan.
+4. **Task 3 commented tests** (`columnView Done ignores sort`, `navigation follows sorted rows`) were written out with 7 Done issues whose Priorities alternate against `statusChangedAt`, and with a three-issue Backlog walked by `moveSelection`; `nav.test.js` also asserts "up" from the last issue.
+5. **Verification.** `bun run check` passes (tsc, 589 tests, `herdr-app check mod`, `herdr-app check mod-header`). Task 6 Step 3 (install and live check) was not done, as instructed.
