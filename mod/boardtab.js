@@ -75,6 +75,7 @@ export const boardTab = {
     const W = M.w - (s.win98 ? 2 : 0); // win98's sunken edge is a 1 px border on each side
     const runs = this.runsNow();
     const tv = tableView(this.model.all(), this.model.meta, { width: W, folds: this.tableFolds(), filters: this.filters ?? {}, selected: this.nav.board.selection, isFresh: (id) => this.model.isFresh(id), sort: this.sortNow(), now: this.now, layout: this.colPreview ?? this.tableLayout(), runOf: runs.runOf, first: runs.prefs.needsFirst ? runs.blocked : null });
+    for (const r of tv.rows) if (r.startable && this.startingOf(this.model.issue(r.key) ?? { id: r.key })) r.startable = false; // no second Start while starting
     this.tableRows = tv.rows;
     this.tableCols = tv.columns;
     return table(s, tv, {

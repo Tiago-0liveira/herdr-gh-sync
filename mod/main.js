@@ -10,7 +10,7 @@ import { createLive, wsUrl } from "./lib/live.js";
 import { createModel } from "./lib/model.js";
 import { createNav, createPicks, afterRender, boardRows, newStatus, moveSelection, headerKey, pushErrorToast, copyRole, commandAction } from "./lib/nav.js";
 import { keyAction } from "./lib/keys.js";
-import { blockedIds, needsYouFirst, runView, reviewChips, parseLaunch, startingText, runsShared, reviewsPending, reviewRows, exitCodesToRead, exitCodeOf, settingsSaves, canStart, RUNS_KEY, DEFAULT_CLAIM_NAME, DEFAULT_START_PROMPT, DEFAULT_REVIEW_PROMPT } from "./lib/runs.js";
+import { blockedIds, needsYouFirst, runView, reviewChips, parseLaunch, startingText, runsShared, reviewsPending, reviewRows, exitCodesToRead, exitCodeOf, settingsSaves, canStart, reviewTerms, RUNS_KEY, DEFAULT_CLAIM_NAME, DEFAULT_START_PROMPT, DEFAULT_REVIEW_PROMPT } from "./lib/runs.js";
 import { matchAgent, agentTooltip, myAgentsView } from "./lib/agents.js";
 import { breakpoint, heightMode, logicalSize, columns as columnWidth, screenBreakpoint } from "./lib/layout.js";
 import { filterBarHeight, bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterButtons, filterMenu, filterMenuHeight, filterButtonText, menuLabels, FILTER_KINDS, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText, settingsView } from "./lib/view.js";
@@ -463,7 +463,7 @@ class Pane extends View {
           } catch { /* hc missing or odd output: try again next round */ }
           await cx.sleep(15_000);
         }
-      } finally { this.reviewPoll = false; }
+      } finally { this.reviewPoll = false; this.revRows = null; cx.notify(); }
     });
   }
 
@@ -614,7 +614,7 @@ class Pane extends View {
       return matched.get(i.id);
     };
     // Live reviewers come from terminals(); once hc ls has been polled (while reviews are pending) its rows, finished ones too, take over.
-    const terms = checking() ? [] : this.revRows ?? terminals().filter((t) => String(t.name ?? "").startsWith("review-")).map((t) => ({ address: t.address, name: t.name, state: "live" }));
+    const terms = checking() ? [] : reviewTerms(this.revRows, reviewsPending(this.model.all()), terminals().filter((t) => String(t.name ?? "").startsWith("review-")).map((t) => ({ address: t.address, name: t.name, state: "live" })));
     return (this.runs = { prefs: parsePrefs(shared(PREFS_KEY)), agentFor, blocked: blockedIds(this.model.all(), agentFor, owner),
       runOf: (i) => { if (!runs.has(i.id)) runs.set(i.id, runView(i, agentFor(i), owner)); return runs.get(i.id); }, reviewsOf: (i) => (terms.length ? reviewChips(i, terms) : []) });
   }

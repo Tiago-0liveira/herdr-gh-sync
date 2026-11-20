@@ -186,3 +186,24 @@ export function settingsSaves(key, value) {
 export function blockedFromShared(runs) {
   return Object.values(runs && typeof runs === "object" ? runs : {}).filter((r) => r?.blocked).map((r) => String(r.issue).replace(/^#/, ""));
 }
+
+/** Reviewer rows for the chips: the last `hc ls` snapshot only while reviews are pending (polling runs), else the live terminals. */
+export function reviewTerms(polled, pending, live) {
+  return pending && polled ? polled : live;
+}
+
+/** Start is allowed for a startable issue that isn't already starting (a second hgs launch would open a second agent). */
+export function startAllowed(issue, startingAt, now) {
+  return canStart(issue) && (startingAt == null || startingText(startingAt, now) == null);
+}
+
+/** Where Start launches: the focused pane's folder, else a terminal pane in the focused Space (the focused one first),
+ *  else that Space's folder; null when there is none (never another Space's folder). */
+export function startFolder(foc, panes, spaces) {
+  if (!foc) return null;
+  if (foc.cwd) return foc.cwd;
+  const space = (spaces ?? []).find((s) => s.id === foc.space);
+  const tabs = new Set((space?.tabs ?? []).map((t) => t.id));
+  const here = (panes ?? []).filter((p) => p.terminal && p.cwd && tabs.has(p.tab));
+  return (here.find((p) => p.focused) ?? here[0])?.cwd ?? (space?.folder || null);
+}

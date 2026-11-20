@@ -101,3 +101,25 @@ test("blockedFromShared gives the issue ids of blocked shared runs, without the 
   expect(R.blockedFromShared({ t1: { issue: "#24", blocked: true }, t2: { issue: "L-3", blocked: true }, t3: { issue: "#5", blocked: false } }).sort()).toEqual(["24", "L-3"]);
   expect(R.blockedFromShared(null)).toEqual([]);
 });
+test("reviewTerms uses the polled hc ls rows only while reviews are pending, else the live terminals", () => {
+  const polled = [{ address: "t1", name: "review-a-1", state: "live" }], live = [{ address: "t2", name: "review-a-2", state: "live" }];
+  expect(R.reviewTerms(polled, true, live)).toBe(polled);
+  expect(R.reviewTerms(polled, false, live)).toBe(live);
+  expect(R.reviewTerms(null, true, live)).toBe(live);
+});
+test("startAllowed refuses a second Start while starting or once claimed", () => {
+  const ready = { id: "9", fields: { Status: "Ready" }, claim: null };
+  expect(R.startAllowed(ready, undefined, 1000)).toBe(true);
+  expect(R.startAllowed(ready, 1000, 1000 + 5000)).toBe(false);
+  expect(R.startAllowed(ready, 1000, 1000 + R.STARTING_MS)).toBe(true);
+  expect(R.startAllowed({ ...ready, claim: { owner: "x" } }, undefined, 0)).toBe(false);
+});
+test("startFolder: the focused pane's folder, else a terminal in the focused Space, else that Space's folder, else null", () => {
+  const spaces = [{ id: "s1", folder: "/home/a", tabs: [{ id: "t1" }, { id: "t2" }] }, { id: "s2", folder: "", tabs: [{ id: "t3" }] }];
+  const panes = [{ pane: "p1", terminal: "x", tab: "t3", cwd: "/other", focused: false }, { pane: "p2", terminal: "y", tab: "t2", cwd: "/repo", focused: false }, { pane: "p3", terminal: null, mod: "m", tab: "t1", cwd: null, focused: true }];
+  expect(R.startFolder({ space: "s1", tab: "t1", cwd: "/f" }, panes, spaces)).toBe("/f");
+  expect(R.startFolder({ space: "s1", tab: "t1", cwd: null }, panes, spaces)).toBe("/repo");
+  expect(R.startFolder({ space: "s1", tab: "t1", cwd: null }, panes.slice(0, 1).concat(panes.slice(2)), spaces)).toBe("/home/a");
+  expect(R.startFolder({ space: "s2", tab: "t3", cwd: null }, [panes[2]], spaces)).toBeNull();
+  expect(R.startFolder(null, panes, spaces)).toBeNull();
+});
