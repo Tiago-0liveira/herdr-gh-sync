@@ -1,0 +1,67 @@
+import { expect, test } from "bun:test";
+import { DEFAULT_LAYOUT, headerClick, layoutColumns, moveTo, dropSlot, parseLayout, resetWidth, resizeTo } from "../../mod/lib/columns.js";
+import { parseSort } from "../../mod/lib/sort.js";
+
+const ids = (r) => r.columns.map((c) => c.id);
+const L = (o = {}) => parseLayout({ ...DEFAULT_LAYOUT, ...o });
+const PRI = parseSort("priority:asc"), BOARD = parseSort("board");
+
+test("default layout matches §6a", () => {
+  expect(ids(layoutColumns(1200, DEFAULT_LAYOUT, BOARD))).toEqual(["num", "title", "assignees", "status", "prs", "progress", "add"]);
+  expect(ids(layoutColumns(1200, DEFAULT_LAYOUT, PRI))).toEqual(["num", "title", "sort", "assignees", "status", "prs", "progress", "add"]);
+  expect(ids(layoutColumns(900, DEFAULT_LAYOUT, BOARD))).toEqual(["num", "title", "assignees", "status", "progress", "add"]);
+  const r = layoutColumns(1200, DEFAULT_LAYOUT, BOARD);
+  expect(r.columns.map((c) => c.width)).toEqual([40, 1200 - (40 + 168 + 132 + 120 + 156 + 36), 168, 132, 120, 156, 36]);
+  expect(r.contentWidth).toBe(1200);
+  const n = layoutColumns(640, DEFAULT_LAYOUT, BOARD).columns;
+  expect(n.find((c) => c.id === "assignees")).toMatchObject({ label: "Who", width: 48, resizable: false });
+  expect(n.find((c) => c.id === "progress")).toMatchObject({ width: 96, mode: "compact", resizable: false });
+});
+test("widths and overflow", () => {
+  const r = layoutColumns(900, L({ widths: { progress: 260, assignees: 220 } }), BOARD);
+  expect(r.titleWidth).toBe(280);
+  expect(r.contentWidth).toBe(40 + 280 + 220 + 132 + 260 + 36);
+  expect(r.columns.find((c) => c.id === "status").x).toBe(40 + 280 + 220);
+  expect(parseLayout({ v: 1, order: [], widths: { status: 9999, prs: 3 }, titleMin: 5 }).widths).toEqual({ status: 480, prs: 60 });
+});
+test("narrow rules over a custom layout", () => {
+  const lay = L({ order: ["prs", "status", "assignees", "progress", "sort"], widths: { prs: 200, progress: 300 } });
+  expect(ids(layoutColumns(900, lay, BOARD))).toEqual(["num", "title", "status", "assignees", "progress", "add"]);
+  expect(layoutColumns(700, lay, BOARD).columns.find((c) => c.id === "progress").width).toBe(96);
+  expect(layoutColumns(1200, lay, BOARD).columns.find((c) => c.id === "prs").width).toBe(200);
+});
+test("a hidden column keeps its slot", () => {
+  const lay = L({ order: ["assignees", "sort", "status", "prs", "progress"] });
+  expect(ids(layoutColumns(1200, lay, BOARD))).toEqual(["num", "title", "assignees", "status", "prs", "progress", "add"]);
+  expect(ids(layoutColumns(1200, lay, PRI))).toEqual(["num", "title", "assignees", "sort", "status", "prs", "progress", "add"]);
+});
+test("move keeps pins", () => {
+  const cols = layoutColumns(1200, DEFAULT_LAYOUT, BOARD).columns;
+  expect(moveTo(DEFAULT_LAYOUT, "status", 0, cols).order).toEqual(["sort", "status", "assignees", "prs", "progress"]);
+  expect(moveTo(DEFAULT_LAYOUT, "assignees", 4, cols).order).toEqual(["sort", "status", "prs", "progress", "assignees"]);
+  expect(moveTo(DEFAULT_LAYOUT, "title", 2, cols)).toEqual(DEFAULT_LAYOUT);
+});
+test("drop slot from x", () => {
+  const cols = layoutColumns(1200, DEFAULT_LAYOUT, BOARD).columns; // title 548 → movables start at x 588
+  expect(dropSlot(cols, 0)).toBe(0);
+  expect(dropSlot(cols, 600)).toBe(0);
+  expect(dropSlot(cols, 588 + 168 + 10)).toBe(1);
+  expect(dropSlot(cols, 99999)).toBe(4);
+});
+test("header click", () => {
+  expect(headerClick(BOARD, DEFAULT_LAYOUT, "prs")).toEqual({ sort: { key: "prs", dir: "asc" } });
+  expect(headerClick(parseSort("prs:asc"), DEFAULT_LAYOUT, "prs")).toEqual({ sort: { key: "prs", dir: "desc" } });
+  expect(headerClick(PRI, DEFAULT_LAYOUT, "sort")).toEqual({ sort: { key: "priority", dir: "desc" } });
+  expect(headerClick(BOARD, DEFAULT_LAYOUT, "progress")).toEqual({ sort: { key: "progress", dir: "desc" } });
+  expect(headerClick(BOARD, DEFAULT_LAYOUT, "status").layout.statusDir).toBe("desc");
+  expect(headerClick(BOARD, DEFAULT_LAYOUT, "add")).toEqual({});
+});
+test("parseLayout falls back", () => {
+  for (const v of [undefined, null, 3, "x", { v: 2 }]) expect(parseLayout(v)).toEqual(DEFAULT_LAYOUT);
+  expect(parseLayout({ v: 1, order: ["bogus", "status"], widths: {} }).order).toEqual(["status", "sort", "assignees", "prs", "progress"]);
+});
+test("resize and reset", () => {
+  expect(resizeTo(DEFAULT_LAYOUT, "title", 400).titleMin).toBe(400);
+  expect(resizeTo(DEFAULT_LAYOUT, "status", 20).widths.status).toBe(60);
+  expect(resetWidth(resizeTo(DEFAULT_LAYOUT, "status", 200), "status").widths).toEqual({});
+});

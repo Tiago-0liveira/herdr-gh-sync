@@ -1,0 +1,104 @@
+// The Table's column layout (docs/superpowers/specs/2026-11-20-table-columns-design.md): the saved
+// order and widths, the §6a drop/compact rules, move and resize math, header clicks and the drag
+// state machine. Pure: mod/ui/table.js only draws what this returns.
+import { HEADER_KEY, SORT_KEYS, sortColumn, sortedHeader } from "./sort.js";
+
+export const MOVABLE = ["sort", "assignees", "status", "prs", "progress"];
+export const DEFAULT_LAYOUT = { v: 1, order: [...MOVABLE], widths: {}, titleMin: 280, statusDir: "asc" };
+export const CLICK_PX = 4;
+
+const W = { num: 40, sort: 104, assignees: 168, status: 132, prs: 120, progress: 156, add: 36 };
+const LABEL = { assignees: "Assignees", status: "Status", prs: "Linked PRs", progress: "Sub-issues", title: "Title" };
+const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+const num = (v) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : null);
+
+const fresh = () => ({ ...DEFAULT_LAYOUT, order: [...DEFAULT_LAYOUT.order], widths: {} });
+
+/** A saved value → a layout; anything malformed reads as the default. Never throws. */
+export function parseLayout(v) {
+  if (!v || typeof v !== "object" || v.v !== 1) return fresh();
+  const order = [];
+  for (const id of Array.isArray(v.order) ? v.order : []) if (MOVABLE.includes(id) && !order.includes(id)) order.push(id);
+  for (const id of MOVABLE) if (!order.includes(id)) order.push(id);
+  const widths = {};
+  if (v.widths && typeof v.widths === "object") for (const id of MOVABLE) { const n = num(v.widths[id]); if (n != null) widths[id] = clamp(n, 60, 480); }
+  const t = num(v.titleMin);
+  return { v: 1, order, widths, titleMin: t == null ? 280 : clamp(t, 280, 800), statusDir: v.statusDir === "desc" ? "desc" : "asc" };
+}
+
+/** The visible columns at table width T, in order, with their x in content coordinates. */
+export function layoutColumns(T, layout, sort) {
+  const sc = sortColumn(sort), sh = sortedHeader(sort);
+  const wide = T >= 680;
+  const movable = [];
+  for (const id of layout.order) {
+    const w = layout.widths[id];
+    if (id === "sort") { if (sc && T >= 1040) movable.push({ id, label: sc.label, width: w ?? W.sort, dir: sc.dir }); }
+    else if (id === "assignees") movable.push(wide ? { id, label: LABEL[id], width: w ?? W.assignees, mode: "full" } : { id, label: "Who", width: 48, mode: "avatar" });
+    else if (id === "prs") { if (T >= 940) movable.push({ id, label: LABEL[id], width: w ?? W.prs }); }
+    else if (id === "progress") movable.push(T >= 800 ? { id, label: LABEL[id], width: w ?? W.progress, mode: "full" } : { id, label: LABEL[id], width: 96, mode: "compact" });
+    else if (id === "status") movable.push({ id, label: LABEL[id], width: w ?? W.status, ...(layout.statusDir === "desc" ? { sorted: "desc" } : {}) });
+  }
+  const left = wide ? [{ id: "num", label: "", width: W.num }] : [];
+  const right = [{ id: "add", label: "", width: W.add }];
+  const others = [...left, ...movable, ...right].reduce((n, c) => n + c.width, 0);
+  const titleWidth = Math.max(layout.titleMin, T - others);
+  const all = [...left, { id: "title", label: LABEL.title, width: titleWidth }, ...movable, ...right];
+  let x = 0;
+  const columns = all.map((c) => {
+    const col = { ...c, x, movable: MOVABLE.includes(c.id), resizable: !(c.id === "num" || c.id === "add" || c.mode === "avatar" || c.mode === "compact") };
+    if (sh && sh.column === c.id) col.sorted = sh.dir;
+    x += c.width;
+    return col;
+  });
+  return { columns, contentWidth: x, titleWidth };
+}
+
+export function resizeTo(layout, id, px) {
+  const n = num(px);
+  if (n == null) return layout;
+  if (id === "title") return { ...layout, titleMin: clamp(n, 280, 800) };
+  if (!MOVABLE.includes(id)) return layout;
+  return { ...layout, widths: { ...layout.widths, [id]: clamp(n, 60, 480) } };
+}
+
+export function resetWidth(layout, id) {
+  if (id === "title") return { ...layout, titleMin: 280 };
+  const { [id]: _gone, ...widths } = layout.widths;
+  return { ...layout, widths };
+}
+
+/** The boundary among the visible movable columns nearest to x: 0 (just after Title) to n (before +). */
+export function dropSlot(columns, x) {
+  const mv = columns.filter((c) => c.movable);
+  if (!mv.length) return 0;
+  const edges = [...mv.map((c) => c.x), mv.at(-1).x + mv.at(-1).width];
+  let best = 0;
+  edges.forEach((e, n) => { if (Math.abs(e - x) < Math.abs(edges[best] - x)) best = n; });
+  return best;
+}
+
+/** Moves id to sit before the visible movable at slot (or after the last one). Hidden ids keep their places. */
+export function moveTo(layout, id, slot, columns) {
+  if (!MOVABLE.includes(id) || !layout.order.includes(id)) return layout;
+  const vis = columns.filter((c) => c.movable).map((c) => c.id);
+  const s = clamp(slot, 0, vis.length);
+  if (vis[s] === id) return layout;
+  const rest = layout.order.filter((x) => x !== id);
+  let at;
+  if (s < vis.length) at = rest.indexOf(vis[s]);
+  else { const last = vis.filter((x) => x !== id).at(-1); at = last ? rest.indexOf(last) + 1 : rest.length; }
+  return { ...layout, order: [...rest.slice(0, at), id, ...rest.slice(at)] };
+}
+
+const flip = (d) => (d === "asc" ? "desc" : "asc");
+
+/** What a click on a header does: the next sort, the flipped Status order, or nothing. */
+export function headerClick(sort, layout, id) {
+  if (id === "status") return { layout: { ...layout, statusDir: flip(layout.statusDir) } };
+  if (id === "sort") return sort.key === "board" ? {} : { sort: { key: sort.key, dir: flip(sort.dir) } };
+  const key = HEADER_KEY[id];
+  if (!key) return {};
+  if (sort.key === key) return { sort: { key, dir: flip(sort.dir) } };
+  return { sort: { key, dir: SORT_KEYS.find((k) => k.id === key).dir } };
+}
