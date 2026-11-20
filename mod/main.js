@@ -10,7 +10,7 @@ import { createLive, wsUrl } from "./lib/live.js";
 import { createModel } from "./lib/model.js";
 import { createNav, createPicks, afterRender, boardRows, newStatus, moveSelection, headerKey, pushErrorToast, copyRole, commandAction } from "./lib/nav.js";
 import { keyAction } from "./lib/keys.js";
-import { blockedIds, needsYouFirst, runView, reviewChips, parseLaunch, startingText, runsShared, reviewsPending, reviewRows, exitCodesToRead, exitCodeOf, settingsSaves, canStart, reviewTerms, RUNS_KEY, DEFAULT_CLAIM_NAME, DEFAULT_START_PROMPT, DEFAULT_REVIEW_PROMPT } from "./lib/runs.js";
+import { blockedIds, needsYouFirst, runView, reviewChips, parseLaunch, startingText, runsShared, runsValue, publishNeeded, RUNS_HEARTBEAT_MS, reviewsPending, reviewRows, exitCodesToRead, exitCodeOf, settingsSaves, canStart, reviewTerms, RUNS_KEY, DEFAULT_CLAIM_NAME, DEFAULT_START_PROMPT, DEFAULT_REVIEW_PROMPT } from "./lib/runs.js";
 import { matchAgent, agentTooltip, myAgentsView } from "./lib/agents.js";
 import { breakpoint, heightMode, logicalSize, columns as columnWidth, screenBreakpoint } from "./lib/layout.js";
 import { filterBarHeight, bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterButtons, filterMenu, filterMenuHeight, filterButtonText, menuLabels, FILTER_KINDS, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText, settingsView } from "./lib/view.js";
@@ -436,9 +436,32 @@ class Pane extends View {
       this.runsQueued = false;
       const r = this.runsNow();
       const issues = this.model.all();
-      const value = runsShared(issues.filter((i) => i.claim).map((i) => ({ issue: i, agent: r.agentFor(i) })), this.model.owner);
-      if (JSON.stringify(value) !== JSON.stringify(shared(RUNS_KEY) ?? {})) setShared(RUNS_KEY, value);
+      this.publishRuns(r, issues);
       if (reviewsPending(issues)) this.pollReviewers(cx);
+      this.heartbeat(cx);
+    });
+  }
+
+  /** Publish { at, runs } when the runs changed or the 30 s heartbeat is due. Called from spawns only, never from render. */
+  publishRuns(r, issues) {
+    const map = runsShared(issues.filter((i) => i.claim).map((i) => ({ issue: i, agent: r.agentFor(i) })), this.model.owner);
+    this.lastRunsMap = map;
+    const now = Date.now();
+    if (publishNeeded(shared(RUNS_KEY), map, now)) setShared(RUNS_KEY, runsValue(map, new Date(now).toISOString()));
+  }
+
+  /** One timer per pane copy: while my runs are non-empty, republish every 30 s so readers see the key is alive. */
+  heartbeat(cx) {
+    if (this.hb || !this.lastRunsMap || Object.keys(this.lastRunsMap).length === 0) return;
+    this.hb = true;
+    cx.spawn(async (cx) => {
+      try {
+        while (this.lastRunsMap && Object.keys(this.lastRunsMap).length > 0) {
+          await cx.sleep(RUNS_HEARTBEAT_MS);
+          this.runs = null;
+          this.publishRuns(this.runsNow(), this.model.all());
+        }
+      } finally { this.hb = false; }
     });
   }
 

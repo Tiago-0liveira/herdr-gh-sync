@@ -182,9 +182,35 @@ export function settingsSaves(key, value) {
   return [value == null ? ["config", "unset", path] : ["config", "set", path, String(value)]];
 }
 
-/** Issue ids (no "#") of the blocked runs in the shared runs value. */
-export function blockedFromShared(runs) {
-  return Object.values(runs && typeof runs === "object" ? runs : {}).filter((r) => r?.blocked).map((r) => String(r.issue).replace(/^#/, ""));
+export const RUNS_FRESH_MS = 90_000;
+export const RUNS_HEARTBEAT_MS = 30_000;
+
+/** The value of the shared runs key: the map plus the ISO time it was published. */
+export function runsValue(map, nowIso) {
+  return { at: nowIso, runs: map };
+}
+
+/** The runs map of a shared value, or {} when it is missing, has no time, or is older than 90 s (no pane is running).
+ *  Mirrored by mod-agents/lib/progress.js; test/mod-agents keeps the two equal. */
+export function freshRuns(value, now) {
+  const at = typeof value?.at === "string" ? Date.parse(value.at) : NaN;
+  if (!Number.isFinite(at) || now - at >= RUNS_FRESH_MS || !value.runs || typeof value.runs !== "object") return {};
+  return value.runs;
+}
+
+/** Publish when the runs changed, or on the 30 s heartbeat while there are runs. */
+export function publishNeeded(prev, map, now) {
+  const prevRuns = prev && typeof prev.runs === "object" && prev.runs ? prev.runs : null;
+  if (!prevRuns) return Object.keys(map).length > 0 || (prev != null && Object.keys(prev).length > 0);
+  if (JSON.stringify(prevRuns) !== JSON.stringify(map)) return true;
+  if (Object.keys(map).length === 0) return false;
+  const at = Date.parse(prev.at);
+  return !Number.isFinite(at) || now - at >= RUNS_HEARTBEAT_MS;
+}
+
+/** Issue ids (no "#") of the blocked runs in the shared runs value (ignored when stale). */
+export function blockedFromShared(value, now) {
+  return Object.values(freshRuns(value, now)).filter((r) => r?.blocked).map((r) => String(r.issue).replace(/^#/, ""));
 }
 
 /** Reviewer rows for the chips: the last `hc ls` snapshot only while reviews are pending (polling runs), else the live terminals. */

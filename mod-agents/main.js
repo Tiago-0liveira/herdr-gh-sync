@@ -339,7 +339,7 @@ export default class Agents extends View {
       const full = byPriority || isPinned;
       const name = full ? a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
       // herdr-gh-sync: a slim issue-progress bar under the name of an agent working on one of your issues.
-      const bar = rowBar(a.address, shared(RUNS_KEY), shared(PREFS_KEY));
+      const bar = rowBar(a.address, shared(RUNS_KEY), shared(PREFS_KEY), Date.now());
       const nameEl = div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(name);
       return h_flex()
         .id(`ag-${a.address}`)

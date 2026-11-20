@@ -98,8 +98,32 @@ test("settingsSaves picks the hgs config commands, reset unsets", () => {
   expect(R.settingsSaves("bogus", "x")).toEqual([]);
 });
 test("blockedFromShared gives the issue ids of blocked shared runs, without the #", () => {
-  expect(R.blockedFromShared({ t1: { issue: "#24", blocked: true }, t2: { issue: "L-3", blocked: true }, t3: { issue: "#5", blocked: false } }).sort()).toEqual(["24", "L-3"]);
-  expect(R.blockedFromShared(null)).toEqual([]);
+  const at = "2026-11-20T10:00:00.000Z", now = Date.parse(at) + 1000;
+  const v = { at, runs: { t1: { issue: "#24", blocked: true }, t2: { issue: "L-3", blocked: true }, t3: { issue: "#5", blocked: false } } };
+  expect(R.blockedFromShared(v, now).sort()).toEqual(["24", "L-3"]);
+  expect(R.blockedFromShared(null, now)).toEqual([]);
+});
+test("runsValue stamps the map; freshRuns ignores a value older than 90 s or without a time", () => {
+  const at = "2026-11-20T10:00:00.000Z", t = Date.parse(at), map = { t1: { issue: "#1", blocked: true } };
+  expect(R.runsValue(map, at)).toEqual({ at, runs: map });
+  expect(R.freshRuns({ at, runs: map }, t + 89_000)).toEqual(map);
+  expect(R.freshRuns({ at, runs: map }, t + 91_000)).toEqual({});
+  expect(R.freshRuns({ runs: map }, t)).toEqual({});
+  expect(R.freshRuns(map, t)).toEqual({});
+  expect(R.freshRuns(null, t)).toEqual({});
+  expect(R.blockedFromShared({ at, runs: map }, t + 91_000)).toEqual([]);
+});
+test("publishNeeded: when runs change, when the map empties, and on the 30 s heartbeat while non-empty", () => {
+  const at = "2026-11-20T10:00:00.000Z", t = Date.parse(at), map = { t1: { issue: "#1" } };
+  const prev = { at, runs: map };
+  expect(R.publishNeeded(prev, map, t + 1000)).toBe(false);
+  expect(R.publishNeeded(prev, map, t + 30_000)).toBe(true);
+  expect(R.publishNeeded(prev, { t1: { issue: "#2" } }, t + 1000)).toBe(true);
+  expect(R.publishNeeded(prev, {}, t + 1000)).toBe(true);
+  expect(R.publishNeeded({ at, runs: {} }, {}, t + 60_000)).toBe(false);
+  expect(R.publishNeeded(undefined, {}, t)).toBe(false);
+  expect(R.publishNeeded(undefined, map, t)).toBe(true);
+  expect(R.publishNeeded({ t1: { issue: "#1" } }, map, t)).toBe(true);
 });
 test("reviewTerms uses the polled hc ls rows only while reviews are pending, else the live terminals", () => {
   const polled = [{ address: "t1", name: "review-a-1", state: "live" }], live = [{ address: "t2", name: "review-a-2", state: "live" }];

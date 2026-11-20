@@ -36,7 +36,7 @@ export class ButtonCopy {
   }
 
   render() {
-    const bv = buttonView({ ...panelState(layout()), ...buttonStatus(this.last, { blocked: blockedFromShared(shared(RUNS_KEY)), badge: parsePrefs(shared(PREFS_KEY)).badge }) });
+    const bv = buttonView({ ...panelState(layout()), ...buttonStatus(this.last, { blocked: blockedFromShared(shared(RUNS_KEY), Date.now()), badge: parsePrefs(shared(PREFS_KEY)).badge }) });
     return issuesButton(style(), bv, () => { for (const [name, args] of buttonClick(bv.on)) run(name, args); }, (size) => {
       // The block fits the button (a badge widens it): measured width + Herdr's 10 px right padding.
       const px = buttonBlockPx(size, settings()?.zoom, issuesBlockPx(layout()));
