@@ -1,7 +1,7 @@
 // hgs launch: a git worktree per issue and a Herdr tab running the configured agent. Every external command goes through the injected Runner.
 import { dirname } from "node:path";
 import type { HubIssue } from "../shared/types.ts";
-import { DEFAULT_BASE, DEFAULT_CLAIM_NAME, DEFAULT_START_PROMPT, branchName, claimName, fill, reviewTerminalName, type LaunchConfig, type Reviewer } from "../shared/agent-runs.ts";
+import { DEFAULT_BASE, DEFAULT_CLAIM_NAME, DEFAULT_START_PROMPT, branchName, claimName, fill, reviewTerminalName, nextReviewRound, type LaunchConfig, type Reviewer } from "../shared/agent-runs.ts";
 
 export type Runner = (cmd: string, args: string[], opts?: { cwd?: string }) => Promise<{ code: number; stdout: string; stderr: string }>;
 
@@ -63,14 +63,25 @@ async function ok(run: Runner, cmd: string, args: string[]) {
 
 export interface ReviewOpts { issue: HubIssue; repo: string; pr: number; reviewers: Reviewer[]; prompt: string; terminal: string; run: Runner }
 
+/** Names of every terminal `hc ls --all --json` knows (live or finished); [] when hc can't say. */
+async function reviewTerminalNames(run: Runner): Promise<string[]> {
+  const r = await run("hc", ["ls", "--all", "--json"]);
+  if (r.code !== 0) return [];
+  try {
+    const j = JSON.parse(r.stdout);
+    const list: unknown[] = Array.isArray(j) ? j : Array.isArray(j?.terminals) ? j.terminals : [];
+    return list.map((t) => (t as { name?: unknown })?.name).filter((x): x is string => typeof x === "string");
+  } catch { return []; }
+}
+
 export async function review(o: ReviewOpts): Promise<{ terminals: string[] }> {
   const { issue } = o;
   const n = issue.number ? String(issue.number) : issue.id;
-  const round = issue.progress?.step === "review" ? issue.progress.round : 1;
+  const existing = await reviewTerminalNames(o.run);
   const text = fill(o.prompt, { pr: `#${o.pr}`, n, title: String(issue.fields.title ?? ""), url: issueUrl(o.repo, issue) });
   const terminals: string[] = [];
   for (const rv of o.reviewers) {
-    const name = reviewTerminalName(rv.name, issue.id, round);
+    const name = reviewTerminalName(rv.name, issue.id, nextReviewRound(existing, rv.name, issue.id));
     const argv = rv.argv.map((a) => fill(a, { prompt: text }));
     await ok(o.run, "hc", ["run", "--bg", "--parent", o.terminal, "--outlive-parent", "--no-notify", "--label", `hgs.issue=${issue.id}`, "--label", `hgs.review=${rv.name}`, "--name", name, "--", ...argv]);
     terminals.push(name);

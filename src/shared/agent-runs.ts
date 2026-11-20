@@ -64,6 +64,18 @@ export function reviewTerminalName(reviewer: string, id: string, round: number):
   return `review-${reviewer.toLowerCase()}-${id.toLowerCase()}${round > 1 ? `-r${round}` : ""}`;
 }
 
+/** The next round for a reviewer on an issue: one past the highest round among existing terminals named
+ *  review-<reviewer>-<id>[-r<k>], or 1 when there are none. Finished terminals count: their names stay taken. */
+export function nextReviewRound(names: string[], reviewer: string, id: string): number {
+  const base = reviewTerminalName(reviewer, id, 1);
+  let max = 0;
+  for (const n of names) {
+    if (n === base) max = Math.max(max, 1);
+    else if (n.startsWith(`${base}-r`) && /^\d+$/.test(n.slice(base.length + 2))) max = Math.max(max, Number(n.slice(base.length + 2)));
+  }
+  return max + 1;
+}
+
 export function branchName(issue: { id: string; number: number | null; fields: { title?: unknown } }): string {
   const title = typeof issue.fields.title === "string" ? issue.fields.title : "";
   return `${issue.number ?? issue.id.toLowerCase()}-${slugify(title)}`;

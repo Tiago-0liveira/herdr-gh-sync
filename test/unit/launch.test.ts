@@ -84,13 +84,30 @@ const rv = (i: any) => review({ issue: i, repo: "o/sandbox", pr: 61, reviewers: 
 test("review starts one claude -p terminal under the lead that outlives it", async () => {
   const f = fake();
   const r = await review({ issue: { ...issue, id: "31", number: 31, fields: { title: "wordCount counts CRLF twice" } }, repo: "o/sandbox", pr: 61, reviewers: DEFAULT_REVIEWERS, prompt: DEFAULT_REVIEW_PROMPT, terminal: "t11", run: f.run });
-  const c = f.calls[0]!;
+  const c = f.calls.find((x) => x[1] === "run")!;
   expect(c.slice(0, 16)).toEqual(["hc", "run", "--bg", "--parent", "t11", "--outlive-parent", "--no-notify", "--label", "hgs.issue=31", "--label", "hgs.review=Claude", "--name", "review-claude-31", "--", "claude", "-p"]);
   expect(c[16]).toContain("Review PR #61 for issue #31");
   expect(r.terminals).toEqual(["review-claude-31"]);
 });
-test("a second review round names the terminal -r2", async () => {
-  expect((await rv({ ...issue, id: "31", number: 31, progress: { step: "review", round: 2 } })).terminals).toEqual(["review-claude-31-r2"]);
+const ls = (...names: string[]) => ({ "hc ls --all --json": { stdout: JSON.stringify(names.map((name, i) => ({ address: `t${i + 20}`, name, state: i % 2 ? "finished" : "live" }))) } });
+const rv2 = (i: any, ...names: string[]) => review({ issue: i, repo: "o/sandbox", pr: 61, reviewers: DEFAULT_REVIEWERS, prompt: DEFAULT_REVIEW_PROMPT, terminal: "t11", run: fake(ls(...names)).run });
+const i31 = { ...issue, id: "31", number: 31 };
+test("review round comes from the existing review terminals, whatever the step says", async () => {
+  expect((await rv2(i31)).terminals).toEqual(["review-claude-31"]);
+  expect((await rv2(i31, "review-claude-31")).terminals).toEqual(["review-claude-31-r2"]);
+  expect((await rv2(i31, "review-claude-31", "review-claude-31-r2")).terminals).toEqual(["review-claude-31-r3"]);
+  expect((await rv2({ ...i31, progress: { step: "pr", round: 1 } }, "review-claude-31")).terminals).toEqual(["review-claude-31-r2"]);
+});
+test("a finished earlier reviewer counts, and other issues or reviewers do not", async () => {
+  expect((await rv2(i31, "review-claude-30", "review-codex-31", "review-claude-310", "review-claude-31-r4")).terminals).toEqual(["review-claude-31-r5"]);
+  expect((await rv2(i31, "review-claude-30", "review-codex-31")).terminals).toEqual(["review-claude-31"]);
+});
+test("review lists terminals once and starts the reviewer after that", async () => {
+  const f = fake(ls("review-claude-31"));
+  await review({ issue: i31, repo: "o/sandbox", pr: 61, reviewers: DEFAULT_REVIEWERS, prompt: DEFAULT_REVIEW_PROMPT, terminal: "t11", run: f.run });
+  const kinds = f.calls.map((c) => c.slice(0, 2).join(" "));
+  expect(kinds.filter((k) => k === "hc ls").length).toBe(1);
+  expect(kinds.indexOf("hc ls")).toBeLessThan(kinds.indexOf("hc run"));
 });
 test("review names a hub-born issue's terminal review-claude-l-3", async () => {
   expect((await rv({ ...issue, id: "L-3", number: null })).terminals).toEqual(["review-claude-l-3"]);
