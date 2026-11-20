@@ -15,6 +15,8 @@ export const SORT_KEYS = [
   { id: "size", text: "Size", dir: "asc", labels: { asc: "Smallest first", desc: "Largest first" } },
   { id: "assignee", text: "Assignee", dir: "asc", labels: AZ },
   { id: "target", text: "Target date", dir: "asc", labels: { asc: "Soonest first", desc: "Latest first" } },
+  { id: "prs", text: "Linked PRs", dir: "asc", labels: { asc: "Lowest first", desc: "Highest first" } },
+  { id: "progress", text: "Sub-issues", dir: "desc", labels: { asc: "Least done first", desc: "Most done first" } },
 ];
 
 export const BOARD_SORT = { key: "board", dir: null };
@@ -45,7 +47,7 @@ const time = (iso) => {
 const text = (s) => (s == null || s === "" ? null : String(s));
 
 /** The comparable value of an issue for a key, or null when missing. */
-function valueOf(key, issue, meta) {
+function valueOf(key, issue, meta, ctx) {
   const f = issue.fields ?? {};
   switch (key) {
     case "priority": return optionIndex(meta, "Priority", f.Priority);
@@ -56,6 +58,11 @@ function valueOf(key, issue, meta) {
     case "title": return text(f.title);
     case "assignee": return text(f.assignees?.[0]);
     case "target": return text(f["Target date"]);
+    case "prs": return issue.prs?.[0]?.number ?? null;
+    case "progress": {
+      const p = ctx?.progress?.(issue);
+      return p && p.total ? p.done / p.total : null;
+    }
     default: return null;
   }
 }
@@ -63,12 +70,12 @@ function valueOf(key, issue, meta) {
 const STRINGY = new Set(["title", "assignee"]);
 const isDone = (i) => i.fields?.Status === "Done";
 
-export function compareIssues(sort, meta) {
+export function compareIssues(sort, meta, ctx) {
   if (sort.key === "board") return () => 0;
   const sign = sort.dir === "desc" ? -1 : 1;
   const str = STRINGY.has(sort.key);
   return (a, b) => {
-    const x = valueOf(sort.key, a, meta), y = valueOf(sort.key, b, meta);
+    const x = valueOf(sort.key, a, meta, ctx), y = valueOf(sort.key, b, meta, ctx);
     if (x == null || y == null) return x == null && y == null ? 0 : x == null ? 1 : -1;
     let c;
     if (str) c = String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: "base" });
@@ -85,8 +92,8 @@ export function withinStatus(cmp, meta) {
   return (a, b) => rankOf(a) - rankOf(b) || (isDone(a) && isDone(b) ? 0 : cmp(a, b));
 }
 
-export function sortIssues(list, sort, meta) {
-  const cmp = withinStatus(compareIssues(sort, meta), meta);
+export function sortIssues(list, sort, meta, ctx) {
+  const cmp = withinStatus(compareIssues(sort, meta, ctx), meta);
   return list.map((issue, i) => ({ issue, i })).sort((a, b) => cmp(a.issue, b.issue) || a.i - b.i).map((e) => e.issue);
 }
 
@@ -130,7 +137,10 @@ export function sortChoice(current, row) {
   return { value: formatSort({ key: def.id, dir: def.dir }), close: def.id === "board" };
 }
 
-const OWN_COLUMN = { title: "title", number: "num", assignee: "assignees" };
+const OWN_COLUMN = { title: "title", number: "num", assignee: "assignees", prs: "prs", progress: "progress" };
+
+/** Which sort a click on a header starts. */
+export const HEADER_KEY = { num: "number", title: "title", assignees: "assignee", prs: "prs", progress: "progress" };
 
 export function sortColumn(sort) {
   if (sort.key === "board" || OWN_COLUMN[sort.key]) return null;

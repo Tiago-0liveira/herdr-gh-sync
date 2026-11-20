@@ -88,7 +88,7 @@ export function createModel({ me = null, owner = me, now = () => Date.now() } = 
         s.count++;
       }
       if (none) out.push(none);
-      for (const s of out) if (s.status !== DONE) s.issues = sortIssues(s.issues, sort, meta);
+      for (const s of out) if (s.status !== DONE) s.issues = sortIssues(s.issues, sort, meta, { progress: m.progress });
       return out;
     },
 

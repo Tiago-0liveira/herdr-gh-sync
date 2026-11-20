@@ -87,15 +87,15 @@ test("sortButtonText", () => {
 });
 test("sortMenu rows", () => {
   const m = sortMenu(parseSort("updated:desc"));
-  expect(m.keys.map((k) => k.text)).toEqual(["Board order", "Priority", "Updated", "Created", "Number", "Title", "Size", "Assignee", "Target date"]);
+  expect(m.keys.map((k) => k.text)).toEqual(["Board order", "Priority", "Updated", "Created", "Number", "Title", "Size", "Assignee", "Target date", "Linked PRs", "Sub-issues"]);
   expect(m.keys.filter((k) => k.on).map((k) => k.value)).toEqual(["updated"]);
   expect(m.order.map((o) => [o.text, o.on])).toEqual([["Newest first", true], ["Oldest first", false]]);
   expect(m.reset).toBe(true);
   const b = sortMenu(BOARD_SORT);
   expect(b.order).toBeNull();
   expect(b.reset).toBe(false);
-  expect(sortMenuHeight(b)).toBe(347);
-  expect(sortMenuHeight(sortMenu(parseSort("priority:asc")))).toBe(445);
+  expect(sortMenuHeight(b)).toBe(409);
+  expect(sortMenuHeight(sortMenu(parseSort("priority:asc")))).toBe(507);
 });
 test("sortChoice: a key keeps the menu open with its default direction; a direction closes it", () => {
   const cur = parseSort("priority:asc");
@@ -121,6 +121,22 @@ test("a mixed list groups by Status first, so Done never sorts against open issu
 });
 
 test("the menu opens tall enough for the Order rows, whatever the sort", () => {
-  expect(sortMenuHeight(sortMenu(parseSort("priority:asc")))).toBe(445);
-  expect(SORT_MENU_MAX_HEIGHT).toBe(445);
+  expect(sortMenuHeight(sortMenu(parseSort("priority:asc")))).toBe(507);
+  expect(SORT_MENU_MAX_HEIGHT).toBe(507);
+});
+
+test("orders by prs / progress", () => {
+  const l = [hubIssue(1, { prs: [{ number: 61 }] }), hubIssue(2), hubIssue(3, { prs: [{ number: 57 }, { number: 70 }] })];
+  expect(run("prs:asc", l)).toEqual(["3", "1", "2"]);
+  expect(run("prs:desc", l)).toEqual(["1", "3", "2"]);
+  const p = { 1: { done: 1, total: 4 }, 2: null, 3: { done: 3, total: 3 } };
+  const ctx = { progress: (i) => p[i.id] };
+  const ids2 = (s) => sortIssues([hubIssue(1), hubIssue(2), hubIssue(3)], parseSort(s), META, ctx).map((i) => i.id);
+  expect(ids2("progress:desc")).toEqual(["3", "1", "2"]);
+  expect(ids2("progress:asc")).toEqual(["1", "3", "2"]);
+});
+test("prs and progress have their own column, so no sort column", () => {
+  expect(sortColumn(parseSort("prs:asc"))).toBeNull();
+  expect(sortedHeader(parseSort("progress:desc"))).toEqual({ column: "progress", dir: "desc" });
+  expect(sortMenu(parseSort("prs:asc")).keys.map((k) => k.text).slice(-2)).toEqual(["Linked PRs", "Sub-issues"]);
 });
