@@ -133,14 +133,13 @@ only some of the steps.
 - `hub.json` gains `assignees: string[]`. When it is absent, everything is
   mirrored as before.
 - An issue is in scope when its assignees overlap the list. When an issue falls
-  out of scope (unassigned on GitHub or in the hub), it leaves the board view
-  the same way as an issue removed from the Project (`gone`), and it comes back
-  if reassigned.
+  out of scope (unassigned on GitHub or in the hub), it is hidden from the
+  clients (see "Decided while building"), and it comes back if reassigned.
 - **Two exceptions** (my call, after the builder check):
   - A claimed issue stays in scope until `hgs stop`, so a running lead never
     loses its issue mid-loop.
-  - An issue with pending pushes leaves scope only once they have gone out,
-    because the push step skips `gone` issues.
+  - Pending pushes still go out after an issue leaves scope: the store keeps
+    the issue, and only the view hides it.
 - **Init and the nightly reconcile** add `assignee:<login>` to the items query
   where GitHub's filter allows it, so they read less.
 - **Incremental cycles** filter in the hub after the pull, so an unassignment is
@@ -370,7 +369,7 @@ matched to a claim.
     `scripts/install-layout.ts`, with a restore option like `--restore-header`;
   - Herdr's code unchanged except the row's name column and the tooltip.
 - **Data through shared state.** The copy can't import from `mod/`, so the pane
-  publishes `setShared("hgs.runs", { "<agent address>": { issue, title, step,
+  publishes `setShared("herdr-gh-sync.runs", { "<agent address>": { issue, title, step,
   label, index, total, round } })` for its own claims that match a live agent.
   It publishes outside render (after a live event or a claim change, through
   `afterRender`), because a write during render caused the picker bug.
@@ -396,6 +395,48 @@ Two artboards in the existing canvas
   34 px rows, the paper theme, and a row's anatomy at 3×.
 - `#artboard-V2AgentRuns`: the panel rows, the row menu, the pulse, board cards,
   the Agent column, the issue view and the settings section.
+
+## Decided while building (20 Nov)
+
+These changed how a part is built, or settled something the spec left open.
+
+- **Out of scope means hidden, not `gone`.** The store keeps an unassigned
+  issue. `Store.view()` gives clients `gone: "not assigned to <list>"` and
+  `listIssues` leaves it out. Pushes keep working, because `isGone` reads only
+  the real column. This replaces the §1 note about waiting for pending pushes.
+- **An empty `assignees` list means no scope.** An empty scope would hide every
+  unclaimed issue.
+- **A hub-born issue whose creator can't be assigned** is hidden at once under a
+  scope.
+- **The shared key is `herdr-gh-sync.runs`**, like the other `herdr-gh-sync.*`
+  keys (the spec first wrote `hgs.runs`).
+- **Reviewers are matched by terminal name**, `review-<reviewer>-<id>[-r<round>]`.
+  `hc ls --all --json` has no labels or exit codes, so the pane reads a finished
+  reviewer's exit code once with `hc get`. The labels are still set.
+- **Errors.** An unknown step is a 422 (a `ValidationError`). "Not Ready" and
+  "start it first" are a `StateError`, 409.
+- **The Reviews table column is deferred.** The Table has no column menu yet
+  ("+" opens nothing). It was off by default, so nothing changes visibly.
+  Review state shows in the Agent cell's tooltip.
+- **No reduced-motion check.** Herdr exposes no such setting, so the pulse
+  always runs.
+- **"Needs you first" is on by default**, and its row in the panel is drawn only
+  while someone needs you.
+- **`slugify`** cuts at the last whole word within 30 characters. A single
+  longer word is cut at 30.
+- **`blockedIds`** counts only the viewer's own agents.
+- **A claim without progress** (made before this feature) shows "claimed".
+- **An old saved table layout** gets Agent appended at the end. The default
+  layout puts it after Status.
+- **Start uses the focused Space's folder.** With none, a toast says "Open a
+  terminal in this Space first". While a start is running the button reads
+  "starting…" and a second click does nothing.
+- **Reviewer rows** fall back to the live terminals when no review is pending.
+- **The check gallery dropped two shots** (a 340x250 panel and win98 issue #12)
+  so it stays under `herdr-app check`'s first-render limit.
+- **`mod-agents` is a read-only copy** of Herdr's shipped agents mod (0.1.16),
+  with `cloned_from` set by hand. It was not made with `mod.clone`, so nothing
+  is written into Herdr's config.
 
 ## Acceptance criteria
 

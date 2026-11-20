@@ -677,6 +677,30 @@ These are not new features, only fields the views above display. Check that the 
 3. **Issues button badge (v2).** The design counts only "your changes that need you" (your own Errors and lost Conflicts), so the button stays quiet most of the time; "My open issues" is a setting. Is "needs you" the right default?
 4. **Board tab scope (v2).** The design opens one Board tab per space, because a tab lives in a space. Should there be one for the whole window instead (opening it from another space would switch to that space)?
 
+## Agent runs (v2.5, 20 Nov)
+
+Start an issue with an agent and see its progress. Spec: `docs/superpowers/specs/2026-11-20-agent-runs-design.md`; plan: `docs/superpowers/plans/2026-11-20-agent-runs.md`; design: canvas artboards [`#artboard-V2AgentSidebar`](https://claude.ai/artifact/DPzadWx9ZWaexxdyV2VdLU#artboard-V2AgentSidebar) and [`#artboard-V2AgentRuns`](https://claude.ai/artifact/DPzadWx9ZWaexxdyV2VdLU#artboard-V2AgentRuns).
+
+**Progress bar.** `total` segments, the first `index` filled in `working`, on a faint track. It turns `blocked` while the agent needs you. Label: "6/11 Implement", plus " · round 2" when round > 1. A claim with no progress reads "claimed". Never `ansi5` (that stays Sub-issues). With no live agent the bar is dim and the tooltip says "Stopped at <n>/<total> <Label> · no live agent".
+
+| Where | Metrics |
+| --- | --- |
+| Panel row | Stays 52 px. Bar 2 px high, left 34, right 8, bottom 3. Line 2 adds the step after the Worker chip ("2/11 Design"). |
+| Board card | A third line: 3 px bar and the step. |
+| Table | Column id `agent`, width 200 (compact 96): "6/11", 11 segments 4 px high and 66 px wide, then the step name. Sorts by index, then round. On a Ready, unclaimed row a quiet "Start" button shows on hover and on the selected row. A layout saved before this gets Agent appended at the end. |
+| Issue view | A read-only "Progress" row (who set it, when) and a "Reviews" row (round, PR, finish time). |
+| Agents sidebar (`hgs-agents`) | Row stays 30 px, text 13 px. Bar 2 px high, 3 px under the name, across the name column. Tooltip: "#24 Add slugify · 6/11 Implement · round 2". |
+
+**Needs you.** When a lead's Herdr state is `blocked` (your own agents only), the card or row gets a 1.5 px `blocked` border and a "Needs you" pill. The border pulses on an overlay: opacity 1 to 0.25 and back every 1200 ms, with `loop()`. There is no reduced-motion variant. The bar and the Worker chip turn `blocked` too. It stops when Herdr's state changes.
+
+**Needs you first.** A toggle in the filter row, on by default, with a count. It puts blocked issues first in each column and in the Table, with the chosen sort below. In the panel the "Needs you first" row is drawn only while the count is above 0.
+
+**Review chip.** Height 16. "Claude ● reviewing", "Claude ✓ done", "Claude ✕ failed (exit 1)". Click opens a live terminal with `terminal.peek`, or a finished one's `hc read` output in a popup. It sits on line 2 of the panel row, under the bar on a card, and in the issue view. With no review pending, the rows fall back to the live terminals.
+
+**Start with agent.** A solid button in the issue view header, the first item of the row menu (key `s`, subtitle "claude · lead-7 · new tab, this Space"), and the Table's Agent cell. It runs `hgs launch <id> --focus` in the focused Space's folder; with none, a toast says "Open a terminal in this Space first". While it runs the label is "starting…" and a second click does nothing. It is hidden when there is no `launch.program`; the menu item then links to Settings.
+
+**Settings.** A "Start with agent" section: agent picker, claim name, start prompt (multi-line, "Reset to default"), review prompt. Each saves through `hgs config set`. The pane options add the switch "Show issue progress in Herdr's Agents sidebar" (pref `sidebarProgress`, on by default).
+
 ## Later (decided 19 Nov)
 
 - **One board per Space, for several projects at once.** Each Space shows the issues of its own project. Because one hub syncs one Project (spec non-goal), this means one hub per project and a Space → hub map in `config.json` (for example by the Space folder's git remote), with the pane switching hubs as the focused Space changes. The v2 Board tab is already one per Space, so it carries over.
