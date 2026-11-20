@@ -24,7 +24,12 @@ async function main(argv: string[]): Promise<number> {
         if (!c.hubUrl || !c.token) throw new Error(`not logged in: run hgs login <url> <token> (config: ${path})`);
         return new HubClient(c.hubUrl, c.token);
       },
-      env: { agent: process.env.HGS_AGENT || null, host: hostname() || null, terminal: process.env.HC_TERMINAL_ID || null },
+      env: { agent: process.env.HGS_AGENT || null, host: hostname() || null, terminal: process.env.HC_TERMINAL_ID || null, cwd: process.cwd() },
+      run: async (cmd, args, opts) => {
+        const p = Bun.spawn([cmd, ...args], { cwd: opts?.cwd, stdout: "pipe", stderr: "pipe" });
+        const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+        return { code, stdout, stderr };
+      },
     };
     return await cmd(ctx, args);
   } catch (e) {

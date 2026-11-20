@@ -3,6 +3,7 @@ import { UsageError } from "../shared/errors.ts";
 import type { ClientConfig } from "../shared/config.ts";
 import { DEFAULT_BASE, DEFAULT_CLAIM_NAME, DEFAULT_REVIEW_PROMPT, DEFAULT_START_PROMPT } from "../shared/agent-runs.ts";
 import { HubClient, type LinkKindArg } from "./client.ts";
+import { launch, type Runner } from "./launch.ts";
 
 export interface Args { pos: string[]; flags: Map<string, string[]>; bools: Set<string> }
 export interface Ctx {
@@ -11,10 +12,11 @@ export interface Ctx {
   config: { load(): ClientConfig; save(patch: ClientConfig): void };
   client(): HubClient;
   makeClient(hubUrl: string, token: string): HubClient;
-  env: { agent: string | null; host: string | null; terminal: string | null };
+  run: Runner;
+  env: { agent: string | null; host: string | null; terminal: string | null; cwd: string };
 }
 
-const BOOLS = new Set(["--json", "--remove", "--dry-run", "--force"]);
+const BOOLS = new Set(["--json", "--remove", "--dry-run", "--force", "--focus", "--clean"]);
 
 export function parseArgs(argv: string[]): Args {
   const a: Args = { pos: [], flags: new Map(), bools: new Set() };
@@ -180,6 +182,14 @@ export const COMMANDS: Record<string, (ctx: Ctx, a: Args) => Promise<number>> = 
     show(ctx, i, () => `${i.fields.Worker} started ${i.number ? `#${i.number}` : i.id}`);
     return 0;
   },
+  async launch(ctx, a) {
+    const c = ctx.client();
+    const issue = await c.show(need(a.pos[1], "<id>"));
+    const repo = String((await c.meta()).repo ?? "");
+    const r = await launch({ issue, repo, cfg: ctx.config.load().launch ?? {}, cwd: one(a, "--cwd") ?? ctx.env.cwd, terminal: ctx.env.terminal, focus: a.bools.has("--focus"), run: ctx.run });
+    show(ctx, r, () => `${r.reused ? "reused" : "created"} ${r.worktree} (${r.branch}), tab ${r.tab}`);
+    return 0;
+  },
   async step(ctx, a) {
     const r = one(a, "--round");
     if (r !== undefined && !/^[1-9]\d*$/.test(r)) throw new UsageError("--round is a positive whole number");
@@ -231,7 +241,7 @@ export const USAGE = `usage: hgs <command> [--json]
   show <id>                      new --title <t> [--body --status --priority --size --estimate --label --assignee]
   edit <id> [--title --body --status --priority --size --estimate --state --reason --label+ --label- --assignee+ --assignee- --version]
   comment <id> <text>            link <id> --blocked-by|--relates-to|--parent|--sub <id> [--remove]
-  start <id> [--agent <name>] [--force]   stop <id>
+  start <id> [--agent <name>] [--force]   launch <id> [--focus] [--cwd <path>]   stop <id>
   step <id> <step> [--round <n>]
   events [--since <seq>]         sync status | sync run [--dry-run] [--force]
   user add <name> --role <role> [--owner <name>]`;
