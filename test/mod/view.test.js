@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { bannerView, cardView, headerView, issueView, rowView, sectionView } from "../../mod/lib/view.js";
+import { bannerView, cardView, filterBarHeight, headerView, issueView, rowView, sectionView } from "../../mod/lib/view.js";
 import { hubIssue } from "./fixtures.js";
 
 const NOW = Date.parse("2026-11-19T12:43:00Z");
@@ -352,4 +352,11 @@ test("cardView adds a progress line and review chips", () => {
   const cv = cardView(i, ctx({ bp: "board", run: runView(i, { status: "working" }, "tiago"), reviews: doneChips(i) }));
   expect(cv.progress.text).toBe("6/11 Implement"); expect(cv.progress.segs.length).toBe(11); expect(cv.reviews[0].text).toBe("✓ done"); expect(cv.needsYou).toBe(false);
   expect(cardView(hubIssue(3), ctx({ bp: "board" }))).toMatchObject({ progress: null, reviews: [], needsYou: false });
+});
+
+test("filterBarHeight: the Needs you first row adds 30 only while someone needs you", () => {
+  expect(filterBarHeight(500, 0)).toBe(72);
+  expect(filterBarHeight(500, 1)).toBe(102);
+  expect(filterBarHeight(340, 0)).toBe(102);
+  expect(filterBarHeight(340, 2)).toBe(132);
 });

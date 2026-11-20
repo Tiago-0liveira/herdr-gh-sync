@@ -209,6 +209,8 @@ export function menuLabels(hubLabels, metaLabels) {
 }
 
 /** Row height in a filter menu: 44 for labels and agents (a second line), else 32. */
+/** The panel filter bar: search 42 + the buttons row 30 (two rows under 420 px) + the Needs you first row 30, only while someone needs you. */
+export const filterBarHeight = (w, needsCount) => 42 + (w < 420 ? 60 : 30) + (needsCount > 0 ? 30 : 0);
 export const filterRowH = (kind) => (kind === "label" || kind === "worker" ? 44 : 32);
 
 /** The popup height for a menu: padding 10, header 30, search 36, rows (max 320), separator 9. */

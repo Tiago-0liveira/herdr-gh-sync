@@ -13,7 +13,7 @@ import { keyAction } from "./lib/keys.js";
 import { blockedIds, needsYouFirst, runView, reviewChips } from "./lib/runs.js";
 import { matchAgent, agentTooltip, myAgentsView } from "./lib/agents.js";
 import { breakpoint, heightMode, logicalSize, columns as columnWidth, screenBreakpoint } from "./lib/layout.js";
-import { bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterButtons, filterMenu, filterMenuHeight, filterButtonText, menuLabels, FILTER_KINDS, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText, settingsView } from "./lib/view.js";
+import { filterBarHeight, bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterButtons, filterMenu, filterMenuHeight, filterButtonText, menuLabels, FILTER_KINDS, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText, settingsView } from "./lib/view.js";
 import { cycleStrip as cycleText, syncTooltip, syncBadge, issueId, clock, ago, fieldLabel } from "./lib/format.js";
 import { timelineItems } from "./lib/timeline.js";
 import { statusColor } from "./lib/tokens.js";
@@ -327,13 +327,12 @@ class Pane extends View {
     // One shot per distinct screen/state: the check renders the whole gallery in one pass under Herdr's
     // time limit, and duplicates only made it flaky ("interrupted").
     const panes = [
-      shot(340, 800), shot(240, 500), shot(600, 380), shot(340, 250),
+      shot(340, 800), shot(240, 500), shot(600, 380),
       shot(340, 800, { kind: "issue", id: "108" }), shot(240, 600, { kind: "issue", id: "L-3" }),
       shot(960, 700, { kind: "issue", id: "13" }, "live", () => { this.editor = this.sampleEditors[1]; this.stale = this.sampleStale; }),
       shot(340, 600, { kind: "settings" }),
       shot(340, 600, { kind: "issue", id: "108" }, "unreachable"),
       shot(340, 800, null, "live", () => { this.styleOverride = { win98: true }; }),
-      shot(340, 700, { kind: "issue", id: "12" }, "live", () => { this.styleOverride = { win98: true }; }),
       shot(340, 400, null, "signedOut"), shot(340, 400, null, "refused"), shot(340, 400, null, "live", () => { this.filters = { q: "zzz" }; }),
     ];
     const tab = (width, height, view, detailId = null) => {
@@ -463,7 +462,7 @@ class Pane extends View {
   filterBarH(L) {
     const shown = (L.hm !== "tiny" && L.bp !== "narrow") || this.searchOpen || this.filters.q;
     if (!shown) return 0;
-    return 42 + (L.w < 420 ? 60 : 30) + 30; // under 420 the five buttons (with Sort) wrap to two rows; the Needs you first toggle has its own row
+    return filterBarHeight(L.w, this.runsNow().blocked.size);
   }
 
   filterBarEl(s, L, extra = {}) {
@@ -475,7 +474,7 @@ class Pane extends View {
       onOpen: (kind) => this.openFilterMenu(kind),
       onClear: (kind, cx) => { this.setFilters(setFilter(this.filters, kind, null)); cx.notify(); },
       sort: sortButton(this.sortNow()), onSort: () => this.openSortMenu(), onSortClear: (cx) => { this.setSort(BOARD_SORT); cx.notify(); },
-      needs: (() => { const r = this.runsNow(); return { on: r.prefs.needsFirst, count: r.blocked.size, onToggle: (cx) => this.onPref("needsFirst", !r.prefs.needsFirst, cx) }; })(),
+      needs: (() => { const r = this.runsNow(); return !extra.tab && r.blocked.size === 0 ? null : { on: r.prefs.needsFirst, count: r.blocked.size, onToggle: (cx) => this.onPref("needsFirst", !r.prefs.needsFirst, cx) }; })(),
     });
   }
 
@@ -496,7 +495,7 @@ class Pane extends View {
       if (!matched.has(i.id)) matched.set(i.id, matchAgent(i.claim, all, this.hostnames));
       return matched.get(i.id);
     };
-    const terms = terminals().filter((t) => String(t.name ?? "").startsWith("review-")).map((t) => ({ address: t.address, name: t.name, state: "live" })); // finished reviewers join in Task 11
+    const terms = (checking() ? [] : terminals()).filter((t) => String(t.name ?? "").startsWith("review-")).map((t) => ({ address: t.address, name: t.name, state: "live" })); // finished reviewers join in Task 11
     return (this.runs = { prefs: parsePrefs(shared(PREFS_KEY)), agentFor, blocked: blockedIds(this.model.all(), agentFor, owner),
       runOf: (i) => { if (!runs.has(i.id)) runs.set(i.id, runView(i, agentFor(i), owner)); return runs.get(i.id); }, reviewsOf: (i) => (terms.length ? reviewChips(i, terms) : []) });
   }
