@@ -1,13 +1,13 @@
 import type { Database } from "bun:sqlite";
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 const DDL = `
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS issues (
   id TEXT PRIMARY KEY, node_id TEXT UNIQUE, number INTEGER UNIQUE, repo TEXT,
   version INTEGER NOT NULL DEFAULT 1, author TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-  status_changed_at TEXT, matched_at TEXT, claim TEXT, prs TEXT NOT NULL DEFAULT '[]', gone TEXT, gh_updated_at TEXT
+  status_changed_at TEXT, matched_at TEXT, claim TEXT, prs TEXT NOT NULL DEFAULT '[]', gone TEXT, gh_updated_at TEXT, progress TEXT
 );
 CREATE TABLE IF NOT EXISTS items (
   issue TEXT PRIMARY KEY REFERENCES issues(id), item_id TEXT, archived INTEGER NOT NULL DEFAULT 0
@@ -53,4 +53,7 @@ export function migrate(db: Database): void {
   db.exec(DDL);
   const row = db.query("SELECT version FROM schema_version").get() as { version: number } | null;
   if (!row) db.query("INSERT INTO schema_version (version) VALUES (?)").run(SCHEMA_VERSION);
+  const cols = db.query("PRAGMA table_info(issues)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "progress")) db.exec("ALTER TABLE issues ADD COLUMN progress TEXT");
+  if (row && row.version < SCHEMA_VERSION) db.query("UPDATE schema_version SET version = ?").run(SCHEMA_VERSION);
 }

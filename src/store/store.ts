@@ -2,9 +2,10 @@ import { Database } from "bun:sqlite";
 import { migrate } from "./schema.ts";
 import type {
   Change, ChangeKind, ChangeState, Claim, FieldMap, FieldName, GhComment, GhIssue, GhPr, HubComment, HubIssue,
-  IssueId, IssueSync, Json, Link, Role, TimelineEvent,
+  IssueId, IssueSync, Json, Link, Progress, Role, Step, TimelineEvent,
 } from "../shared/types.ts";
 import { ALL_FIELDS, isFieldName } from "../shared/types.ts";
+import { DEFAULT_STEPS } from "../shared/agent-runs.ts";
 import { ForbiddenError, NotFoundError, StaleVersionError, ValidationError } from "../shared/errors.ts";
 import { fullFieldMap, ghFieldMap, normalize, sameValue } from "../sync/fields.ts";
 import { canonLink, linkKey } from "../sync/links.ts";
@@ -22,6 +23,7 @@ interface IssueRow {
   id: string; node_id: string | null; number: number | null; repo: string | null; version: number; author: string;
   created_at: string; updated_at: string; status_changed_at: string | null; matched_at: string | null;
   claim: string | null; prs: string; gone: string | null; gh_updated_at: string | null;
+  progress: string | null;
 }
 interface CommentRow {
   id: number; issue: string; gh_id: number | null; node_id: string | null; author: string; hub_user: string | null;
@@ -92,6 +94,7 @@ export class Store {
     const q = f.q?.toLowerCase();
     const want = f.label === undefined ? [] : Array.isArray(f.label) ? f.label : [f.label];
     return rows.map((r) => this.build(r)).filter((i) => {
+      if (!this.visible(i)) return false;
       const fl = i.fields;
       const assignees = (fl.assignees as string[]) ?? [], labels = (fl.labels as string[]) ?? [];
       if (f.status && fl.Status !== f.status) return false;
@@ -120,7 +123,7 @@ export class Store {
       fields: this.fieldsOf(r.id), comments: this.commentsOf(r.id), links: r.node_id ? this.linksTouching("links", r.node_id) : [],
       prs: JSON.parse(r.prs) as GhPr[], author: r.author, createdAt: r.created_at, updatedAt: r.updated_at,
       statusChangedAt: r.status_changed_at, claim: r.claim ? (JSON.parse(r.claim) as Claim) : null, sync: this.syncOf(r),
-      progress: null,
+      progress: r.progress ? (JSON.parse(r.progress) as Progress) : null,
       ...(r.gone ? { gone: r.gone } : {}),
     };
   }
@@ -292,6 +295,34 @@ export class Store {
       for (const t of ["issues", "fields", "base", "items", "comments", "conflicts"]) this.db.query(`DELETE FROM ${t} WHERE ${t === "issues" ? "id" : "issue"} = ?`).run(r.id);
       this.db.query("UPDATE changes SET state = 'failed', error = 'deleted in hub' WHERE issue = ? AND state = 'pending'").run(r.id);
     });
+  }
+
+  /** Hub-only run progress: bumps the version and writes history, never enters the push queue. */
+  setProgress(id: IssueId, pr: Progress | null, user: string): HubIssue {
+    return this.tx(() => {
+      const r = this.mustRow(id);
+      const old = r.progress ? (JSON.parse(r.progress) as Json) : null;
+      this.db.query("UPDATE issues SET progress = ?, version = version + 1, updated_at = ? WHERE id = ?").run(pr ? JSON.stringify(pr) : null, this.iso(), r.id);
+      this.addHistory(r.id, "progress", old, pr as unknown as Json, user, "hub");
+      return this.build(this.mustRow(r.id));
+    });
+  }
+  steps(): Step[] {
+    const raw = this.meta.get("steps");
+    return raw ? (JSON.parse(raw) as Step[]) : DEFAULT_STEPS;
+  }
+  scope(): string[] | null {
+    const raw = this.meta.get("assignees");
+    return raw ? (JSON.parse(raw) as string[]) : null;
+  }
+  inScope(assignees: string[]): boolean {
+    const sc = this.scope();
+    return sc === null || assignees.some((a) => sc.includes(a));
+  }
+  visible(i: HubIssue): boolean { return this.inScope((i.fields.assignees as string[]) ?? []) || i.claim != null; }
+  /** Out of scope means hidden, not gone: the presented copy says so, the stored column stays untouched. */
+  view(i: HubIssue): HubIssue {
+    return !this.visible(i) && !i.gone ? { ...i, gone: "not assigned to " + this.scope()!.join(", ") } : i;
   }
 
   claim(id: IssueId, c: Claim | null) {
