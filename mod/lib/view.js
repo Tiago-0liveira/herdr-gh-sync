@@ -63,7 +63,9 @@ export function cardView(issue, ctx) {
   if (f.Priority) meta.push({ key: "priority", text: f.Priority, p0: f.Priority === "P0" });
   if (f.Size) meta.push({ key: "size", text: f.Size });
   const sk = (ctx.sort ?? BOARD_SORT).key;
-  if (sk === "updated") meta.push({ key: "age", text: `updated ${short(issue.updatedAt, ctx.now)}`, sorted: true });
+  const at = sk === "updated" ? issue.updatedAt : sk === "created" ? issue.createdAt : null;
+  if (at == null || !Number.isFinite(Date.parse(at))) meta.push({ key: "age", text: `⟶ ${ageOf(issue, ctx.now)}` });
+  else if (sk === "updated") meta.push({ key: "age", text: `updated ${short(issue.updatedAt, ctx.now)}`, sorted: true });
   else if (sk === "created") meta.push({ key: "age", text: `created ${short(issue.createdAt, ctx.now)}`, sorted: true });
   else meta.push({ key: "age", text: `⟶ ${ageOf(issue, ctx.now)}` });
   const bottom = [{ key: "avatar", initials: initials((f.assignees ?? [])[0]) }];

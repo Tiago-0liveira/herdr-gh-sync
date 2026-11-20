@@ -68,7 +68,6 @@ export function compareIssues(sort, meta) {
   const sign = sort.dir === "desc" ? -1 : 1;
   const str = STRINGY.has(sort.key);
   return (a, b) => {
-    if (isDone(a) && isDone(b)) return 0;
     const x = valueOf(sort.key, a, meta), y = valueOf(sort.key, b, meta);
     if (x == null || y == null) return x == null && y == null ? 0 : x == null ? 1 : -1;
     let c;
@@ -78,8 +77,16 @@ export function compareIssues(sort, meta) {
   };
 }
 
+/** Status first (the board's option order), then the sort; two Done issues keep their order. Transitive. */
+export function withinStatus(cmp, meta) {
+  const opts = meta?.fields?.find((f) => f.name === "Status")?.options ?? [];
+  const rank = new Map(opts.map((o, n) => [o.name, n]));
+  const rankOf = (i) => rank.get(i.fields?.Status) ?? opts.length;
+  return (a, b) => rankOf(a) - rankOf(b) || (isDone(a) && isDone(b) ? 0 : cmp(a, b));
+}
+
 export function sortIssues(list, sort, meta) {
-  const cmp = compareIssues(sort, meta);
+  const cmp = withinStatus(compareIssues(sort, meta), meta);
   return list.map((issue, i) => ({ issue, i })).sort((a, b) => cmp(a.issue, b.issue) || a.i - b.i).map((e) => e.issue);
 }
 
@@ -110,7 +117,10 @@ export function sortMenu(sort) {
 }
 
 export const sortMenuHeight = (menu) =>
-  10 + 30 + menu.keys.length * 31 + (menu.order ? 9 + 24 + menu.order.length * 31 : 0) + 28;
+  10 + 30 + menu.keys.length * 31 + (menu.order ? 9 + 27 + menu.order.length * 31 : 0) + 28;
+
+/** The overlay can't grow after it opens, so it always opens tall enough for the Order rows. */
+export const SORT_MENU_MAX_HEIGHT = sortMenuHeight(sortMenu({ key: "priority", dir: "asc" }));
 
 /** What a menu pick does: the value to save and whether the menu closes. */
 export function sortChoice(current, row) {

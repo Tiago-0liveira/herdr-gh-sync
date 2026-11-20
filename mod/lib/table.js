@@ -2,7 +2,7 @@
 // order with sub-issues under their parent, folding, and the cell data mod/ui/table.js draws.
 import { matchesFilters } from "./model.js";
 import { issueId } from "./format.js";
-import { BOARD_SORT, compareIssues, sortColumn, sortedHeader, sortValue } from "./sort.js";
+import { BOARD_SORT, compareIssues, withinStatus, sortColumn, sortedHeader, sortValue } from "./sort.js";
 
 const DONE = "Done";
 const initials = (login) => (login ? login.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase() : null);
@@ -48,7 +48,7 @@ export function tableView(issues, meta, { width, folds = {}, filters = {}, selec
   const byNode = new Map(issues.filter((i) => i.nodeId).map((i) => [i.nodeId, i]));
   const board = issues.map((i, n) => ({ i, n })).sort((a, b) => (rank.get(a.i.fields.Status) ?? opts.length) - (rank.get(b.i.fields.Status) ?? opts.length) || a.n - b.n).map((x) => x.i);
   const order = new Map(board.map((i, n) => [i.id, n]));
-  const cmp = compareIssues(sort, meta);
+  const cmp = withinStatus(compareIssues(sort, meta), meta); // children too: Status, then the sort
   const byBoard = (a, b) => cmp(a, b) || order.get(a.id) - order.get(b.id);
   const shown = new Set(board.filter((i) => matchesFilters(i, filters)).map((i) => i.id));
 
@@ -67,9 +67,8 @@ export function tableView(issues, meta, { width, folds = {}, filters = {}, selec
     rows.push(rowOf(i, { depth, parentKey, chevron: fold, kids, blocked: blocked(i), opts, selected, fresh: isFresh(i.id), sortValue: sortValue(i, sort, now) }));
     if (fold === "open") for (const k of visibleKids) emit(k, depth + 1, i.id);
   };
-  const rootRank = (i) => rank.get(i.fields.Status) ?? opts.length;
   const roots = board.filter((i) => { const p = parentOf(i); return shown.has(i.id) && !(p && shown.has(p.id)); }) // else drawn under its parent
-    .sort((a, b) => rootRank(a) - rootRank(b) || byBoard(a, b));
+    .sort(byBoard);
   for (const i of roots) emit(i, 0, null);
   const inLoop = (i) => { const seen = new Set(); for (let p = parentOf(i); p; p = parentOf(p)) { if (p.id === i.id) return true; if (seen.has(p.id)) return false; seen.add(p.id); } return false; };
   for (const i of board) if (shown.has(i.id) && !placed.has(i.id) && inLoop(i)) emit(i, 0, null); // a loop has no root

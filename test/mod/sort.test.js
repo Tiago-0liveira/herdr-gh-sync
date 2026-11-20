@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { BOARD_SORT, formatSort, parseSort, sortButton, sortChoice, sortColumn, sortedHeader, sortIssues, sortMenu, sortMenuHeight, sortValue } from "../../mod/lib/sort.js";
+import { BOARD_SORT, SORT_MENU_MAX_HEIGHT, formatSort, parseSort, sortButton, sortChoice, sortColumn, sortedHeader, sortIssues, sortMenu, sortMenuHeight, sortValue } from "../../mod/lib/sort.js";
 import { hubIssue, META } from "./fixtures.js";
 
 const ids = (l) => l.map((i) => i.id);
@@ -95,7 +95,7 @@ test("sortMenu rows", () => {
   expect(b.order).toBeNull();
   expect(b.reset).toBe(false);
   expect(sortMenuHeight(b)).toBe(347);
-  expect(sortMenuHeight(sortMenu(parseSort("priority:asc")))).toBe(442);
+  expect(sortMenuHeight(sortMenu(parseSort("priority:asc")))).toBe(445);
 });
 test("sortChoice: a key keeps the menu open with its default direction; a direction closes it", () => {
   const cur = parseSort("priority:asc");
@@ -112,4 +112,15 @@ test("sort column and cell values", () => {
   expect(sortValue(hubIssue(1), parseSort("updated:desc"), now)).toEqual({ text: "4m", missing: false });
   expect(sortValue(hubIssue(1, { fields: { "Target date": "2026-11-28" } }), parseSort("target:asc"), now)).toEqual({ text: "Nov 28", missing: false });
   expect(sortValue(hubIssue(1), parseSort("priority:asc"), now)).toEqual({ text: "—", missing: true });
+});
+
+test("a mixed list groups by Status first, so Done never sorts against open issues (transitive)", () => {
+  const l = [hubIssue(1, { fields: { Status: "Done", Priority: "P2" } }), hubIssue(2, { fields: { Status: "Done", Priority: "P0" } }), hubIssue(3, { fields: { Status: "Ready", Priority: "P1" } })];
+  expect(run("priority:asc", l)).toEqual(["3", "1", "2"]);
+  expect(run("priority:asc", [l[0], l[2], l[1]])).toEqual(["3", "1", "2"]);
+});
+
+test("the menu opens tall enough for the Order rows, whatever the sort", () => {
+  expect(sortMenuHeight(sortMenu(parseSort("priority:asc")))).toBe(445);
+  expect(SORT_MENU_MAX_HEIGHT).toBe(445);
 });

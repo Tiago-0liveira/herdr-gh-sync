@@ -392,3 +392,13 @@ test("⇧S opens the sort menu; s stays the Status picker", () => {
 3. **Task 1 and 2 tests were written together with the module** in one pass per task; the failing-first run (module missing) was not separately observed for Tasks 1-5. The tests do assert the behaviour listed in the plan.
 4. **Task 3 commented tests** (`columnView Done ignores sort`, `navigation follows sorted rows`) were written out with 7 Done issues whose Priorities alternate against `statusChangedAt`, and with a three-issue Backlog walked by `moveSelection`; `nav.test.js` also asserts "up" from the last issue.
 5. **Verification.** `bun run check` passes (tsc, 589 tests, `herdr-app check mod`, `herdr-app check mod-header`). Task 6 Step 3 (install and live check) was not done, as instructed.
+
+### Review fixes (20 Nov, after the whole-branch review)
+- `compareIssues` no longer special-cases Done. The pair rule broke transitivity for a parent's mixed Done/open children. `withinStatus(cmp, meta)` (sort.js) groups by Status first, then sorts; two Done issues tie. `sortIssues` and `tableView` (roots and children) use it, so children are Status-grouped, the same as the default order.
+- The sort overlay always opens at `SORT_MENU_MAX_HEIGHT` (445), because an overlay can't grow after it opens. The "Order" kicker counts as 27 px, as in `popupHeight`.
+- The menu's highlight starts on the checked key.
+- Cards fall back to "⟶ age" when the time a sort reads is missing or invalid (no "NaNd").
+- Panel filter row: two rows below 420 px, so Sort's wrap is counted (was 340).
+- `[` / `]` in the Board tab's Table step through the drawn table rows. The panel's columns path sets `this.rows` from the sorted sections, so j/k follow the sort there.
+- Still open (there before this branch): `[` / `]` in columns mode walk Done in board order, while the column shows newest finished first.
+

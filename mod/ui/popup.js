@@ -168,7 +168,7 @@ export class SortPopup {
     this.handle = handle;
     this.seq = 0;
     this.current = formatSort(parseSort(p.current));
-    this.at = 0;
+    this.at = Math.max(0, this.rows().findIndex((r) => r.kind === "key" && r.on)); // start on the checked key
     handle?.focus();
   }
 

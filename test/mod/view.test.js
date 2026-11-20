@@ -306,3 +306,13 @@ test("cardView labels the age by the time sort", () => {
   expect(age("created:asc")).toMatchObject({ text: "created 4m", sorted: true });
   expect(age("priority:asc").text.startsWith("⟶ ")).toBe(true);
 });
+
+test("a card with no updatedAt doesn't show NaN under the Updated sort", async () => {
+  const { parseSort } = await import("../../mod/lib/sort.js");
+  const { hubIssue } = await import("./fixtures.js");
+  for (const updatedAt of [undefined, null, "not a date"]) {
+    const age = cardView(hubIssue(1, { updatedAt }), { now: Date.parse("2026-11-19T08:04:00Z"), sort: parseSort("updated:desc") }).meta.find((p) => p.key === "age");
+    expect(age.text).not.toContain("updated");
+    expect(age.sorted).toBeFalsy();
+  }
+});

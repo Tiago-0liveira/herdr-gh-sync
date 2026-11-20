@@ -125,14 +125,15 @@ import { parseSort } from "../../mod/lib/sort.js";
 import { tableColumns } from "../../mod/lib/table.js";
 
 test("tableView sorts within status and per level", () => {
-  const pri = { 2: "P2", 3: "P0", 4: null, 5: "P1" };
+  const pri = { 2: "P2", 3: "P1", 4: null, 5: "P0" }; // 4 Backlog; 3, 5 Ready; 2 In progress
   const issues = ISSUES.map((i) => (pri[i.id] !== undefined ? { ...i, fields: { ...i.fields, Priority: pri[i.id] } } : i));
   const v = tableView(issues, SANDBOX_META, { width: 1200, folds: {}, filters: {}, selected: null, sort: parseSort("priority:asc") });
   const at = keys(v).indexOf("1");
-  expect(keys(v).slice(at + 1, at + 5)).toEqual(["3", "5", "2", "4"]);
-  for (const k of ["3", "5", "2", "4"]) expect(row(v, k).depth).toBe(1);
+  expect(keys(view()).slice(at + 1, at + 5)).toEqual(["4", "3", "5", "2"]); // board order: Status, then insertion
+  expect(keys(v).slice(at + 1, at + 5)).toEqual(["4", "5", "3", "2"]); // Status first, then P0 before P1 inside Ready
+  for (const k of ["4", "5", "3", "2"]) expect(row(v, k).depth).toBe(1);
   expect(row(v, "1")).toMatchObject({ depth: 0, number: 1 });
-  expect(row(v, "3").sortValue).toEqual({ text: "P0", missing: false });
+  expect(row(v, "5").sortValue).toEqual({ text: "P0", missing: false });
   expect(row(v, "4").sortValue).toEqual({ text: "—", missing: true });
   // the Status group order of the roots is unchanged
   const plain = view();
@@ -152,4 +153,19 @@ test("sort column", () => {
   expect(cols(1200, "title:asc")).toEqual(["num", "title", "assignees", "status", "prs", "progress", "add"]);
   expect(tableColumns(1200, [], parseSort("title:desc")).find((c) => c.id === "title").sorted).toBe("desc");
   expect(cols(1200, "board")).not.toContain("sort");
+});
+
+test("a parent's Done and open children sort the same whatever the link order", async () => {
+  const { hubIssue, META } = await import("./fixtures.js");
+  const { parseSort } = await import("../../mod/lib/sort.js");
+  const link = (to) => ({ kind: "parent", from: "I_10", to: `I_${to}` });
+  const kid = (n, Status, Priority) => hubIssue(n, { fields: { Status, Priority }, links: [link(n)] });
+  const C = kid(11, "Done", "P2"), A = kid(12, "Done", "P0"), B = kid(13, "Ready", "P1");
+  const order = (kids) => {
+    const parent = hubIssue(10, { links: kids.map((k) => link(k.number)) });
+    const v = tableView([parent, ...kids], META, { width: 1200, folds: {}, filters: {}, selected: null, sort: parseSort("priority:asc") });
+    return v.rows.filter((r) => r.depth === 1).map((r) => r.key);
+  };
+  expect(order([C, A, B])).toEqual(["13", "11", "12"]);
+  expect(order([C, B, A])).toEqual(["13", "11", "12"]);
 });

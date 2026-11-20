@@ -33,7 +33,7 @@ import { TextPopup, NewIssueDialog } from "./ui/editors.js";
 import { actions } from "./actions.js";
 import { myAgents, myAgentsHeight } from "./ui/agents.js";
 import { settingsPane } from "./ui/settings.js";
-import { BOARD_SORT, formatSort, parseSort, sortButton, sortMenu, sortMenuHeight } from "./lib/sort.js";
+import { BOARD_SORT, SORT_MENU_MAX_HEIGHT, formatSort, parseSort, sortButton } from "./lib/sort.js";
 import { PREFS_KEY, parsePrefs, setPref, timed } from "./lib/settings.js";
 import { VERSION } from "./lib/version.js";
 import { ButtonCopy, tabs, OPEN_KEY } from "./tabs.js";
@@ -218,9 +218,8 @@ class Pane extends View {
   /** ⇧S or the Sort button: the sort menu; its picks come back through applyPick. */
   openSortMenu(viaKey = false) {
     const sort = this.sortNow();
-    const menu = sortMenu(sort);
     const nonce = this.picks.request("sort", null, null, null, { multi: true });
-    openOverlay({ mod: "herdr-gh-sync", ...(viaKey ? { kind: "dialog", modal: false } : { kind: "popup", at: "pointer" }), width: 240, height: sortMenuHeight(menu),
+    openOverlay({ mod: "herdr-gh-sync", ...(viaKey ? { kind: "dialog", modal: false } : { kind: "popup", at: "pointer" }), width: 240, height: SORT_MENU_MAX_HEIGHT,
       props: { menu: "sort", current: formatSort(sort), nonce, owner: this.owner } });
   }
 
@@ -456,7 +455,7 @@ class Pane extends View {
   filterBarH(L) {
     const shown = (L.hm !== "tiny" && L.bp !== "narrow") || this.searchOpen || this.filters.q;
     if (!shown) return 0;
-    return 42 + (L.w < 340 ? 60 : 30);
+    return 42 + (L.w < 420 ? 60 : 30); // under 420 the five buttons (with Sort) wrap to two rows
   }
 
   filterBarEl(s, L, extra = {}) {
@@ -696,7 +695,8 @@ class Pane extends View {
 
   /** [ and ]: the previous or next issue in the board's current order. */
   step(dir) {
-    const order = this.model.sections(this.filters, this.sortNow()).flatMap((x) => x.issues.map((i) => i.id));
+    const table = this.role === "board" && this.boardViewKind?.() === "table" && this.tableRows; // the rows as last drawn
+    const order = table ? this.tableRows.map((r) => r.key) : this.model.sections(this.filters, this.sortNow()).flatMap((x) => x.issues.map((i) => i.id));
     const at = order.indexOf(this.nav.top().id);
     const next = order[at + dir];
     if (at >= 0 && next) { this.nav.replaceTop({ kind: "issue", id: next }); this.nav.board.selection = next; }
@@ -725,6 +725,7 @@ class Pane extends View {
         return states.emptySearch(s, this.filters.q, (_e, cx) => { this.search.set_value(""); this.setFilters({ ...this.filters, q: "" }); cx.notify(); }, (_e, cx) => { this.search.set_value(""); this.setFilters({}); cx.notify(); });
       }
       if (L.bp === "board") {
+        this.rows = boardRows(this.model.sections(this.filters ?? {}, this.sortNow()), new Set()); // j/k walk the sorted columns
         const cols = this.columnItems(), cw = columnWidth(L.w, cols.length);
         return columns(s, cols, {
           widths: cw.widths, lead: cw.lead, width: L.w, scroll: cw.scroll, height: Math.max(80, L.h - o.used),
