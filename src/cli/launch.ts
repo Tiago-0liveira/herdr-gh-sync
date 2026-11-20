@@ -78,7 +78,7 @@ export async function review(o: ReviewOpts): Promise<{ terminals: string[] }> {
   return { terminals };
 }
 
-export async function cleanWorktree(o: { issue: HubIssue; cwd: string; run: Runner }): Promise<{ removed: string | null; branchDeleted: boolean }> {
+export async function cleanWorktree(o: { issue: HubIssue; cwd: string; run: Runner }): Promise<{ removed: string | null; branchDeleted: boolean; keptBranch?: string }> {
   const { run } = o;
   const common = (await ok(run, "git", ["-C", o.cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"])).stdout.trim();
   const main = dirname(common);
@@ -91,5 +91,5 @@ export async function cleanWorktree(o: { issue: HubIssue; cwd: string; run: Runn
   if (!path || !branch) return { removed: null, branchDeleted: false };
   await ok(run, "git", ["-C", main, "worktree", "remove", path]);
   const d = await run("git", ["-C", main, "branch", "-d", branch]);
-  return { removed: path, branchDeleted: d.code === 0 };
+  return { removed: path, branchDeleted: d.code === 0, ...(d.code === 0 ? {} : { keptBranch: branch }) };
 }

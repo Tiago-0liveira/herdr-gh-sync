@@ -119,6 +119,20 @@ test("hgs stop --clean leaves the claim when cleanup fails", async () => {
   expect(await COMMANDS.stop!(ctx, parseArgs(["stop", "24", "--clean"]))).toBe(1);
   expect(stopped).toBe(false);
 });
+const keptList = { "git -C /r/sandbox worktree list --porcelain": { stdout: `worktree ${wt}\nbranch refs/heads/24-add-slugify-text\n` }, [`git -C ${M} branch -d`]: { code: 1, stderr: "not fully merged" } };
+const stopCtx = (json: boolean, out: string[]) => ({ json, out: (s: string) => out.push(s), client: () => ({ show: async () => issue, stop: async () => issue }), run: fake(keptList).run, env: { agent: null, host: null, terminal: null, cwd: M } }) as unknown as Ctx;
+test("an unmerged branch is kept: branchDeleted false, and hgs stop --clean names it", async () => {
+  expect(await cleanWorktree({ issue, cwd: M, run: fake(keptList).run })).toMatchObject({ removed: wt, branchDeleted: false });
+  const out: string[] = [];
+  expect(await COMMANDS.stop!(stopCtx(false, out), parseArgs(["stop", "24", "--clean"]))).toBe(0);
+  expect(out).toContain("kept branch 24-add-slugify-text: not merged yet");
+});
+test("hgs stop --clean --json prints one JSON document with clean.removed", async () => {
+  const out: string[] = [];
+  expect(await COMMANDS.stop!(stopCtx(true, out), parseArgs(["stop", "24", "--clean", "--json"]))).toBe(0);
+  expect(out.length).toBe(1);
+  expect(JSON.parse(out[0]!).clean).toMatchObject({ removed: wt, branchDeleted: false });
+});
 test("hgs review needs the lead's terminal", async () => {
   const ctx = { env: { terminal: null } } as unknown as Ctx;
   await expect(COMMANDS.review!(ctx, parseArgs(["review", "24", "--pr", "5"]))).rejects.toThrow("from the lead's terminal");

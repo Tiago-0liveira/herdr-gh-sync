@@ -212,18 +212,22 @@ export const COMMANDS: Record<string, (ctx: Ctx, a: Args) => Promise<number>> = 
   },
   async stop(ctx, a) {
     const id = need(a.pos[1], "<id>");
+    let clean: Awaited<ReturnType<typeof cleanWorktree>> | undefined;
     if (a.bools.has("--clean")) {
       try {
         const issue = await ctx.client().show(id);
-        const c = await cleanWorktree({ issue, cwd: ctx.env.cwd, run: ctx.run });
-        if (c.removed) ctx.out(c.branchDeleted ? `removed ${c.removed}` : `removed ${c.removed}\nkept branch: not merged yet`);
+        clean = await cleanWorktree({ issue, cwd: ctx.env.cwd, run: ctx.run });
       } catch (e) {
-        ctx.out(`cleanup failed, claim kept: ${(e as Error).message}`);
+        ctx.out(ctx.json ? JSON.stringify({ error: `cleanup failed, claim kept: ${(e as Error).message}` }) : `cleanup failed, claim kept: ${(e as Error).message}`);
         return 1;
+      }
+      if (!ctx.json) {
+        if (clean.removed) ctx.out(`removed ${clean.removed}`);
+        if (clean.keptBranch) ctx.out(`kept branch ${clean.keptBranch}: not merged yet`);
       }
     }
     const i = await ctx.client().stop(id);
-    show(ctx, i, () => `stopped ${i.number ? `#${i.number}` : i.id}`);
+    show(ctx, clean ? { ...i, clean: { removed: clean.removed, branchDeleted: clean.branchDeleted } } : i, () => `stopped ${i.number ? `#${i.number}` : i.id}`);
     return 0;
   },
   async events(ctx, a) {
