@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DEFAULT_LAYOUT, headerClick, layoutColumns, moveTo, dropSlot, parseLayout, resetWidth, resizeTo } from "../../mod/lib/columns.js";
+import { DEFAULT_LAYOUT, beginDrag, cancelDrag, dragTo, endDrag, headerClick, layoutColumns, moveTo, dropSlot, parseLayout, resetWidth, resizeTo } from "../../mod/lib/columns.js";
 import { parseSort } from "../../mod/lib/sort.js";
 
 const ids = (r) => r.columns.map((c) => c.id);
@@ -64,4 +64,31 @@ test("resize and reset", () => {
   expect(resizeTo(DEFAULT_LAYOUT, "title", 400).titleMin).toBe(400);
   expect(resizeTo(DEFAULT_LAYOUT, "status", 20).widths.status).toBe(60);
   expect(resetWidth(resizeTo(DEFAULT_LAYOUT, "status", 200), "status").widths).toEqual({});
+});
+
+const cols = layoutColumns(1200, DEFAULT_LAYOUT, BOARD).columns;
+test("click vs drag", () => {
+  const d = beginDrag("move", "prs", 900, cols);
+  expect(endDrag(dragTo(d, 902, DEFAULT_LAYOUT, cols).drag, 902, DEFAULT_LAYOUT, cols, BOARD)).toEqual({ sort: { key: "prs", dir: "asc" } });
+  const r = beginDrag("resize", "status", 900, cols);
+  expect(endDrag(r, 902, DEFAULT_LAYOUT, cols, BOARD)).toEqual({});
+});
+test("a live resize previews and then saves once", () => {
+  const d = beginDrag("resize", "status", 900, cols);
+  const m = dragTo(d, 940, DEFAULT_LAYOUT, cols);
+  expect(m.drag.live).toBe(true);
+  expect(m.layout.widths.status).toBe(172);
+  expect(endDrag(m.drag, 960, DEFAULT_LAYOUT, cols, BOARD).layout.widths.status).toBe(192);
+});
+test("a live move drops at the slot", () => {
+  const d = beginDrag("move", "progress", 1100, cols);
+  const m = dragTo(d, 590, DEFAULT_LAYOUT, cols);
+  expect(m.drag.slot).toBe(0);
+  expect(endDrag(m.drag, 590, DEFAULT_LAYOUT, cols, BOARD).layout.order.slice(0, 2)).toEqual(["sort", "progress"]);
+});
+test("double-click resets the width", () => {
+  expect(beginDrag("resize", "status", 900, cols, 2)).toEqual({ reset: "status" });
+});
+test("a stale drag is cancelled by the next press", () => {
+  expect(cancelDrag()).toBeNull();
 });

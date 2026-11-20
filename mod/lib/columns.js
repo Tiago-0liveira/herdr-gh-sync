@@ -102,3 +102,33 @@ export function headerClick(sort, layout, id) {
   if (sort.key === key) return { sort: { key, dir: flip(sort.dir) } };
   return { sort: { key, dir: SORT_KEYS.find((k) => k.id === key).dir } };
 }
+
+// ---- drag state machine ----
+
+/** A press on a header (move) or its handle (resize). A double-click on a handle is a reset, not a drag. */
+export function beginDrag(kind, id, x, columns, clickCount = 1) {
+  if (kind === "resize" && clickCount === 2) return { reset: id };
+  const col = columns.find((c) => c.id === id); // Title: its current width becomes the new minimum as it drags
+  return { kind, id, x0: x, x, start: col?.width ?? 0, slot: null, live: false };
+}
+
+const liveAt = (d, x) => d.live || Math.abs(x - d.x0) >= CLICK_PX;
+
+/** layout is the saved one, never the preview: the preview is derived from it each move. */
+export function dragTo(drag, x, layout, columns) {
+  const live = liveAt(drag, x);
+  const next = { ...drag, x, live };
+  if (!live) return { drag: next, layout };
+  if (drag.kind === "resize") return { drag: next, layout: resizeTo(layout, drag.id, drag.start + (x - drag.x0)) };
+  return { drag: { ...next, slot: dropSlot(columns, x) }, layout };
+}
+
+/** What a mouse-up saves: a click sorts, a live resize or move changes the layout, nothing else writes. */
+export function endDrag(drag, x, layout, columns, sort) {
+  if (!liveAt(drag, x)) return drag.kind === "move" ? headerClick(sort, layout, drag.id) : {};
+  if (drag.kind === "resize") return { layout: resizeTo(layout, drag.id, drag.start + (x - drag.x0)) };
+  return { layout: moveTo(layout, drag.id, dropSlot(columns, x), columns) };
+}
+
+/** Esc, or a press that arrives while a drag is still open (a lost mouse-up). */
+export const cancelDrag = () => null;
