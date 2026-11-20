@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { tableView, tableKey, boardViewOf, nextBoardView, toggleFold } from "../../mod/lib/table.js";
+import { DEFAULT_LAYOUT, parseLayout } from "../../mod/lib/columns.js";
 import { sandboxIssues, SANDBOX_META } from "./sandbox.js";
 
 const ISSUES = sandboxIssues();
@@ -76,7 +77,7 @@ test("the column set follows the table's own width", () => {
   const c670 = view({ width: 670 }).columns;
   expect(c670.map((c) => c.id)).toEqual(["title", "assignees", "status", "progress", "add"]);
   expect(c670.find((c) => c.id === "assignees")).toMatchObject({ width: 48, mode: "avatar", label: "Who" });
-  expect(view().columns.find((c) => c.id === "title")).toMatchObject({ width: null, min: 280 });
+  expect(view().columns.find((c) => c.id === "title")).toMatchObject({ width: 548, resizable: true });
   expect(view().columns.find((c) => c.id === "progress")).toMatchObject({ width: 156, mode: "full" });
 });
 
@@ -168,4 +169,30 @@ test("a parent's Done and open children sort the same whatever the link order", 
   };
   expect(order([C, A, B])).toEqual(["13", "11", "12"]);
   expect(order([C, B, A])).toEqual(["13", "11", "12"]);
+});
+
+test("status order flips in the table only", () => {
+  const v = view({ layout: parseLayout({ ...DEFAULT_LAYOUT, statusDir: "desc" }) });
+  const st = v.rows.filter((r) => r.depth === 0).map((r) => r.status.name);
+  expect(st[0]).toBe("Done");
+  expect(st.at(-1)).toBe("Backlog");
+  expect(v.columns.find((c) => c.id === "status").sorted).toBe("desc");
+  expect(view().rows.filter((r) => r.depth === 0)[0].status.name).toBe("Backlog");
+});
+
+test("the table takes its columns and content width from the layout", () => {
+  const v = view({ width: 900, layout: parseLayout({ ...DEFAULT_LAYOUT, widths: { progress: 260, assignees: 220 } }) });
+  expect(v.contentWidth).toBe(40 + 280 + 220 + 132 + 260 + 36);
+  expect(v.columns.map((c) => c.id)).toEqual(["num", "title", "assignees", "status", "progress", "add"]);
+});
+
+test("sorting by progress uses the table's own sub-issue counts", async () => {
+  const { hubIssue, META } = await import("./fixtures.js");
+  const link = (p, to) => ({ kind: "parent", from: `I_${p}`, to: `I_${to}` });
+  const kid = (n, p, Status) => hubIssue(n, { fields: { Status }, links: [link(p, n)] });
+  const P = (n, kids) => hubIssue(n, { links: kids.map((k) => link(n, k)) });
+  const all = [P(10, [11, 12]), kid(11, 10, "Done"), kid(12, 10, "Ready"), P(20, [21]), kid(21, 20, "Done"), hubIssue(30)];
+  const roots = (s) => tableView(all, META, { width: 1200, sort: parseSort(s) }).rows.filter((r) => r.depth === 0).map((r) => r.key);
+  expect(roots("progress:desc")).toEqual(["20", "10", "30"]);
+  expect(roots("progress:asc")).toEqual(["10", "20", "30"]);
 });

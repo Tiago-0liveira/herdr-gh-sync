@@ -2,26 +2,22 @@
 // order with sub-issues under their parent, folding, and the cell data mod/ui/table.js draws.
 import { matchesFilters } from "./model.js";
 import { issueId } from "./format.js";
-import { BOARD_SORT, compareIssues, withinStatus, sortColumn, sortedHeader, sortValue } from "./sort.js";
+import { BOARD_SORT, compareIssues, withinStatus, sortValue } from "./sort.js";
+import { DEFAULT_LAYOUT, layoutColumns } from "./columns.js";
 
 const DONE = "Done";
 const initials = (login) => (login ? login.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase() : null);
 
-/** Columns at table width T: < 940 drops PRs, < 800 compacts Sub-issues, < 680 drops # and shrinks Assignees. */
+/** Columns at table width T with the default layout; extraColumns go before the + column. */
 export function tableColumns(T, extraColumns = [], sort = BOARD_SORT) {
-  const cols = [];
-  const sc = sortColumn(sort), sh = sortedHeader(sort);
-  if (T >= 680) cols.push({ id: "num", label: "", width: 40 });
-  cols.push({ id: "title", label: "Title", width: null, min: 280 });
-  cols.push(T >= 680 ? { id: "assignees", label: "Assignees", width: 168, mode: "full" } : { id: "assignees", label: "Who", width: 48, mode: "avatar" });
-  cols.push({ id: "status", label: "Status", width: 132 });
-  if (T >= 940) cols.push({ id: "prs", label: "Linked PRs", width: 120 });
-  cols.push(T >= 800 ? { id: "progress", label: "Sub-issues", width: 156, mode: "full" } : { id: "progress", label: "Sub-issues", width: 96, mode: "compact" });
-  cols.push(...extraColumns);
-  cols.push({ id: "add", label: "", width: 36 });
-  if (sc && T >= 1040) cols.splice(cols.findIndex((c) => c.id === "title") + 1, 0, sc);
-  if (sh) { const c = cols.find((x) => x.id === sh.column); if (c) c.sorted = sh.dir; }
+  const cols = layoutColumns(T, DEFAULT_LAYOUT, sort).columns;
+  cols.splice(cols.length - 1, 0, ...extraColumns);
   return cols;
+}
+
+/** meta with the Status options reversed: the table's order when the Status header was clicked twice. */
+function statusFlipped(meta) {
+  return { ...meta, fields: (meta?.fields ?? []).map((f) => (f.name === "Status" ? { ...f, options: [...(f.options ?? [])].reverse() } : f)) };
 }
 
 function closedKind(f) {
@@ -42,13 +38,16 @@ export function toggleFold(folds, row) {
  * issues: every issue on the board (insertion order); meta: GET /meta.
  * o: { width (T), folds, filters, selected, extraColumns, isFresh? }
  */
-export function tableView(issues, meta, { width, folds = {}, filters = {}, selected = null, extraColumns = [], isFresh = () => false, sort = BOARD_SORT, now = Date.now() }) {
+export function tableView(issues, meta, { width, folds = {}, filters = {}, selected = null, extraColumns = [], isFresh = () => false, sort = BOARD_SORT, now = Date.now(), layout = DEFAULT_LAYOUT }) {
   const opts = meta?.fields?.find((f) => f.name === "Status")?.options ?? [];
-  const rank = new Map(opts.map((o, n) => [o.name, n]));
+  const orderMeta = layout.statusDir === "desc" ? statusFlipped(meta) : meta; // order only; colors come from meta
+  const rankOpts = orderMeta?.fields?.find((f) => f.name === "Status")?.options ?? [];
+  const rank = new Map(rankOpts.map((o, n) => [o.name, n]));
   const byNode = new Map(issues.filter((i) => i.nodeId).map((i) => [i.nodeId, i]));
-  const board = issues.map((i, n) => ({ i, n })).sort((a, b) => (rank.get(a.i.fields.Status) ?? opts.length) - (rank.get(b.i.fields.Status) ?? opts.length) || a.n - b.n).map((x) => x.i);
+  const board = issues.map((i, n) => ({ i, n })).sort((a, b) => (rank.get(a.i.fields.Status) ?? rankOpts.length) - (rank.get(b.i.fields.Status) ?? rankOpts.length) || a.n - b.n).map((x) => x.i);
   const order = new Map(board.map((i, n) => [i.id, n]));
-  const cmp = withinStatus(compareIssues(sort, meta), meta); // children too: Status, then the sort
+  const progress = (i) => { const k = kidsOf(i); return k.length ? { done: k.filter((x) => x.fields.Status === DONE || isClosed(x)).length, total: k.length } : null; };
+  const cmp = withinStatus(compareIssues(sort, orderMeta, { progress }), orderMeta); // children too: Status, then the sort
   const byBoard = (a, b) => cmp(a, b) || order.get(a.id) - order.get(b.id);
   const shown = new Set(board.filter((i) => matchesFilters(i, filters)).map((i) => i.id));
 
@@ -72,7 +71,9 @@ export function tableView(issues, meta, { width, folds = {}, filters = {}, selec
   for (const i of roots) emit(i, 0, null);
   const inLoop = (i) => { const seen = new Set(); for (let p = parentOf(i); p; p = parentOf(p)) { if (p.id === i.id) return true; if (seen.has(p.id)) return false; seen.add(p.id); } return false; };
   for (const i of board) if (shown.has(i.id) && !placed.has(i.id) && inLoop(i)) emit(i, 0, null); // a loop has no root
-  return { columns: tableColumns(width, extraColumns, sort), rows };
+  const lc = layoutColumns(width, layout, sort);
+  lc.columns.splice(lc.columns.length - 1, 0, ...extraColumns);
+  return { columns: lc.columns, contentWidth: lc.contentWidth, rows };
 }
 
 function rowOf(i, { depth, parentKey, chevron, kids, blocked, opts, selected, fresh, sortValue }) {
