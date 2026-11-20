@@ -20,6 +20,16 @@ test("a second lead in another terminal is refused even with the same claim name
   const h = makeHub(); await h.call("POST", "/issues/12/start", h.tokens.mbp, { agent: "lead-12", host: "mbp", terminal: "t11" });
   expect((await h.call("POST", "/issues/12/start", h.tokens.mbp, { agent: "lead-12", host: "mbp", terminal: "t99" })).status).toBe(409);
 });
+test("a claimed issue moved back to Ready is not taken over: another terminal gets 409 naming the worker", async () => {
+  const h = makeHub();
+  const s = await h.call("POST", "/issues/12/start", h.tokens.mbp, { agent: "lead-12", host: "mbp", terminal: "t11" });
+  expect((await h.call("PATCH", "/issues/12", h.tokens.mbp, { version: s.body.version, fields: { Status: "Ready" } })).status).toBe(200);
+  const other = await h.call("POST", "/issues/12/start", h.tokens.mbp, { agent: "lead-12", host: "mbp", terminal: "t99" });
+  expect(other.status).toBe(409); expect(other.body.error).toContain("lead-12");
+  expect((await h.call("POST", "/issues/12/start", h.tokens.mbp, { agent: "lead-12", host: "mbp", terminal: "t11" })).status).toBe(200);
+  expect((await h.call("POST", "/issues/12/start", h.tokens.write, { agent: "x", host: "mbp", terminal: "t5" })).status).toBe(409);
+  expect((await h.call("POST", "/issues/12/start", h.tokens.admin, { agent: "x", host: "mbp", terminal: "t5", force: true })).status).toBe(200);
+});
 test("force starts a non-Ready issue for an admin only", async () => {
   const h = makeHub();
   expect((await h.call("POST", "/issues/7/start", h.tokens.write, { agent: "x", force: true })).status).toBe(409);

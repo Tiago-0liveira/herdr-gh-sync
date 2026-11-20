@@ -183,6 +183,9 @@ const TABLE: Route[] = [
     const host = str(c.body?.host), terminal = str(c.body?.terminal);
     const rerun = !!cur.claim && cur.claim.worker === worker && cur.claim.host === host && cur.claim.terminal === terminal;
     const status = cur.fields.Status;
+    const force = c.body?.force === true && c.me.role === "admin";
+    if (cur.claim && !rerun && !force)
+      throw new StateError(`issue is already claimed by ${cur.claim.worker}`, { worker: cur.claim.worker });
     if (status !== "Ready" && !rerun && !(c.body?.force === true && c.me.role === "admin"))
       throw new StateError(`issue is not Ready (status: ${status ?? "none"})`, { status });
     const patch = validateFields(d, { Worker: worker, Status: "In progress" });
