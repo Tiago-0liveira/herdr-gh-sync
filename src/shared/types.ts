@@ -63,11 +63,14 @@ export interface HubComment {
   id: number; ghId: number | null; author: string; hubUser: string | null; viaHub: boolean;
   state: "pending" | "posted"; deleted: boolean; body: string; createdAt: string; updatedAt: string;
 }
+export interface Step { id: string; label: string }
+export interface Progress { step: string; label: string; index: number; total: number; round: number; at: string; by: string }
 export interface HubIssue {
   id: IssueId; nodeId: string | null; number: number | null; itemId: string | null; version: number;
   fields: FieldMap; comments: HubComment[]; links: Link[]; prs: GhPr[];
   author: string; createdAt: string; updatedAt: string; statusChangedAt: string | null;
   claim: Claim | null; sync: IssueSync;
+  progress: Progress | null;
   /** Set when the issue left the board (deleted, transferred out, removed from the Project); it stays in history. */
   gone?: string;
 }
