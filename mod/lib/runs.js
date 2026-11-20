@@ -1,0 +1,152 @@
+// Pure rules for agent runs: progress bar, Needs you, review chips, Start, shared runs.
+// Imports nothing but format.js. The three defaults below mirror src/shared/agent-runs.ts
+// byte for byte; test/mod/contract.test.js keeps them equal.
+import { issueId } from "./format.js";
+
+export const RUNS_KEY = "herdr-gh-sync.runs";
+export const STARTING_MS = 120000;
+
+export const DEFAULT_CLAIM_NAME = "lead-{n}";
+export const DEFAULT_START_PROMPT = `You are the lead for issue #{n} "{title}" ({url}) on this repo's board.
+Use hgs, not gh, for every issue action (show, edit, comment, link, status).
+1. Run \`hgs start {n} --agent {name}\` first. It moves the issue to In progress.
+2. Follow the factory-lead loop. When you begin each step, report it:
+   \`hgs step {n} <intake|design|plan|tree|assign|implement|pr|verify|review|merge|close>\`.
+   Report a repeated verify or fix pass by running the same step again.
+3. When the PR is open, run \`hgs edit {n} --status "In review"\`, then \`hgs review {n} --pr <its number>\`.
+4. When the loop closes the issue, run \`hgs step {n} close\`, then \`hgs stop {n} --clean\`.`;
+export const DEFAULT_REVIEW_PROMPT = `Review PR {pr} for issue #{n} "{title}" ({url}). Check it against the issue's acceptance criteria and the design doc it links. Report each finding with file and line, most severe first; say "no findings" if there are none. Do not change any file.`;
+const DEFAULT_BASE = "origin/HEAD";
+
+export function segments(index, total, tone) {
+  return Array.from({ length: total }, (_, i) => (i < index ? tone : ""));
+}
+
+export function runView(issue, agent, owner) {
+  const claim = issue.claim ?? null;
+  const p = issue.progress ?? null;
+  if (!claim && !p) return null;
+  const mine = !!claim && claim.owner === owner;
+  const live = !!agent;
+  const blocked = mine && agent?.status === "blocked";
+  const tone = blocked ? "blk" : live ? "on" : "dim";
+  const index = p?.index ?? 0;
+  const total = p?.total ?? 0;
+  const label = p?.label ?? "";
+  const round = p?.round ?? 1;
+  const base = p ? `${index}/${total} ${label}` : "claimed";
+  const text = round > 1 ? `${base} · round ${round}` : base;
+  const tooltip = `${issueId(issue)} ${issue.fields?.title ?? ""} · ${base}${live ? "" : " · no live agent here"}`;
+  const stopped = p && !claim ? `Stopped at ${index}/${total} ${label} · no live agent` : null;
+  return { text, label, index, total, round, segs: segments(index, total, tone), live, blocked, mine, tooltip, stopped };
+}
+
+export function blockedIds(issues, agentFor) {
+  const out = new Set();
+  for (const issue of issues) {
+    if (!issue.claim) continue;
+    const v = runView(issue, agentFor(issue), issue.claim.owner);
+    if (v?.blocked) out.add(issue.id);
+  }
+  return out;
+}
+
+export function needsYouFirst(sections, blocked, mode) {
+  if (!blocked || blocked.size === 0) return sections;
+  if (mode === "top") {
+    return sections.map((s) => {
+      const first = s.issues.filter((i) => blocked.has(i.id));
+      if (!first.length) return s;
+      return { ...s, issues: [...first, ...s.issues.filter((i) => !blocked.has(i.id))] };
+    });
+  }
+  const hit = [];
+  const rest = sections.map((s) => {
+    const mine = s.issues.filter((i) => blocked.has(i.id));
+    if (!mine.length) return s;
+    hit.push(...mine);
+    const issues = s.issues.filter((i) => !blocked.has(i.id));
+    return { ...s, issues, count: issues.length };
+  });
+  return [{ status: "Needs you", color: "RED", needsYou: true, count: hit.length, issues: hit }, ...rest];
+}
+
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export function reviewChips(issue, terms) {
+  const re = new RegExp(`^review-([a-z0-9]+)-${escapeRe(String(issue.id).toLowerCase())}(?:-r(\\d+))?$`);
+  const best = new Map();
+  for (const t of terms ?? []) {
+    const m = re.exec(t.name ?? "");
+    if (!m) continue;
+    const round = m[2] ? Number(m[2]) : 1;
+    const cur = best.get(m[1]);
+    if (!cur || round > cur.round) best.set(m[1], { t, round });
+  }
+  return [...best].map(([reviewer, { t, round }]) => {
+    const live = t.state === "live";
+    const code = t.exitCode;
+    const state = live ? "reviewing" : code === 0 ? "done" : code == null ? "finished" : "failed";
+    const text = state === "reviewing" ? "● reviewing" : state === "done" ? "✓ done" : state === "failed" ? `✕ failed (exit ${code})` : "finished";
+    return { reviewer: cap(reviewer), name: t.name, round, state, text, address: t.address, live };
+  });
+}
+
+export function canStart(issue) {
+  return issue.fields?.Status === "Ready" && !issue.claim && issue.fields?.state !== "CLOSED";
+}
+
+export function parseLaunch(cfg) {
+  const l = cfg?.launch ?? {};
+  const argv = Array.isArray(l.argv) ? l.argv.filter((a) => typeof a === "string") : [];
+  return {
+    program: typeof l.program === "string" && l.program ? l.program : (argv[0] ?? ""),
+    argv,
+    name: typeof l.name === "string" && l.name ? l.name : DEFAULT_CLAIM_NAME,
+    prompt: typeof l.prompt === "string" && l.prompt ? l.prompt : DEFAULT_START_PROMPT,
+    base: typeof l.base === "string" && l.base ? l.base : DEFAULT_BASE,
+    reviewPrompt: typeof cfg?.reviewPrompt === "string" && cfg.reviewPrompt ? cfg.reviewPrompt : DEFAULT_REVIEW_PROMPT,
+    ready: argv.length > 0,
+  };
+}
+
+export function startSubtitle(launch, issue) {
+  const name = launch.name.replace(/\{n\}/g, String(issue.id).toLowerCase());
+  return `${launch.program} · ${name} · new tab, this Space`;
+}
+
+export function launchArgs(issue, cwd) {
+  return ["launch", String(issue.number ?? issue.id), "--focus", "--cwd", cwd];
+}
+
+export function startingText(startedAt, now) {
+  return now - startedAt < STARTING_MS ? "starting…" : null;
+}
+
+export function runsShared(entries, owner) {
+  const out = {};
+  const rows = entries.filter((e) => e.agent?.address && e.issue.claim?.owner === owner);
+  rows.sort((a, b) => (a.agent.address < b.agent.address ? -1 : a.agent.address > b.agent.address ? 1 : 0));
+  for (const { issue, agent } of rows) {
+    const p = issue.progress;
+    out[agent.address] = {
+      issue: issueId(issue),
+      title: issue.fields?.title ?? "",
+      label: p?.label ?? "",
+      index: p?.index ?? 0,
+      total: p?.total ?? 0,
+      round: p?.round ?? 1,
+      blocked: agent.status === "blocked",
+    };
+  }
+  return out;
+}
+
+export function reviewsPending(issues) {
+  return issues.some((i) => i.claim && i.fields?.Status === "In review");
+}
+
+export function needsYouCount(hubIds, blocked) {
+  return new Set([...(hubIds ?? []), ...(blocked ?? [])]).size;
+}

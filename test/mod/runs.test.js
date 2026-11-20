@@ -1,0 +1,68 @@
+import { test, expect } from "bun:test";
+import * as R from "../../mod/lib/runs.js";
+const prog = (step, index, round = 1) => ({ step, label: step[0].toUpperCase() + step.slice(1), index, total: 11, round, at: "2026-11-20T10:00:00Z", by: "tiago/lead-24" });
+const iss = (o = {}) => ({ id: "24", number: 24, fields: { title: "Add slugify(text)", Status: "In progress" }, claim: { worker: "tiago/lead-24", owner: "tiago", since: "2026-11-20T10:00:00Z", host: "mbp", terminal: "t11" }, progress: prog("implement", 6), ...o });
+
+test("runView for a live agent: 6/11 Implement, amber segments", () => {
+  const v = R.runView(iss(), { address: "t11", status: "working" }, "tiago");
+  expect(v.text).toBe("6/11 Implement"); expect(v.segs.filter((s) => s === "on").length).toBe(6); expect(v.segs.length).toBe(11);
+  expect(v.blocked).toBe(false); expect(v.tooltip).toBe("#24 Add slugify(text) · 6/11 Implement");
+});
+test("runView: my blocked agent turns the segments blocked; someone else's never does", () => {
+  expect(R.runView(iss(), { status: "blocked" }, "tiago").segs[0]).toBe("blk");
+  expect(R.runView(iss({ claim: { ...iss().claim, owner: "jma" } }), { status: "blocked" }, "tiago").blocked).toBe(false);
+});
+test("runView with no live agent is dim and says so", () => {
+  const v = R.runView(iss(), null, "tiago"); expect(v.segs[0]).toBe("dim"); expect(v.tooltip.endsWith(" · no live agent here")).toBe(true);
+});
+test("runView after stop: progress without a claim gives the stopped text", () => {
+  expect(R.runView(iss({ claim: null, progress: prog("verify", 8) }), null, "tiago").stopped).toBe("Stopped at 8/11 Verify · no live agent");
+});
+test("runView is null with neither claim nor progress", () => { expect(R.runView(iss({ claim: null, progress: null }), null, "tiago")).toBeNull(); });
+test("runView adds the round from 2", () => { expect(R.runView(iss({ progress: prog("verify", 8, 2) }), null, "tiago").text).toBe("8/11 Verify · round 2"); });
+test("segments", () => { expect(R.segments(2, 4, "on")).toEqual(["on", "on", "", ""]); });
+test("blockedIds collects my blocked issues via agentFor", () => {
+  const a = iss({ id: "1", number: 1 }), b = iss({ id: "2", number: 2 });
+  const ids = R.blockedIds([a, b], (i) => (i.id === "1" ? { status: "blocked" } : { status: "working" }));
+  expect([...ids]).toEqual(["1"]);
+});
+test("needsYouFirst section mode prepends a Needs you section and removes those issues below", () => {
+  const a = { id: "12" }, b = { id: "24" };
+  const out = R.needsYouFirst([{ status: "In progress", count: 2, issues: [b, a] }], new Set(["12"]), "section");
+  expect(out[0]).toMatchObject({ status: "Needs you", needsYou: true, count: 1 }); expect(out[1].issues).toEqual([b]); expect(out[1].count).toBe(1);
+});
+test("needsYouFirst top mode keeps sections and moves blocked first", () => {
+  const out = R.needsYouFirst([{ status: "In progress", count: 3, issues: [{ id: "1" }, { id: "12" }, { id: "2" }] }], new Set(["12"]), "top");
+  expect(out[0].issues.map((i) => i.id)).toEqual(["12", "1", "2"]);
+});
+test("needsYouFirst with nothing blocked returns the sections unchanged", () => { const s = [{ status: "Ready", count: 0, issues: [] }]; expect(R.needsYouFirst(s, new Set(), "section")).toEqual(s); });
+test("reviewChips: live is reviewing, exit 0 done, exit 1 failed, the latest round wins", () => {
+  const t = [{ address: "t20", name: "review-claude-31", state: "finished", exitCode: 1 }, { address: "t21", name: "review-claude-31-r2", state: "live" }, { address: "t22", name: "review-claude-310", state: "live" }];
+  expect(R.reviewChips({ id: "31", number: 31 }, t)).toEqual([{ reviewer: "Claude", name: "review-claude-31-r2", round: 2, state: "reviewing", text: "● reviewing", address: "t21", live: true }]);
+  expect(R.reviewChips({ id: "31" }, [{ address: "t20", name: "review-claude-31", state: "finished", exitCode: 1 }])[0].text).toBe("✕ failed (exit 1)");
+  expect(R.reviewChips({ id: "31" }, [{ address: "t20", name: "review-claude-31", state: "finished", exitCode: 0 }])[0].text).toBe("✓ done");
+  expect(R.reviewChips({ id: "31" }, [{ address: "t20", name: "review-claude-31", state: "finished" }])[0].text).toBe("finished");
+});
+test("canStart only on Ready, unclaimed, open issues", () => {
+  const ready = { id: "1", fields: { Status: "Ready", state: "OPEN" }, claim: null };
+  expect(R.canStart(ready)).toBe(true);
+  expect(R.canStart({ ...ready, fields: { Status: "In progress", state: "OPEN" } })).toBe(false);
+  expect(R.canStart({ ...ready, claim: iss().claim })).toBe(false);
+  expect(R.canStart({ ...ready, fields: { Status: "Ready", state: "CLOSED" } })).toBe(false);
+});
+test("parseLaunch fills defaults and ready needs argv", () => { expect(R.parseLaunch({}).ready).toBe(false); expect(R.parseLaunch({ launch: { program: "claude", argv: ["claude"] } }).name).toBe("lead-{n}"); });
+test("startSubtitle and launchArgs", () => {
+  const L = R.parseLaunch({ launch: { program: "claude", argv: ["claude"] } });
+  expect(R.startSubtitle(L, { id: "7", number: 7 })).toBe("claude · lead-7 · new tab, this Space");
+  expect(R.launchArgs({ id: "7", number: 7 }, "/r/sandbox")).toEqual(["launch", "7", "--focus", "--cwd", "/r/sandbox"]);
+});
+test("runsShared has my matched claims only, keyed by address, in stable order", () => {
+  const out = R.runsShared([{ issue: iss({ id: "31", number: 31 }), agent: { address: "t9" } }, { issue: iss(), agent: { address: "t11", status: "blocked" } }, { issue: iss({ claim: { ...iss().claim, owner: "jma" } }), agent: { address: "t5" } }], "tiago");
+  expect(Object.keys(out)).toEqual(["t11", "t9"]); expect(out.t11).toEqual({ issue: "#24", title: "Add slugify(text)", label: "Implement", index: 6, total: 11, round: 1, blocked: true });
+});
+test("reviewsPending", () => {
+  expect(R.reviewsPending([iss({ fields: { Status: "In review" } })])).toBe(true);
+  expect(R.reviewsPending([iss({ claim: null, fields: { Status: "In review" } }), iss()])).toBe(false);
+});
+test("startingText lasts two minutes", () => { expect(R.startingText(0, 119_999)).toBe("starting…"); expect(R.startingText(0, 120_000)).toBeNull(); });
+test("needsYouCount counts an issue once even when it is both a sync error and a waiting agent", () => { expect(R.needsYouCount(["12", "40"], new Set(["12", "24"]))).toBe(3); });
