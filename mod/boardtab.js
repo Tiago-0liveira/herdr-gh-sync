@@ -110,6 +110,7 @@ export const boardTab = {
   renderBoardTab(cx) {
     const s = style(this.styleOverride);
     this.runs = null;
+    this.afterRuns(cx);
     this.styleNow = s;
     this.takePicks(cx);
     const L = this.layoutInfo();

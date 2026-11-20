@@ -1,5 +1,5 @@
 // The in-pane settings view, v2 (pane-design.md §8 "Settings view (v2)"): it draws settingsModel's data.
-import { Input } from "gpui-base";
+import { Input, Textarea } from "gpui-base";
 import { div, h_flex, v_flex, kicker, button, icon, dot } from "./kit.js";
 
 const toneColor = (s, tone) => (tone === "ok" ? s.t.ansi2 : tone === "working" ? s.r.workingText : tone === "blocked" ? s.r.errorText : s.r.sec);
@@ -115,6 +115,33 @@ function paneCard(s, p, o) {
       button(s, "set-reset-filters", "Reset", o.onResetFilters, { kind: "plain", px: 8, disabled: p.filters === "none" })));
 }
 
+/** A bordered multi-line editor with "Reset to default" under it. */
+function promptEditor(s, id, label, area, isDefault, onReset) {
+  return v_flex().w_full().gap(4)
+    .child(h_flex().w_full().gap(8).items_center().child(div().flex_1().text_size(s.ts(12)).child(label))
+      .child(button(s, `${id}-reset`, "Reset to default", onReset, { kind: "plain", px: 8, disabled: isDefault })))
+    .child(div().id(id).w_full().px(8).py(6).rounded(s.rad(6)).border_1().border_color(s.r.inputBorder).bg(s.r.paneBg)
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); area.focus(); })
+      .child(mono(s, Textarea.new(area).w_full().text_size(s.ts(11.5)))));
+}
+
+/** The "Start with agent" card: agent picker (installed agents), claim name, start and review prompts. */
+function startCard(s, st, o) {
+  return card(s, "set-start")
+    .child(kicker(s, "Start with agent"))
+    .child(optionRow(s, div().flex_1().min_w(0).child("Agent"),
+      st.agents.length ? segmented(s, st.agents.map((a) => ({ value: a.key, text: a.name, on: a.on })), (v, cx) => o.onPickAgent(v, cx))
+        : div().text_size(s.ts(11.5)).text_color(s.r.sec).child("no installed agents found")))
+    .child(optionRow(s, div().flex_none().child("Claim name"), div().id("set-start-name").flex_1().min_w(0).h(28).px(8).flex().items_center().rounded(s.rad(6)).border_1().border_color(s.r.inputBorder).bg(s.r.paneBg)
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); o.startInputs.name.focus(); })
+      .child(mono(s, Input.new(o.startInputs.name).w_full().h_full().text_size(s.ts(12))))))
+    .child(promptEditor(s, "set-start-prompt", "Start prompt", o.startInputs.prompt, st.promptIsDefault, (_e, cx) => o.onResetStart("prompt", cx)))
+    .child(promptEditor(s, "set-review-prompt", "Review prompt", o.startInputs.review, st.reviewIsDefault, (_e, cx) => o.onResetStart("reviewPrompt", cx)))
+    .child(h_flex().w_full().gap(8).items_center()
+      .child(div().flex_1().min_w(0).text_size(s.ts(11.5)).text_color(s.r.sec).whitespace_normal().child(o.startNote ?? ""))
+      .child(button(s, "set-start-save", "Save", o.onSaveStart, { kind: "primary" })));
+}
+
 /** m from settingsModel; o: { urlInput, editingUrl, saveNote, onEditUrl, onSaveUrl, onLogin, onPref(key, value, cx), onResetFilters } */
 export function settingsPane(s, m, o) {
   return v_flex().id("settings").flex_1().min_h(0).p(12).gap(10).overflow_y_scrollbar()
@@ -124,6 +151,7 @@ export function settingsPane(s, m, o) {
     .when(Boolean(m.token), (x) => x.child(tokenCard(s, m.token, o)))
     .when(!m.token, (x) => x.child(h_flex().px(4).child(button(s, "set-login", "Run hgs login", o.onLogin, { icon: "terminal" }))))
     .child(paneCard(s, m.pane, o))
+    .child(startCard(s, m.start, o))
     .child(h_flex().flex_none().flex_wrap().px(4).py(2).gap(4).text_size(s.ts(11)).line_height("16px").text_color(s.r.sec)
       .child("Config").child(mono(s, div().text_size(s.ts(10.5)).child(m.footer.config))).child("·").child(m.footer.versions));
 }

@@ -148,3 +148,41 @@ export function reviewsPending(issues) {
 export function needsYouCount(hubIds, blocked) {
   return new Set([...(hubIds ?? []), ...(blocked ?? [])]).size;
 }
+
+// ------------------------------------------------------------------ reviewer terminals (hc ls / hc get), settings saves
+
+const isReview = (t) => String(t?.name ?? "").startsWith("review-");
+
+/** Rows for reviewChips from `hc ls --all --json` (an array, or { terminals }) plus cached exit codes by address. */
+export function reviewRows(ls, exitCodes) {
+  const list = Array.isArray(ls) ? ls : Array.isArray(ls?.terminals) ? ls.terminals : [];
+  return list.filter((t) => t && typeof t.address === "string" && isReview(t))
+    .map((t) => ({ address: t.address, name: t.name, state: t.state === "live" ? "live" : "finished", exitCode: exitCodes?.get(t.address) ?? null }));
+}
+
+/** Finished reviewers whose exit code hasn't been read yet (one `hc get` each, once). */
+export function exitCodesToRead(rows, exitCodes) {
+  return rows.filter((r) => r.state === "finished" && isReview(r) && !exitCodes.has(r.address)).map((r) => r.address);
+}
+
+/** `hc get <address>` JSON → exit code, or null. */
+export function exitCodeOf(text) {
+  try {
+    const j = JSON.parse(text);
+    const c = j?.exit_code ?? j?.terminal?.exit_code;
+    return typeof c === "number" ? c : null;
+  } catch { return null; }
+}
+
+/** The `hgs` argument lists that save one Start setting; value null resets to the default (unset). */
+export function settingsSaves(key, value) {
+  if (key === "agent") return [["config", "set", "launch.program", value.key], ["config", "set", "launch.argv", JSON.stringify(value.run)]];
+  const path = { name: "launch.name", prompt: "launch.prompt", reviewPrompt: "reviewPrompt" }[key];
+  if (!path) return [];
+  return [value == null ? ["config", "unset", path] : ["config", "set", path, String(value)]];
+}
+
+/** Issue ids (no "#") of the blocked runs in the shared runs value. */
+export function blockedFromShared(runs) {
+  return Object.values(runs && typeof runs === "object" ? runs : {}).filter((r) => r?.blocked).map((r) => String(r.issue).replace(/^#/, ""));
+}

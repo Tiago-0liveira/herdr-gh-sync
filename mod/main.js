@@ -2,7 +2,7 @@
 // (props.issue: one issue), and popup/dialog copies (props.menu / props.dialog) that return
 // results through setShared. Every decision is in ./lib (tested with bun); ./ui only draws.
 import { View } from "gpui-kit";
-import { checking, readTextFile, home, exec, machines, agents, props, shared, setShared, run, settings, openOverlay, nextCommand, notify, terminals } from "herdr";
+import { checking, readTextFile, home, exec, machines, agents, props, shared, setShared, run, settings, openOverlay, nextCommand, notify, terminals, knownAgents } from "herdr";
 import { InputState, TextareaState, ScrollHandle } from "gpui-base";
 import { WebSocket } from "websocket";
 import { createApi, parseConfig, AuthError, UnreachableError, configAction } from "./lib/api.js";
@@ -10,7 +10,7 @@ import { createLive, wsUrl } from "./lib/live.js";
 import { createModel } from "./lib/model.js";
 import { createNav, createPicks, afterRender, boardRows, newStatus, moveSelection, headerKey, pushErrorToast, copyRole, commandAction } from "./lib/nav.js";
 import { keyAction } from "./lib/keys.js";
-import { blockedIds, needsYouFirst, runView, reviewChips } from "./lib/runs.js";
+import { blockedIds, needsYouFirst, runView, reviewChips, parseLaunch, startingText, runsShared, reviewsPending, reviewRows, exitCodesToRead, exitCodeOf, settingsSaves, canStart, RUNS_KEY, DEFAULT_CLAIM_NAME, DEFAULT_START_PROMPT, DEFAULT_REVIEW_PROMPT } from "./lib/runs.js";
 import { matchAgent, agentTooltip, myAgentsView } from "./lib/agents.js";
 import { breakpoint, heightMode, logicalSize, columns as columnWidth, screenBreakpoint } from "./lib/layout.js";
 import { filterBarHeight, bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterButtons, filterMenu, filterMenuHeight, filterButtonText, menuLabels, FILTER_KINDS, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText, settingsView } from "./lib/view.js";
@@ -43,6 +43,7 @@ import { issuesButton } from "./ui/button.js";
 import { buttonView, takeOpen } from "./lib/board-tab.js";
 
 const CONFIG = () => `${home()}/.config/herdr-gh-sync/config.json`;
+const parseRaw = (text) => { try { return JSON.parse(text); } catch { return null; } };
 const perPerson = (name, cfg, me) => `herdr-gh-sync.${name}/${cfg?.hubUrl ?? ""}/${me ?? ""}`;
 
 class Pane extends View {
@@ -66,6 +67,13 @@ class Pane extends View {
     this.ivState = { expanded: false, fieldsOpen: false };
     this.initEditors();
     this.urlInput = InputState.new({ placeholder: "http://127.0.0.1:7417" });
+    this.starting = new Map(); // issue id -> Date.now() of the Start click ("starting…" for two minutes)
+    this.launch = parseLaunch(null);
+    this.knownKeys = []; this.knownRun = new Map();
+    this.exitCodes = new Map(); this.revRows = null; // reviewer terminals: cached exit codes by address; rows from the last hc ls
+    this.startName = InputState.new({ placeholder: DEFAULT_CLAIM_NAME });
+    this.startPrompt = TextareaState.new({ placeholder: "Start prompt", rows: 6 });
+    this.reviewPrompt = TextareaState.new({ placeholder: "Review prompt", rows: 4 });
     this.myWrites = new Set();
     this.search = InputState.new({ placeholder: "Search issues" });
     this.search.on("change", (_e, cx) => { this.setFilters({ ...this.filters, q: this.search.value() }); cx.notify(); });
@@ -126,7 +134,9 @@ class Pane extends View {
 
   loadConfig(cx) {
     cx.spawn(async (cx) => {
-      const cfg = parseConfig(await readTextFile(CONFIG()).catch(() => null));
+      const text = await readTextFile(CONFIG()).catch(() => null);
+      const cfg = parseConfig(text);
+      this.launch = parseLaunch(parseRaw(text));
       const action = configAction(this.cfg, cfg, this.connection);
       if (action === "none") return;
       if (action === "signOut") { this.stopLive(); this.cfg = null; this.setConn("signedOut"); cx.notify(); return; }
@@ -356,12 +366,114 @@ class Pane extends View {
     return v_flex().id("gallery").children(buttons).children(panes).children(this.samplePopups.map((p) => v_flex().w(280).h(300).child(p.render(s))));
   }
 
+  /** "starting…" for two minutes after Start, until the claim shows. */
+  startingOf(i) {
+    const t = this.starting.get(i.id);
+    return t != null && !i.claim ? startingText(t, this.now) : null;
+  }
+
+  /** The Start settings editors take the saved values (from an event handler or spawn, never render). */
+  syncStartEditors() {
+    this.startName.set_value(this.launch.name);
+    this.startPrompt.set_value(this.launch.prompt);
+    this.reviewPrompt.set_value(this.launch.reviewPrompt);
+  }
+
+  loadKnownAgents(cx) {
+    if (checking()) return;
+    cx.spawn(async (cx) => {
+      try {
+        const list = (await knownAgents()).filter((a) => a.installed && Array.isArray(a.run) && a.run.length);
+        this.knownKeys = list.map((a) => a.key);
+        this.knownRun = new Map(list.map((a) => [a.key, a.run]));
+      } catch { /* the picker just stays empty */ }
+      cx.notify();
+    });
+  }
+
+  /** Runs `hgs` for each command in turn, then re-reads config.json into this.launch and the editors. */
+  saveCommands(cmds, cx, okNote = null) {
+    if (!cmds.length || checking()) return;
+    cx.spawn(async (cx) => {
+      this.startNote = null;
+      try {
+        for (const args of cmds) {
+          const r = await exec("hgs", args);
+          if (r.code !== 0) { this.startNote = `hgs: ${r.stderr.trim() || r.stdout.trim()}`; break; }
+        }
+        this.launch = parseLaunch(parseRaw(await readTextFile(CONFIG()).catch(() => null)));
+        this.syncStartEditors();
+        if (!this.startNote) this.startNote = okNote;
+      } catch (e) { this.startNote = `Couldn't run hgs (${e.message}). Is it on your PATH?`; }
+      cx.notify();
+    });
+  }
+
+  /** One Start setting through `hgs config set|unset`. value null: reset to default. */
+  saveStart(key, value, cx) {
+    this.saveCommands(settingsSaves(key, key === "agent" ? { key: value, run: this.knownRun.get(value) ?? [] } : value), cx);
+  }
+
+  /** Save the claim name and both prompts that differ from what's saved. */
+  saveStartText(cx) {
+    const l = this.launch, now = { name: this.startName.value().trim(), prompt: this.startPrompt.value(), reviewPrompt: this.reviewPrompt.value() };
+    const cmds = [];
+    for (const [k, def] of [["name", DEFAULT_CLAIM_NAME], ["prompt", DEFAULT_START_PROMPT], ["reviewPrompt", DEFAULT_REVIEW_PROMPT]]) {
+      if (now[k] !== l[k]) cmds.push(...settingsSaves(k, now[k] === def || now[k] === "" ? null : now[k]));
+    }
+    this.saveCommands(cmds, cx, "Saved.");
+  }
+
+  /** After a render: publish my runs for Herdr's sidebar (only when they changed) and poll reviewers while any review is pending.
+   *  Nothing here runs under `herdr-app check`, and nothing runs inside render itself (afterRender). */
+  afterRuns(cx) {
+    if (checking() || !cx || !this.model.hasSnapshot || !["main", "board", "split"].includes(this.role)) return;
+    if (this.runsQueued) return;
+    this.runsQueued = true;
+    // afterRender's work, minus its trailing cx.notify(): that would re-render every time and loop.
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      this.runsQueued = false;
+      const r = this.runsNow();
+      const issues = this.model.all();
+      const value = runsShared(issues.filter((i) => i.claim).map((i) => ({ issue: i, agent: r.agentFor(i) })), this.model.owner);
+      if (JSON.stringify(value) !== JSON.stringify(shared(RUNS_KEY) ?? {})) setShared(RUNS_KEY, value);
+      if (reviewsPending(issues)) this.pollReviewers(cx);
+    });
+  }
+
+  /** hc ls --all --json every 15 s while a review is pending; one hc get per newly finished reviewer for its exit code. */
+  pollReviewers(cx) {
+    if (this.reviewPoll) return;
+    this.reviewPoll = true;
+    cx.spawn(async (cx) => {
+      try {
+        while (reviewsPending(this.model.all())) {
+          try {
+            const ls = await exec("hc", ["ls", "--all", "--json"]);
+            if (ls.code === 0) {
+              const list = JSON.parse(ls.stdout);
+              for (const address of exitCodesToRead(reviewRows(list, this.exitCodes), this.exitCodes)) {
+                const g = await exec("hc", ["get", address]);
+                this.exitCodes.set(address, g.code === 0 ? exitCodeOf(g.stdout) : null);
+              }
+              this.revRows = reviewRows(list, this.exitCodes);
+              cx.notify();
+            }
+          } catch { /* hc missing or odd output: try again next round */ }
+          await cx.sleep(15_000);
+        }
+      } finally { this.reviewPoll = false; }
+    });
+  }
+
   renderPane(cx) {
     const s = style(this.styleOverride);
     this.styleNow = s;
     this.takePicks(cx);
     if (this.role === "main") this.takeOpenRequest();
     this.runs = null;
+    this.afterRuns(cx);
     const L = this.layoutInfo();
     const view = this.nav.top();
     const screen = screenFor({ connection: this.connection, hasSnapshot: this.model.hasSnapshot, view });
@@ -407,6 +519,9 @@ class Pane extends View {
     this.urlInput.set_value(this.cfg?.hubUrl ?? "");
     this.urlNote = null;
     this.editingUrl = false;
+    this.startNote = null;
+    this.syncStartEditors();
+    this.loadKnownAgents(cx);
     this.nav.push({ kind: "settings" });
     cx?.notify(); // without it a click opened Settings only on the next redraw
   }
@@ -415,7 +530,10 @@ class Pane extends View {
     if (cx) this.settingsTicker(cx);
     const prefs = parsePrefs(shared(PREFS_KEY));
     return settingsPane(s, settingsView({ cfg: this.cfg, meta: this.model.meta, sync: this.model.sync, connection: this.connection, since: this.liveSince, lastEventAt: this.lastEventAt,
-      latencyMs: this.latencyMs, filters: this.filters, prefs, configPath: CONFIG(), version: VERSION, now: this.now }), {
+      latencyMs: this.latencyMs, filters: this.filters, prefs, configPath: CONFIG(), version: VERSION, now: this.now, launch: this.launch, knownAgents: this.knownKeys }), {
+      startInputs: { name: this.startName, prompt: this.startPrompt, review: this.reviewPrompt }, startNote: this.startNote,
+      onPickAgent: (key, cx) => this.saveStart("agent", key, cx), onSaveStart: (_e, cx) => this.saveStartText(cx),
+      onResetStart: (key, cx) => this.saveStart(key, null, cx),
       urlInput: this.urlInput, saveNote: this.urlNote, editingUrl: this.editingUrl || !this.cfg,
       onEditUrl: (_e, cx) => { this.editingUrl = !this.editingUrl; this.urlNote = null; this.urlInput.set_value(this.cfg?.hubUrl ?? ""); cx.notify(); },
       onSaveUrl: (_e, cx) => this.saveUrl(cx), onLogin: () => this.login(),
@@ -495,7 +613,8 @@ class Pane extends View {
       if (!matched.has(i.id)) matched.set(i.id, matchAgent(i.claim, all, this.hostnames));
       return matched.get(i.id);
     };
-    const terms = (checking() ? [] : terminals()).filter((t) => String(t.name ?? "").startsWith("review-")).map((t) => ({ address: t.address, name: t.name, state: "live" })); // finished reviewers join in Task 11
+    // Live reviewers come from terminals(); once hc ls has been polled (while reviews are pending) its rows, finished ones too, take over.
+    const terms = checking() ? [] : this.revRows ?? terminals().filter((t) => String(t.name ?? "").startsWith("review-")).map((t) => ({ address: t.address, name: t.name, state: "live" }));
     return (this.runs = { prefs: parsePrefs(shared(PREFS_KEY)), agentFor, blocked: blockedIds(this.model.all(), agentFor, owner),
       runOf: (i) => { if (!runs.has(i.id)) runs.set(i.id, runView(i, agentFor(i), owner)); return runs.get(i.id); }, reviewsOf: (i) => (terms.length ? reviewChips(i, terms) : []) });
   }
@@ -522,7 +641,7 @@ class Pane extends View {
       const i = r.issue;
       const agent = runs.agentFor(i);
       const parent = this.model.parent(i);
-      const rv = rowView(i, { bp: L.bp, width: L.w, me, agent, now: this.now, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), parent: parent ? { id: `#${parent.number ?? parent.id}`, title: parent.fields.title } : null, fresh: this.model.isFresh(i.id), selected: sel === i.id });
+      const rv = rowView(i, { bp: L.bp, width: L.w, me, agent, now: this.now, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), starting: this.startingOf(i), parent: parent ? { id: `#${parent.number ?? parent.id}`, title: parent.fields.title } : null, fresh: this.model.isFresh(i.id), selected: sel === i.id });
       return { kind: "issue", key: i.id, rv, tips: { sync: syncTooltip(i, this.now, this.model.sync?.nextCycleAt), worker: i.claim ? agentTooltip(i.claim, me, agent) : null } };
     });
   }
@@ -536,7 +655,7 @@ class Pane extends View {
       const cv = columnView(sec, { expanded: this.expanded.has(sec.status), sort });
       return { cv, cards: cv.issues.map((i) => {
         const agent = runs.agentFor(i);
-        return { cv: cardView(i, { bp: "board", sort, now: this.now, agent, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), fresh: this.model.isFresh(i.id), selected: sel === i.id }),
+        return { cv: cardView(i, { bp: "board", sort, now: this.now, agent, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), starting: this.startingOf(i), fresh: this.model.isFresh(i.id), selected: sel === i.id }),
           tips: { sync: syncTooltip(i, this.now, this.model.sync?.nextCycleAt), worker: i.claim ? agentTooltip(i.claim, me, agent) : null } };
       }) };
     });
@@ -664,7 +783,7 @@ class Pane extends View {
     const ed = this.editorsFor?.(i, iv) ?? {};
     const md = this.mdContext();
     return {
-      iv, meta, issue: i, notices, bp: L.bp, badge: syncBadge(i), fieldsOpen: this.ivState.fieldsOpen, washComment: this.washComment,
+      iv, meta, issue: i, start: canStart(i) ? { starting: this.startingOf(i) } : null, notices, bp: L.bp, badge: syncBadge(i), fieldsOpen: this.ivState.fieldsOpen, washComment: this.washComment,
       statusColor: dotOf(i), workerState, agent, relations, md,
       parentLine: (L.bp === "wide" || L.bp === "board") && pIssue ? { idText: issueId(pIssue), title: pIssue.fields.title } : null,
       reaches: i.sync.state === "pending" && this.model.sync?.nextCycleAt ? `next cycle · ${clock(this.model.sync.nextCycleAt)}` : null,
@@ -725,7 +844,7 @@ class Pane extends View {
     const { el, commentIndex } = issueBody(s, this.issueData(i, L, s), {
       scroll: this.ivScroll,
       onOpen: (oid, e, cx) => { if (e?.modifiers?.shift) this.open(oid, cx, true); else { this.nav.push({ kind: "issue", id: oid }); cx.notify(); } },
-      onField: (key, e, cx) => this.editField?.(i, key, false, cx),
+      onField: (key, e, cx) => this.editField?.(i, key, false, cx), onStart: (e, cx) => this.startWithAgent(i, cx),
       onEditTitle: (e, cx) => this.startEdit?.(i, "title", cx), onEditBody: (e, cx) => this.startEdit?.(i, "body", cx),
       onMoreFields: (e, cx) => { this.ivState.expanded = true; cx.notify(); }, onFieldsOpen: (e, cx) => { this.ivState.fieldsOpen = true; cx.notify(); },
       onFold: (key, cx) => { const f = (this.ivState.folds ??= new Set()); if (f.has(key)) f.delete(key); else f.add(key); cx.notify(); },

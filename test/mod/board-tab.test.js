@@ -125,3 +125,7 @@ test("the block's current width comes from layout()", () => {
   expect(issuesBlockPx({ id: "root", children: [{ id: "tabs-row", children: [{ id: "issues-button", size: { px: 82 } }] }] })).toBe(82);
   expect(issuesBlockPx({ id: "root", children: [] })).toBeNull();
 });
+test("buttonStatus adds blocked agents to the hub's needs-you ids once each; the badge pref can turn it off", () => {
+  expect(buttonStatus({ cfg: {}, meta: { me: { needsYou: ["3"] } }, sync: null }, { blocked: ["3", "24"] }).needsYou).toBe(2);
+  expect(buttonStatus({ cfg: {}, meta: { me: { needsYou: ["3"] } }, sync: null }, { blocked: ["24"], badge: "nothing" }).needsYou).toBe(0);
+});

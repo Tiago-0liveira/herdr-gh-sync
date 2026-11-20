@@ -1,6 +1,7 @@
 // The Issues button beside the tab bar and the one-per-space Board tab (pane-design.md §2).
 import { detailPane, logicalSize } from "./layout.js";
 import { cycleStrip } from "./format.js";
+import { needsYouCount } from "./runs.js";
 
 /** The Board tab's body: the issue in place (below 1100), or the main view with the detail pane beside it. */
 export function boardBody({ w, view, detailId }) {
@@ -86,10 +87,11 @@ export function buttonView({ panelShown, active, needsYou = 0, connection, sync 
 
 /** The button copy polls GET /meta and GET /sync itself (the panel copy may not have started yet).
  *  last: { cfg, meta?, sync?, error?: "unreachable" | "refused" } → buttonView's inputs. */
-export function buttonStatus({ cfg, meta = null, sync = null, error = null }) {
+export function buttonStatus({ cfg, meta = null, sync = null, error = null }, { blocked = [], badge = "needsYou" } = {}) {
   if (!cfg) return { connection: "signedOut", needsYou: 0, sync: null };
   if (error) return { connection: error, needsYou: 0, sync: null };
-  return { connection: "live", needsYou: meta?.me?.needsYou?.length ?? 0, sync };
+  const needsYou = badge === "nothing" ? 0 : badge === "needsYou" ? needsYouCount(meta?.me?.needsYou, blocked) : (meta?.me?.needsYou?.length ?? 0);
+  return { connection: "live", needsYou, sync };
 }
 
 /** Herdr's tab bar pads its right end with px(10); our block sits past it, so it adds that padding itself. */

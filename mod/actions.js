@@ -1,10 +1,11 @@
 // The main copy's writes (the one writer): field pickers, editors, comments, links, new issues,
 // 409s and toasts. Mixed into the Pane class in main.js; the decisions are in ./lib/nav.js.
 import { InputState, TextareaState } from "gpui-base";
-import { openOverlay, notify, exec } from "herdr";
+import { openOverlay, notify, exec, focused, panes } from "herdr";
 import { StaleError, UnreachableError, HubError } from "./lib/api.js";
 import { pickerSpec, pickPatch, resolveStale, staleNote, rowMenuSpec, linkKinds, issueSearchSpec, workerAction, openAction } from "./lib/nav.js";
 import { issueId } from "./lib/format.js";
+import { canStart, launchArgs, startSubtitle } from "./lib/runs.js";
 import { popupHeight } from "./lib/view.js";
 import { titleEditor, bodyEditor, composer, commentEditor, staleBlock } from "./ui/editors.js";
 
@@ -60,7 +61,25 @@ export const actions = {
 
   rowMenu(id, _e, cx) {
     const i = this.model.issue(id);
-    if (i) this.openPick("row", rowMenuSpec(i, this.model.meta?.repo), { issue: i, width: 230 });
+    if (i) this.openPick("row", rowMenuSpec(i, this.model.meta?.repo, this.launch?.ready ? { subtitle: startSubtitle(this.launch, i) } : { setup: true }), { issue: i, width: 230 });
+  },
+
+  /** Table / Board tab Start button. */
+  startAgent(id, _e, cx) { return this.startWithAgent(this.model.issue(id), cx); },
+
+  /** `hgs launch <n> --focus --cwd <focused pane's folder>`; the row says "starting…" until the claim shows. */
+  async startWithAgent(i, cx) {
+    if (!i || !canStart(i)) return;
+    if (!this.launch?.ready) { this.openSettings(cx); return; }
+    const cwd = focused()?.cwd ?? panes().find((p) => p.cwd)?.cwd;
+    if (!cwd) { this.toast(`${issueId(i)}: can't start`, "No folder to start in. Focus a terminal pane first.", "warning"); return; }
+    this.starting.set(i.id, Date.now());
+    cx.notify();
+    try {
+      const r = await exec("hgs", launchArgs(i, cwd));
+      if (r.code !== 0) { this.starting.delete(i.id); this.toast(`${issueId(i)}: couldn't start an agent`, r.stderr.trim() || r.stdout.trim() || `hgs exited ${r.code}`, "error"); }
+    } catch (e) { this.starting.delete(i.id); this.toast("Couldn't run hgs", `${e.message}. Is it on your PATH?`, "error"); }
+    cx.notify();
   },
 
   commentMenu(i, cv, cx) {
@@ -114,6 +133,8 @@ export const actions = {
     if (action.startsWith("pick:")) return this.editField(i, action.slice(5), false, cx);
     if (action === "copyLink") { cx.write_to_clipboard(i.number != null ? githubUrl(this.model.meta?.repo, i) : `${this.cfg.hubUrl}/issues/${i.id}`); return; }
     if (action === "github") { await exec("open", [githubUrl(this.model.meta?.repo, i)]); return; }
+    if (action === "start") return this.startWithAgent(i, cx);
+    if (action === "setupStart") { this.openSettings(cx); return; }
     if (action === "close") await this.write(i, { state: "CLOSED", stateReason: "COMPLETED" }, "state", cx);
   },
 

@@ -70,3 +70,34 @@ test("reviewsPending", () => {
 });
 test("startingText lasts two minutes", () => { expect(R.startingText(0, 119_999)).toBe("starting…"); expect(R.startingText(0, 120_000)).toBeNull(); });
 test("needsYouCount counts an issue once even when it is both a sync error and a waiting agent", () => { expect(R.needsYouCount(["12", "40"], new Set(["12", "24"]))).toBe(3); });
+test("runsShared output is identical for identical input, so several pane copies never fight over the key", () => {
+  const a = iss({ id: "24" }), b = iss({ id: "25", number: 25, claim: { ...iss().claim, terminal: "t9" } });
+  const e1 = [{ issue: a, agent: { address: "t11", status: "working" } }, { issue: b, agent: { address: "t9", status: "blocked" } }];
+  expect(JSON.stringify(R.runsShared(e1, "tiago"))).toBe(JSON.stringify(R.runsShared([...e1].reverse(), "tiago")));
+});
+test("reviewRows builds reviewer rows from hc ls JSON plus cached exit codes", () => {
+  const ls = [{ address: "t1", name: "review-claude-24", state: "live" }, { address: "t2", name: "review-codex-24-r2", state: "finished" }, { address: "t3", name: "shell", state: "live" }];
+  expect(R.reviewRows(ls, new Map([["t2", 1]]))).toEqual([{ address: "t1", name: "review-claude-24", state: "live", exitCode: null }, { address: "t2", name: "review-codex-24-r2", state: "finished", exitCode: 1 }]);
+  expect(R.reviewRows({ terminals: ls }, new Map()).length).toBe(2);
+  expect(R.reviewRows("junk", new Map())).toEqual([]);
+});
+test("exitCodesToRead lists finished reviewers whose exit code isn't cached yet", () => {
+  const rows = [{ address: "t1", name: "review-a-1", state: "live" }, { address: "t2", name: "review-a-2", state: "finished" }, { address: "t3", name: "review-a-3", state: "finished" }];
+  expect(R.exitCodesToRead(rows, new Map([["t3", 0]]))).toEqual(["t2"]);
+});
+test("exitCodeOf reads exit_code from hc get JSON, null when absent", () => {
+  expect(R.exitCodeOf('{"exit_code":2}')).toBe(2); expect(R.exitCodeOf('{"exit_code":null}')).toBeNull(); expect(R.exitCodeOf("nope")).toBeNull();
+});
+test("settingsSaves picks the hgs config commands, reset unsets", () => {
+  expect(R.settingsSaves("agent", { key: "claude", run: ["claude", "--x"] })).toEqual([["config", "set", "launch.program", "claude"], ["config", "set", "launch.argv", '["claude","--x"]']]);
+  expect(R.settingsSaves("name", "lead-{n}")).toEqual([["config", "set", "launch.name", "lead-{n}"]]);
+  expect(R.settingsSaves("prompt", "p")).toEqual([["config", "set", "launch.prompt", "p"]]);
+  expect(R.settingsSaves("reviewPrompt", "r")).toEqual([["config", "set", "reviewPrompt", "r"]]);
+  expect(R.settingsSaves("prompt", null)).toEqual([["config", "unset", "launch.prompt"]]);
+  expect(R.settingsSaves("reviewPrompt", null)).toEqual([["config", "unset", "reviewPrompt"]]);
+  expect(R.settingsSaves("bogus", "x")).toEqual([]);
+});
+test("blockedFromShared gives the issue ids of blocked shared runs, without the #", () => {
+  expect(R.blockedFromShared({ t1: { issue: "#24", blocked: true }, t2: { issue: "L-3", blocked: true }, t3: { issue: "#5", blocked: false } }).sort()).toEqual(["24", "L-3"]);
+  expect(R.blockedFromShared(null)).toEqual([]);
+});

@@ -24,6 +24,7 @@ export function agentRow(s, r, onOpen) {
     .child(div().flex_none().text_color(s.r.text).child(r.worker))
     .child(idText(s, r.idText))
     .child(div().flex_1().min_w(0).truncate().text_size(s.ts(12)).text_color(s.r.sec).child(r.title))
+    .when(Boolean(r.step), (x) => x.child(div().flex_none().text_size(s.ts(11)).text_color(s.r.sec).child(r.step)))
     .child(div().flex_none().text_size(s.ts(11)).text_color(s.r.sec).child(r.age))
     .child(stateMark(s, r));
 }

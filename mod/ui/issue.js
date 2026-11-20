@@ -65,7 +65,8 @@ export function issueBody(s, d, o) {
       .child(statusDot(s, d.statusColor)).child(d.meta.status).child(icon(s, "chevron-down", 10, s.r.sec))))
     .child(div().child(d.meta.opened)).child(div().child(`· ${d.meta.sync}`))
     .when(Boolean(d.parentLine), (x) => x.child(div().child("· sub-issue of")).child(idText(s, d.parentLine.idText)).child(div().min_w(0).truncate().child(d.parentLine.title)));
-  const head = v_flex().flex_none().px(px).child(title).child(meta).when(wide, (x) => x.border_b(1).border_color(s.r.divider));
+  const startBtn = d.start ? h_flex().pb(wide ? 8 : 10).child(button(s, "iv-start", d.start.starting ?? "Start with agent", o.onStart, { kind: "primary", icon: "play", h: 26, px: 10, disabled: Boolean(d.start.starting) })) : null;
+  const head = v_flex().flex_none().px(px).child(title).child(meta).when(Boolean(startBtn), (x) => x.child(startBtn)).when(wide, (x) => x.border_b(1).border_color(s.r.divider));
 
   const props = () => {
     if (!wide && iv.fieldsCollapsed && !d.fieldsOpen) return div().id("iv-fields-fold").h(28).flex().items_center().text_size(s.ts(12)).text_color(s.r.textMuted).cursor_pointer().on_click((e, cx) => o.onFieldsOpen(e, cx)).child("Fields ▸");

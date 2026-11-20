@@ -5,6 +5,8 @@ import { createApi, parseConfig, AuthError } from "./lib/api.js";
 import { buttonView, buttonStatus, buttonClick, panelState, boardTabAction, newBoardTab, ownBoardTab, panelsWithIssues, buttonBlockPx, issuesBlockPx, BOARDS_KEY, PANEL_CHILD } from "./lib/board-tab.js";
 import { style } from "./ui/kit.js";
 import { issuesButton } from "./ui/button.js";
+import { RUNS_KEY, blockedFromShared } from "./lib/runs.js";
+import { PREFS_KEY, parsePrefs } from "./lib/settings.js";
 
 const CONFIG = () => `${home()}/.config/herdr-gh-sync/config.json`;
 export const OPEN_KEY = "herdr-gh-sync.open";
@@ -34,7 +36,7 @@ export class ButtonCopy {
   }
 
   render() {
-    const bv = buttonView({ ...panelState(layout()), ...buttonStatus(this.last) });
+    const bv = buttonView({ ...panelState(layout()), ...buttonStatus(this.last, { blocked: blockedFromShared(shared(RUNS_KEY)), badge: parsePrefs(shared(PREFS_KEY)).badge }) });
     return issuesButton(style(), bv, () => { for (const [name, args] of buttonClick(bv.on)) run(name, args); }, (size) => {
       // The block fits the button (a badge widens it): measured width + Herdr's 10 px right padding.
       const px = buttonBlockPx(size, settings()?.zoom, issuesBlockPx(layout()));
