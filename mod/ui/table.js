@@ -1,7 +1,7 @@
 // The Board tab's Table view (pane-design.md §6a, #artboard-V2Table): draws tableView() one to one.
 import { Scrollbar, v_virtual_list } from "gpui-base";
 import { alpha } from "../lib/tokens.js";
-import { div, h_flex, v_flex, icon, svg, iconPath, avatar, idText, syncGlyph, workerChip } from "./kit.js";
+import { div, h_flex, v_flex, icon, svg, iconPath, avatar, idText, segments, syncGlyph, workerChip } from "./kit.js";
 
 const HEAD_H = 32, ROW_H = 36, FOOT_H = 36; // the footer is a virtual-list item, so it shares the row height
 /** The resize handle's hit zone, inside the header cell's right edge (the next cell would paint over an outer half). */
@@ -104,8 +104,26 @@ function bodyCell(s, col, r, o) {
       return [mono(s, div().min_w(34).flex_none().whitespace_nowrap().text_size(s.ts(11.5)).text_color(s.r.textMuted).child(`${p.done} / ${p.total}`)), bar(s, p, compact),
         ...(compact ? [] : [div().w(34).flex_none().text_size(s.ts(11.5)).text_color(s.r.sec).text_right().child(`${p.pct}%`)])];
     }
+    case "agent": return agentCell(s, col, r, o);
     default: return [];
   }
+}
+
+/** Agent column: mono "6/11", segments 66×4, the step label; compact shows the count and segments only.
+ *  A startable row (Ready, unclaimed) shows a quiet Start button on hover and while selected. */
+function agentCell(s, col, r, o) {
+  const compact = col.mode === "compact", run = r.agent;
+  if (r.startable && (r.selected || o.rowHot === r.key)) {
+    return [h_flex().id(`tb-start-${r.key}`).h(22).px(8).gap(5).flex_none().items_center().rounded(s.rad(5)).border_1().border_color(s.r.inputBorder).cursor_pointer()
+      .text_size(s.ts(11.5)).text_color(s.r.textMuted).hover((x) => x.bg(s.r.rowHover).text_color(s.r.text))
+      .on_click((e, cx) => { cx.stop_propagation(); o.onStart?.(r.key, e, cx); })
+      .child(icon(s, "play", 11, null)).child("Start")];
+  }
+  if (!run) return [];
+  const count = run.total ? `${run.index}/${run.total}` : "";
+  return [mono(s, div().w(34).flex_none().whitespace_nowrap().text_size(s.ts(11.5)).text_color(s.r.textMuted).child(count)),
+    segments(s, run.segs, 4, { width: compact ? 36 : 66 }),
+    ...(compact ? [] : [div().min_w(0).flex_1().truncate().text_size(s.ts(12)).text_color(s.r.text).child(run.label || (run.live ? "" : "claimed"))])];
 }
 
 const sortArrow = (s, dir) => svg(iconPath(dir === "asc" ? "arrow-up" : "arrow-down")).size(12).flex_none().text_color(s.t.accent);
@@ -147,7 +165,7 @@ function lifted(s, c, d) {
 }
 
 /**
- * tv: tableView(); o: { width, height, onOpen(key, e, cx), onFold(row, cx), onPick(key, field, e, cx), onMenu, onNew, syncTip(row),
+ * tv: tableView(); o: { width, height, onOpen(key, e, cx), onFold(row, cx), onPick(key, field, e, cx), onMenu, onNew, syncTip(row), reviews?(key) → chips, rowHot, onRowHot(key, cx), onStart?(key, e, cx),
  * drag, hot, onHot(id, cx), onHeadDown(kind, id, e, cx), onDragMove(e, cx), onDragUp(e, cx), onDragCancel(cx) }.
  * The move and up events carry `bounds` of the content, so boardtab.js turns them into content x (e.position.x - e.bounds.x).
  */
@@ -162,10 +180,15 @@ export function table(s, tv, o) {
     let row = h_flex().id(`tb-row-${r.key}`).h(ROW_H).flex_none().w_full().border_b(1).border_color(s.r.divider).cursor_pointer()
       .when(Boolean(fill), (x) => x.bg(fill)).hover((x) => x.bg(r.selected ? s.r.selectedBg : s.r.rowHover))
       .on_click((e, cx) => o.onOpen(r.key, e, cx))
+      .when(r.startable, (x) => x.on_hover((on, cx) => o.onRowHot?.(on ? r.key : null, cx)))
       .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); o.onMenu?.(r.key, e, cx); });
     return row.children(cols.map((c, n) => {
       let el = cell(s, c, n === lastI).children(bodyCell(s, c, r, o));
       if (c.id === "title") el = el.pl(10 + r.depth * 18).px(0).pr(10);
+      if (c.id === "agent" && r.agent) {
+        const rv = o.reviews?.(r.key) ?? [];
+        el = el.id(`tb-agent-${r.key}`).tooltip([r.agent.tooltip, ...rv.map((c) => `${c.reviewer} ${c.text}`)].join("\n"));
+      }
       if (c.id === "status" || c.id === "assignees") {
         const field = c.id === "status" ? "Status" : "assignees";
         el = el.id(`tb-${c.id}-${r.key}`).on_click((e, cx) => { cx.stop_propagation(); o.onPick(r.key, field, e, cx); });

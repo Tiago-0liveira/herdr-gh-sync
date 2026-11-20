@@ -1,11 +1,12 @@
 // The filter bar (v2, design §8): the search field, then the Assignee, Label, Worker and State buttons.
 // In the panel they sit on their own row under search; in the Board tab they share row 2 with it.
 import { Input } from "gpui-base";
+import { alpha } from "../lib/tokens.js";
 import { div, h_flex, v_flex, icon, iconButton, avatar } from "./kit.js";
 import { filterRowH } from "../lib/view.js";
 import { sortButtonEl } from "./sort.js";
 
-/** o: { bp, input, q, buttons (filterButtons()), searchFocused, onFocus, onClearQ, onOpen(kind, e, cx), onClear(kind, cx), sort? (sortButton()), onSort(e, cx), onSortClear(cx), tab?, searchW?, wrap?, right? } */
+/** o: { bp, input, q, buttons (filterButtons()), searchFocused, onFocus, onClearQ, onOpen(kind, e, cx), onClear(kind, cx), sort? (sortButton()), onSort(e, cx), onSortClear(cx), needs? ({ on, count, onToggle(cx) }), tab?, searchW?, wrap?, right? } */
 export function filterBar(s, o) {
   const search = h_flex().id("search").h(28).px(8).gap(6).items_center().rounded(s.rad(7)).border_1().border_color(o.searchFocused ? s.r.inputFocus : s.r.inputBorder)
     .when(Boolean(o.tab), (x) => x.w(o.searchW ?? 320).flex_none()).when(!o.tab, (x) => x.flex_1().min_w(0))
@@ -18,12 +19,25 @@ export function filterBar(s, o) {
   const sortEl = o.sort ? sortButtonEl(s, o.sort, { h: o.tab ? 28 : 24, onOpen: o.onSort, onClear: o.onSortClear }) : null;
   if (o.tab) {
     return h_flex().id("filter-row").flex_none().px(12).pb(8).gap(6).items_center().when(o.wrap, (x) => x.flex_wrap()).when(!o.wrap, (x) => x.h(40))
-      .child(search).children(buttons).when(Boolean(sortEl), (x) => x.child(sortEl)).child(div().flex_1()).when(Boolean(o.right), (x) => x.child(o.right));
+      .child(search).children(buttons).when(Boolean(sortEl), (x) => x.child(sortEl)).when(Boolean(o.needs), (x) => x.child(needsToggle(s, o.needs))).child(div().flex_1()).when(Boolean(o.right), (x) => x.child(o.right));
   }
   return v_flex().flex_none()
     .child(h_flex().px(8).pt(8).pb(6).items_center().flex_none().child(search))
     .child(h_flex().id("filter-buttons").px(8).pb(6).gap(6).flex_wrap().items_center().flex_none().children(buttons)
-      .when(Boolean(sortEl), (x) => x.child(div().flex_1()).child(sortEl)));
+      .when(Boolean(sortEl), (x) => x.child(div().flex_1()).child(sortEl)))
+    .when(Boolean(o.needs), (x) => x.child(h_flex().id("filter-needs").px(8).pb(6).flex_none().child(needsToggle(s, o.needs))));
+}
+
+/** The "Needs you first" toggle: h28, radius 6, 1 px input border, 12 px muted; on, the blocked tint. */
+function needsToggle(s, n) {
+  const c = s.t.blocked;
+  return h_flex().id("needs-first").h(28).px(8).gap(6).flex_none().items_center().rounded(s.rad(6)).border_1().cursor_pointer().text_size(s.ts(12))
+    .border_color(n.on ? alpha(c, 45) : s.r.inputBorder).text_color(n.on ? c : s.r.textMuted)
+    .when(n.on, (x) => x.bg(alpha(c, 14))).when(!n.on, (x) => x.hover((y) => y.bg(s.r.rowHover)))
+    .on_click((_e, cx) => n.onToggle(cx))
+    .child("Needs you first")
+    .when(n.count > 0, (x) => x.child(div().px(5).h(16).rounded(s.rad(8)).flex().items_center().text_size(s.ts(10.5)).font_semibold().text_color(n.on ? c : s.r.textMuted)
+      .bg(n.on ? alpha(c, 22) : s.t.hover).child(String(n.count))));
 }
 
 /** A label's dot in its GitHub color, with a 1 px input ring so it reads on any background (labels.js has the full rule). */

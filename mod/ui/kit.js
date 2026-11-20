@@ -100,6 +100,29 @@ export function progress(s, part, w = 22) {
     .child(div().text_size(s.ts(11)).text_color(s.r.sec).child(part.text));
 }
 
+/** The Needs you ring: an absolute overlay (so the row's own content doesn't fade) with a 1.5 px blocked border, pulsing 1 → 0.25 → 1. */
+export function pulse(s, radius = 8) {
+  return div().absolute().top(0).left(0).size_full().rounded(s.rad(radius)).border(1.5).border_color(s.t.blocked).loop("opacity", { from: 1, to: 0.25, period: 1200 });
+}
+
+const SEG = { on: (s) => s.t.working, blk: (s) => s.t.blocked, dim: (s) => s.t.dim };
+/** One segment per step: "on" working, "blk" blocked, "dim" no live agent, "" the track. Gaps 1 px, radius 1. */
+export function segments(s, segs, h, o = {}) {
+  const w = o.width ? Math.max(1, Math.floor((o.width - (segs.length - 1)) / Math.max(1, segs.length))) : null;
+  const row = h_flex().h(h).gap(1).items_center().when(Boolean(o.width), (x) => x.w(o.width).flex_none());
+  const cell = (v) => (w ? div().w(w).flex_none() : div().flex_1().min_w(0)).h(h).rounded(s.rad(1)).bg((SEG[v] ?? (() => s.t.input))(s));
+  return row.children(segs.map(cell));
+}
+
+/** Review chip: h16 px5 radius 4, hover fill with a 1 px border; reviewer then its state in color. */
+export function reviewChip(s, chip, onClick, id) {
+  const color = chip.state === "reviewing" ? s.t.working : chip.state === "done" ? s.t.ansi2 : chip.state === "failed" ? s.t.blocked : s.r.sec;
+  let el = h_flex().id(id ?? `rc-${chip.name}`).flex_none().h(16).px(5).gap(4).items_center().rounded(s.rad(4)).bg(s.t.hover).border_1().border_color(s.t.border).text_size(s.ts(11))
+    .child(div().text_color(s.r.text).child(chip.reviewer)).child(div().text_color(color).child(chip.text));
+  if (onClick) el = el.cursor_pointer().on_click((e, cx) => { cx.stop_propagation(); onClick(chip, e, cx); });
+  return el;
+}
+
 export function avatar(s, initials, size = 16) {
   if (!initials) return div().size(size).flex_none().rounded(size).border_1().border_dashed().border_color(s.r.inputBorder);
   return div().size(size).flex_none().rounded(size).bg(s.r.avatarBg).text_color(s.r.avatarFg).text_size(s.ts(size >= 20 ? 8.5 : 8)).font_bold().flex().items_center().justify_center().child(initials);

@@ -1,6 +1,6 @@
 // One issue row of the stacked board (pane-design.md §5, §6): one line under 300 px, two lines above.
 import { alpha } from "../lib/tokens.js";
-import { div, h_flex, v_flex, avatar, dot, idText, priority, progress, sizeTag, syncGlyph, workerChip } from "./kit.js";
+import { div, h_flex, v_flex, avatar, dot, idText, pill, priority, progress, pulse, reviewChip, segments, sizeTag, syncGlyph, workerChip } from "./kit.js";
 import { label } from "./label.js";
 
 export const ROW_H = { 1: 30, 2: 52 };
@@ -9,6 +9,8 @@ function part(s, rv, p, tips) {
   switch (p.key) {
     case "id": return idText(s, rv.idText);
     case "worker": return workerChip(s, `wk-${rv.id}`, p, tips.worker);
+    case "step": return div().flex_none().text_size(s.ts(11.5)).text_color(s.r.textMuted).child(p.text);
+    case "review": return h_flex().flex_none().gap(4).children(p.chips.map((c) => reviewChip(s, c, null, `rc-${rv.id}-${c.name}`)));
     case "priority": return priority(s, p.text);
     case "progress": return progress(s, p);
     case "size": return sizeTag(s, p.text);
@@ -18,6 +20,8 @@ function part(s, rv, p, tips) {
     default: return div();
   }
 }
+
+export const needsPill = (s) => pill(s, "Needs you", alpha(s.t.blocked, 15), s.t.blocked);
 
 /** rv from rowView; o: { tips: { sync, worker }, onOpen, onMenu, onHover } */
 export function row(s, rv, o) {
@@ -43,11 +47,14 @@ export function row(s, rv, o) {
           .when(wide, (x) => x.child(idText(s, rv.idText)))
           .child(div().flex_1().min_w(0).truncate().text_color(fg).child(rv.title))
           .when(wide && Boolean(rv.age), (x) => x.child(div().flex_none().text_size(s.ts(11)).text_color(s.r.sec).child(rv.age)))
+          .when(rv.needsYou, (x) => x.child(needsPill(s)))
           .child(glyph))
         .child(h_flex().h(16).gap(6).items_center().min_w(0).overflow_hidden().text_size(s.ts(11)).text_color(s.r.textMuted)
           .when(rv.workerDot, (x) => x.child(dot(s.t.working, 5)))
           .children(rv.line2.map((p) => part(s, rv, p, o.tips)))));
   }
+  if (rv.run?.segs.length) el = el.child(segments(s, rv.run.segs, 2).absolute().left(34).right(8).bottom(3));
+  if (rv.needsYou) el = el.child(pulse(s, 8));
   if (rv.fresh) el = el.child(div().absolute().top(0).left(0).size_full().rounded(s.rad(8)).bg(alpha(s.t.accent, 14)).loop("opacity", { from: 0.25, to: 1, period: 1400 }));
   return el;
 }

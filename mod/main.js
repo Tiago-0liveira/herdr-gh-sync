@@ -2,7 +2,7 @@
 // (props.issue: one issue), and popup/dialog copies (props.menu / props.dialog) that return
 // results through setShared. Every decision is in ./lib (tested with bun); ./ui only draws.
 import { View } from "gpui-kit";
-import { checking, readTextFile, home, exec, machines, agents, props, shared, setShared, run, settings, openOverlay, nextCommand, notify } from "herdr";
+import { checking, readTextFile, home, exec, machines, agents, props, shared, setShared, run, settings, openOverlay, nextCommand, notify, terminals } from "herdr";
 import { InputState, TextareaState, ScrollHandle } from "gpui-base";
 import { WebSocket } from "websocket";
 import { createApi, parseConfig, AuthError, UnreachableError, configAction } from "./lib/api.js";
@@ -10,6 +10,7 @@ import { createLive, wsUrl } from "./lib/live.js";
 import { createModel } from "./lib/model.js";
 import { createNav, createPicks, afterRender, boardRows, moveSelection, headerKey, pushErrorToast, copyRole, commandAction } from "./lib/nav.js";
 import { keyAction } from "./lib/keys.js";
+import { blockedIds, needsYouFirst, runView, reviewChips } from "./lib/runs.js";
 import { matchAgent, agentTooltip, myAgentsView } from "./lib/agents.js";
 import { breakpoint, heightMode, logicalSize, columns as columnWidth, screenBreakpoint } from "./lib/layout.js";
 import { bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterButtons, filterMenu, filterMenuHeight, filterButtonText, menuLabels, FILTER_KINDS, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText, settingsView } from "./lib/view.js";
@@ -361,6 +362,7 @@ class Pane extends View {
     this.styleNow = s;
     this.takePicks(cx);
     if (this.role === "main") this.takeOpenRequest();
+    this.runs = null;
     const L = this.layoutInfo();
     const view = this.nav.top();
     const screen = screenFor({ connection: this.connection, hasSnapshot: this.model.hasSnapshot, view });
@@ -418,7 +420,7 @@ class Pane extends View {
       urlInput: this.urlInput, saveNote: this.urlNote, editingUrl: this.editingUrl || !this.cfg,
       onEditUrl: (_e, cx) => { this.editingUrl = !this.editingUrl; this.urlNote = null; this.urlInput.set_value(this.cfg?.hubUrl ?? ""); cx.notify(); },
       onSaveUrl: (_e, cx) => this.saveUrl(cx), onLogin: () => this.login(),
-      onPref: (key, value, cx) => { setShared(PREFS_KEY, setPref(prefs, key, value)); cx.notify(); },
+      onPref: (key, value, cx) => this.onPref(key, value, cx),
       onResetFilters: (_e, cx) => { this.search.set_value(""); this.setFilters({}); cx.notify(); },
     });
   }
@@ -461,7 +463,7 @@ class Pane extends View {
   filterBarH(L) {
     const shown = (L.hm !== "tiny" && L.bp !== "narrow") || this.searchOpen || this.filters.q;
     if (!shown) return 0;
-    return 42 + (L.w < 420 ? 60 : 30); // under 420 the five buttons (with Sort) wrap to two rows
+    return 42 + (L.w < 420 ? 60 : 30) + 30; // under 420 the five buttons (with Sort) wrap to two rows; the Needs you first toggle has its own row
   }
 
   filterBarEl(s, L, extra = {}) {
@@ -473,15 +475,44 @@ class Pane extends View {
       onOpen: (kind) => this.openFilterMenu(kind),
       onClear: (kind, cx) => { this.setFilters(setFilter(this.filters, kind, null)); cx.notify(); },
       sort: sortButton(this.sortNow()), onSort: () => this.openSortMenu(), onSortClear: (cx) => { this.setSort(BOARD_SORT); cx.notify(); },
+      needs: (() => { const r = this.runsNow(); return { on: r.prefs.needsFirst, count: r.blocked.size, onToggle: (cx) => this.onPref("needsFirst", !r.prefs.needsFirst, cx) }; })(),
     });
+  }
+
+  /** Saves one pane option (shared by every copy). */
+  onPref(key, value, cx) {
+    setShared(PREFS_KEY, setPref(parsePrefs(shared(PREFS_KEY)), key, value));
+    cx.notify();
+  }
+
+  /** The agent-run inputs for this render: prefs, run and review lookups, and my own blocked issues (they pulse and sort first).
+   *  Built once per render (render() and renderBoardTab() clear it first); terminals() and the matching aren't free. */
+  runsNow() {
+    if (this.runs) return this.runs;
+    const all = agents(), owner = this.model.owner;
+    const matched = new Map(), runs = new Map();
+    const agentFor = (i) => {
+      if (!i.claim) return null;
+      if (!matched.has(i.id)) matched.set(i.id, matchAgent(i.claim, all, this.hostnames));
+      return matched.get(i.id);
+    };
+    const terms = terminals().filter((t) => String(t.name ?? "").startsWith("review-")).map((t) => ({ address: t.address, name: t.name, state: "live" })); // finished reviewers join in Task 11
+    return (this.runs = { prefs: parsePrefs(shared(PREFS_KEY)), agentFor, blocked: blockedIds(this.model.all(), agentFor, owner),
+      runOf: (i) => { if (!runs.has(i.id)) runs.set(i.id, runView(i, agentFor(i), owner)); return runs.get(i.id); }, reviewsOf: (i) => (terms.length ? reviewChips(i, terms) : []) });
+  }
+
+  /** The sections as shown: Needs you first when on ("section": its own section; "top": first within each column). */
+  sectionsNow(mode, runs = this.runsNow()) {
+    const secs = this.model.sections(this.filters ?? {}, this.sortNow());
+    return runs.prefs.needsFirst ? needsYouFirst(secs, runs.blocked, mode) : secs;
   }
 
   // ------------------------------------------------------------------ board
 
   boardItems(L) {
-    const sections = this.model.sections(this.filters ?? {}, this.sortNow());
+    const runs = this.runsNow();
+    const sections = this.sectionsNow("section", runs);
     const folds = this.nav.board.folds;
-    const all = agents();
     const seen = shared(this.doneSeenKey());
     const sel = this.nav.board.selection;
     this.rows = boardRows(sections, folds);
@@ -490,22 +521,23 @@ class Pane extends View {
       if (r.kind === "header") return { kind: "header", key: r.key, selected: sel === r.key, sv: sectionView(r.section, { folded: folds.has(r.status ?? "__none"), doneBadge: this.model.doneBadge(seen) }) };
       if (r.kind === "empty") return r;
       const i = r.issue;
-      const agent = i.claim ? matchAgent(i.claim, all, this.hostnames) : null;
+      const agent = runs.agentFor(i);
       const parent = this.model.parent(i);
-      const rv = rowView(i, { bp: L.bp, width: L.w, me, agent, now: this.now, progress: this.model.progress(i), parent: parent ? { id: `#${parent.number ?? parent.id}`, title: parent.fields.title } : null, fresh: this.model.isFresh(i.id), selected: sel === i.id });
+      const rv = rowView(i, { bp: L.bp, width: L.w, me, agent, now: this.now, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), parent: parent ? { id: `#${parent.number ?? parent.id}`, title: parent.fields.title } : null, fresh: this.model.isFresh(i.id), selected: sel === i.id });
       return { kind: "issue", key: i.id, rv, tips: { sync: syncTooltip(i, this.now, this.model.sync?.nextCycleAt), worker: i.claim ? agentTooltip(i.claim, me, agent) : null } };
     });
   }
 
   columnItems() {
-    const all = agents(), me = this.model.me, sel = this.nav.board.selection;
+    const me = this.model.me, sel = this.nav.board.selection;
     this.expanded ??= new Set();
-    return this.model.sections(this.filters ?? {}, this.sortNow()).map((sec) => {
+    const runs = this.runsNow();
+    return this.sectionsNow("top", runs).map((sec) => {
       const sort = this.sortNow();
       const cv = columnView(sec, { expanded: this.expanded.has(sec.status), sort });
       return { cv, cards: cv.issues.map((i) => {
-        const agent = i.claim ? matchAgent(i.claim, all, this.hostnames) : null;
-        return { cv: cardView(i, { bp: "board", sort, now: this.now, agent, progress: this.model.progress(i), fresh: this.model.isFresh(i.id), selected: sel === i.id }),
+        const agent = runs.agentFor(i);
+        return { cv: cardView(i, { bp: "board", sort, now: this.now, agent, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), fresh: this.model.isFresh(i.id), selected: sel === i.id }),
           tips: { sync: syncTooltip(i, this.now, this.model.sync?.nextCycleAt), worker: i.claim ? agentTooltip(i.claim, me, agent) : null } };
       }) };
     });
@@ -625,12 +657,16 @@ class Pane extends View {
     ];
     const tl = this.timelines?.get(i.id)?.events ?? [];
     const cvs = new Map(i.comments.map((c) => [c.id, commentView(c, { me: this.model.me, now: this.now, conflictIds })]));
+    const runs = this.runsNow(), run = runs.runOf(i), reviews = runs.reviewsOf(i);
+    const prog = i.progress, pr = i.prs?.[0];
+    const agent = run || reviews.length ? { run, reviews, set: prog ? `set ${clock(prog.at)} by ${prog.by}` : null,
+      reviewMeta: reviews.length ? [`round ${Math.max(...reviews.map((c) => c.round))}`, ...(pr ? [`PR #${pr.number}`] : [])].join(" · ") : null } : null;
     const workerState = i.claim ? matchAgent(i.claim, all, this.hostnames)?.status ?? "claim" : "claim";
     const ed = this.editorsFor?.(i, iv) ?? {};
     const md = this.mdContext();
     return {
       iv, meta, issue: i, notices, bp: L.bp, badge: syncBadge(i), fieldsOpen: this.ivState.fieldsOpen, washComment: this.washComment,
-      statusColor: dotOf(i), workerState, relations, md,
+      statusColor: dotOf(i), workerState, agent, relations, md,
       parentLine: (L.bp === "wide" || L.bp === "board") && pIssue ? { idText: issueId(pIssue), title: pIssue.fields.title } : null,
       reaches: i.sync.state === "pending" && this.model.sync?.nextCycleAt ? `next cycle · ${clock(this.model.sync.nextCycleAt)}` : null,
       sync: { fields: i.sync.pendingFields.map(fieldLabel).join(", ") || null, matched: i.sync.matchedAt ? clock(i.sync.matchedAt) : null, matchedAgo: i.sync.matchedAt ? ago(i.sync.matchedAt, this.now) : null },
@@ -701,8 +737,9 @@ class Pane extends View {
 
   /** [ and ]: the previous or next issue in the board's current order. */
   step(dir) {
+    this.runs = null;
     const table = this.role === "board" && this.boardViewKind?.() === "table" && this.tableRows; // the rows as last drawn
-    const order = table ? this.tableRows.map((r) => r.key) : this.model.sections(this.filters, this.sortNow()).flatMap((x) => x.issues.map((i) => i.id));
+    const order = table ? this.tableRows.map((r) => r.key) : this.sectionsNow(this.role === "board" || this.layoutInfo().bp === "board" ? "top" : "section").flatMap((x) => x.issues.map((i) => i.id));
     const at = order.indexOf(this.nav.top().id);
     const next = order[at + dir];
     if (at >= 0 && next) { this.nav.replaceTop({ kind: "issue", id: next }); this.nav.board.selection = next; }
@@ -731,7 +768,7 @@ class Pane extends View {
         return states.emptySearch(s, this.filters.q, (_e, cx) => { this.search.set_value(""); this.setFilters({ ...this.filters, q: "" }); cx.notify(); }, (_e, cx) => { this.search.set_value(""); this.setFilters({}); cx.notify(); });
       }
       if (L.bp === "board") {
-        this.rows = boardRows(this.model.sections(this.filters ?? {}, this.sortNow()), new Set()); // j/k walk the sorted columns
+        this.rows = boardRows(this.sectionsNow("top"), new Set()); // j/k walk the sorted columns
         const cols = this.columnItems(), cw = columnWidth(L.w, cols.length);
         return columns(s, cols, {
           widths: cw.widths, lead: cw.lead, width: L.w, scroll: cw.scroll, height: Math.max(80, L.h - o.used),

@@ -45,3 +45,12 @@ test("picks are applied out of render: takePicks hands them to afterRender, neve
   expect(body).toContain("afterRender(cx,");
   expect(body).not.toContain("cx.spawn(");
 });
+
+// The Needs you pulse fades an overlay with gpui's own loop; render must not notify (cx.notify throws there).
+test("kit.js pulse uses loop(\"opacity\") with period 1200 and no cx.notify", () => {
+  const src = readFileSync(join(import.meta.dir, "../../mod/ui/kit.js"), "utf8");
+  const body = /export function pulse\(([\s\S]*?)\n\}/.exec(src)?.[0];
+  expect(body).toBeDefined();
+  expect(body).toMatch(/\.loop\(\s*"opacity"\s*,\s*\{[^}]*period:\s*1200/);
+  expect(body).not.toContain("notify");
+});

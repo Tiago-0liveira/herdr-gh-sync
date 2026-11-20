@@ -73,7 +73,8 @@ export const boardTab = {
 
   tableEl(s, M, cx) {
     const W = M.w - (s.win98 ? 2 : 0); // win98's sunken edge is a 1 px border on each side
-    const tv = tableView(this.model.all(), this.model.meta, { width: W, folds: this.tableFolds(), filters: this.filters ?? {}, selected: this.nav.board.selection, isFresh: (id) => this.model.isFresh(id), sort: this.sortNow(), now: this.now, layout: this.colPreview ?? this.tableLayout() });
+    const runs = this.runsNow();
+    const tv = tableView(this.model.all(), this.model.meta, { width: W, folds: this.tableFolds(), filters: this.filters ?? {}, selected: this.nav.board.selection, isFresh: (id) => this.model.isFresh(id), sort: this.sortNow(), now: this.now, layout: this.colPreview ?? this.tableLayout(), runOf: runs.runOf, first: runs.prefs.needsFirst ? runs.blocked : null });
     this.tableRows = tv.rows;
     this.tableCols = tv.columns;
     return table(s, tv, {
@@ -86,6 +87,9 @@ export const boardTab = {
       onFold: (r, cx) => { this.setTableFolds(toggleFold(this.tableFolds(), r)); cx.notify(); },
       onPick: (id, field, e, cx) => { const i = this.model.issue(id); if (i) this.editField?.(i, field, false, cx); },
       onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx), onNew: (e, cx) => this.newIssue?.(null, cx),
+      reviews: (id) => { const i = this.model.issue(id); return i ? runs.reviewsOf(i) : []; },
+      rowHot: this.rowHot ?? null, onRowHot: (id, cx) => { if (this.rowHot !== id) { this.rowHot = id; cx.notify(); } },
+      onStart: (id, e, cx) => this.startAgent?.(id, e, cx), // Task 11
       syncTip: (r) => { const i = this.model.issue(r.key); return i ? syncTooltip(i, this.now, this.model.sync?.nextCycleAt) : ""; },
     });
   },
@@ -105,6 +109,7 @@ export const boardTab = {
 
   renderBoardTab(cx) {
     const s = style(this.styleOverride);
+    this.runs = null;
     this.styleNow = s;
     this.takePicks(cx);
     const L = this.layoutInfo();
@@ -171,7 +176,7 @@ export const boardTab = {
       return states.emptySearch(s, this.filters.q, (_e, cx) => { this.search.set_value(""); this.setFilters({ ...this.filters, q: "" }); cx.notify(); }, (_e, cx) => { this.search.set_value(""); this.setFilters({}); cx.notify(); });
     }
     if (this.tableEl && this.boardViewKind?.() === "table") return this.tableEl(s, M, cx);
-    this.rows = boardRows(this.model.sections(this.filters ?? {}, this.sortNow()), new Set());
+    this.rows = boardRows(this.sectionsNow("top"), new Set());
     const cols = this.columnItems(), cw = columnWidth(M.w, cols.length, { min: M.detail ? 200 : 220 });
     return columns(s, cols, {
       widths: cw.widths, lead: cw.lead, scroll: cw.scroll, width: M.w, height: Math.max(80, M.h),

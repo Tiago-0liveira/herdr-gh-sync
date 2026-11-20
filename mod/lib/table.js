@@ -39,7 +39,7 @@ export function toggleFold(folds, row) {
  * issues: every issue on the board (insertion order); meta: GET /meta.
  * o: { width (T), folds, filters, selected, extraColumns, isFresh? }
  */
-export function tableView(issues, meta, { width, folds = {}, filters = {}, selected = null, extraColumns = [], isFresh = () => false, sort = BOARD_SORT, now = Date.now(), layout = DEFAULT_LAYOUT, runOf = () => null }) {
+export function tableView(issues, meta, { width, folds = {}, filters = {}, selected = null, extraColumns = [], isFresh = () => false, sort = BOARD_SORT, now = Date.now(), layout = DEFAULT_LAYOUT, runOf = () => null, first = null }) {
   const opts = meta?.fields?.find((f) => f.name === "Status")?.options ?? [];
   const orderMeta = layout.statusDir === "desc" ? statusFlipped(meta) : meta; // order only; colors come from meta
   const rankOpts = orderMeta?.fields?.find((f) => f.name === "Status")?.options ?? [];
@@ -49,7 +49,9 @@ export function tableView(issues, meta, { width, folds = {}, filters = {}, selec
   const order = new Map(board.map((i, n) => [i.id, n]));
   const progress = (i) => { const k = kidsOf(i); return k.length ? { done: k.filter((x) => x.fields.Status === DONE || isClosed(x)).length, total: k.length } : null; };
   const cmp = withinStatus(compareIssues(sort, orderMeta, { progress }), orderMeta); // children too: Status, then the sort
-  const byBoard = (a, b) => cmp(a, b) || order.get(a.id) - order.get(b.id);
+  // first: ids to put at the top of their Status group (Needs you first), others keep the sort.
+  const lead = (a, b) => (first && first.size && a.fields.Status === b.fields.Status ? (first.has(b.id) ? 1 : 0) - (first.has(a.id) ? 1 : 0) : 0);
+  const byBoard = (a, b) => lead(a, b) || cmp(a, b) || order.get(a.id) - order.get(b.id);
   const shown = new Set(board.filter((i) => matchesFilters(i, filters)).map((i) => i.id));
 
   const parentOf = (i) => { const l = i.links.find((x) => x.kind === "parent" && x.to === i.nodeId); return l ? byNode.get(l.from) ?? null : null; };

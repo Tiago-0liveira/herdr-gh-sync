@@ -209,3 +209,11 @@ test("tableView rows carry agent and startable", () => {
   expect(v.rows.find((r) => r.key === "25")).toMatchObject({ agent: null, startable: true });
   expect(tableView(issues, SANDBOX_META, { width: 1200 }).rows[0].agent).toBeNull();
 });
+
+test("first puts the given ids at the top of their Status group and leaves other groups alone", () => {
+  const base = keys(view());
+  const v = view({ first: new Set(["29", "22"]) });
+  expect(keys(v).slice(0, 8)).toEqual(["29", "21", "23", "27", "28", "30", "31", "32"]);
+  expect(keys(v).slice(8, 10)).toEqual(["22", "20"]);
+  expect(keys(v).slice(10)).toEqual(base.slice(10));
+});
