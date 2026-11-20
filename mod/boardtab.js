@@ -32,7 +32,7 @@ export const boardTab = {
   },
 
   tableEl(s, M, cx) {
-    const tv = tableView(this.model.all(), this.model.meta, { width: M.w, folds: this.tableFolds(), filters: this.filters ?? {}, selected: this.nav.board.selection, isFresh: (id) => this.model.isFresh(id) });
+    const tv = tableView(this.model.all(), this.model.meta, { width: M.w, folds: this.tableFolds(), filters: this.filters ?? {}, selected: this.nav.board.selection, isFresh: (id) => this.model.isFresh(id), sort: this.sortNow(), now: this.now });
     this.tableRows = tv.rows;
     return table(s, tv, {
       width: M.w, height: Math.max(80, M.h),
@@ -121,11 +121,11 @@ export const boardTab = {
 
   /** Columns (or the table, Task 6a) at the main area's width. */
   boardMainEl(s, M, cx) {
-    if (isEmptyResult(this.model.sections(this.filters), this.filters)) {
+    if (isEmptyResult(this.model.sections(this.filters, this.sortNow()), this.filters)) {
       return states.emptySearch(s, this.filters.q, (_e, cx) => { this.search.set_value(""); this.setFilters({ ...this.filters, q: "" }); cx.notify(); }, (_e, cx) => { this.search.set_value(""); this.setFilters({}); cx.notify(); });
     }
     if (this.tableEl && this.boardViewKind?.() === "table") return this.tableEl(s, M, cx);
-    this.rows = boardRows(this.model.sections(this.filters ?? {}), new Set());
+    this.rows = boardRows(this.model.sections(this.filters ?? {}, this.sortNow()), new Set());
     const cols = this.columnItems(), cw = columnWidth(M.w, cols.length, { min: M.detail ? 200 : 220 });
     return columns(s, cols, {
       widths: cw.widths, lead: cw.lead, scroll: cw.scroll, width: M.w, height: Math.max(80, M.h),

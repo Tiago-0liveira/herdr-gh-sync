@@ -3,8 +3,9 @@
 import { Input } from "gpui-base";
 import { div, h_flex, v_flex, icon, iconButton, avatar } from "./kit.js";
 import { filterRowH } from "../lib/view.js";
+import { sortButtonEl } from "./sort.js";
 
-/** o: { bp, input, q, buttons (filterButtons()), searchFocused, onFocus, onClearQ, onOpen(kind, e, cx), onClear(kind, cx), tab?, searchW?, wrap?, right? } */
+/** o: { bp, input, q, buttons (filterButtons()), searchFocused, onFocus, onClearQ, onOpen(kind, e, cx), onClear(kind, cx), sort? (sortButton()), onSort(e, cx), onSortClear(cx), tab?, searchW?, wrap?, right? } */
 export function filterBar(s, o) {
   const search = h_flex().id("search").h(28).px(8).gap(6).items_center().rounded(s.rad(7)).border_1().border_color(o.searchFocused ? s.r.inputFocus : s.r.inputBorder)
     .when(Boolean(o.tab), (x) => x.w(o.searchW ?? 320).flex_none()).when(!o.tab, (x) => x.flex_1().min_w(0))
@@ -14,13 +15,15 @@ export function filterBar(s, o) {
     .when(Boolean(o.q), (x) => x.child(iconButton(s, "search-clear", "x", (e, cx) => o.onClearQ(cx), { size: 12, tooltip: "Clear search" })))
     .when(!o.q, (x) => x.child(div().px(4).rounded(s.rad(4)).border_1().border_color(s.r.divider).text_size(s.ts(10.5)).text_color(s.r.sec).child("/")));
   const buttons = filterButtonsRow(s, o.buttons, { h: o.tab ? 28 : 24, onOpen: o.onOpen, onClear: o.onClear });
+  const sortEl = o.sort ? sortButtonEl(s, o.sort, { h: o.tab ? 28 : 24, onOpen: o.onSort, onClear: o.onSortClear }) : null;
   if (o.tab) {
     return h_flex().id("filter-row").flex_none().px(12).pb(8).gap(6).items_center().when(o.wrap, (x) => x.flex_wrap()).when(!o.wrap, (x) => x.h(40))
-      .child(search).children(buttons).child(div().flex_1()).when(Boolean(o.right), (x) => x.child(o.right));
+      .child(search).children(buttons).when(Boolean(sortEl), (x) => x.child(sortEl)).child(div().flex_1()).when(Boolean(o.right), (x) => x.child(o.right));
   }
   return v_flex().flex_none()
     .child(h_flex().px(8).pt(8).pb(6).items_center().flex_none().child(search))
-    .child(h_flex().id("filter-buttons").px(8).pb(6).gap(6).flex_wrap().items_center().flex_none().children(buttons));
+    .child(h_flex().id("filter-buttons").px(8).pb(6).gap(6).flex_wrap().items_center().flex_none().children(buttons)
+      .when(Boolean(sortEl), (x) => x.child(div().flex_1()).child(sortEl)));
 }
 
 /** A label's dot in its GitHub color, with a 1 px input ring so it reads on any background (labels.js has the full rule). */

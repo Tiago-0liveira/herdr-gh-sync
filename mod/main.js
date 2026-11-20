@@ -25,7 +25,7 @@ import * as states from "./ui/states.js";
 import { board } from "./ui/board.js";
 import { columns } from "./ui/columns.js";
 import { filterBar } from "./ui/filters.js";
-import { PopupCopy, FilterPopup, PICK_KEY } from "./ui/popup.js";
+import { PopupCopy, FilterPopup, SortPopup, PICK_KEY } from "./ui/popup.js";
 import { issueBody } from "./ui/issue.js";
 import { commentEl } from "./ui/comments.js";
 import { setLabelColors } from "./ui/label.js";
@@ -33,6 +33,7 @@ import { TextPopup, NewIssueDialog } from "./ui/editors.js";
 import { actions } from "./actions.js";
 import { myAgents, myAgentsHeight } from "./ui/agents.js";
 import { settingsPane } from "./ui/settings.js";
+import { BOARD_SORT, formatSort, parseSort, sortButton, sortMenu, sortMenuHeight } from "./lib/sort.js";
 import { PREFS_KEY, parsePrefs, setPref, timed } from "./lib/settings.js";
 import { VERSION } from "./lib/version.js";
 import { ButtonCopy, tabs, OPEN_KEY } from "./tabs.js";
@@ -48,7 +49,7 @@ class Pane extends View {
     ({ role: this.role, props: this.props } = copyRole(p, props));
     this.handle = cx.focus_handle();
     this.size = { width: 340, height: 800 };
-    if (this.role === "menu") { this.popup = this.props.kind === "text" ? new TextPopup(this.handle) : this.props.menu === "filter" ? new FilterPopup(this.handle) : new PopupCopy(cx, this.handle); return; }
+    if (this.role === "menu") { this.popup = this.props.kind === "text" ? new TextPopup(this.handle) : this.props.menu === "filter" ? new FilterPopup(this.handle) : this.props.menu === "sort" ? new SortPopup(this.handle) : new PopupCopy(cx, this.handle); return; }
     if (this.role === "dialog") { this.popup = new NewIssueDialog(this.handle); return; }
     if (this.role === "button") { this.button = new ButtonCopy(cx); return; }
     this.owner = `${this.role}-${Math.random().toString(36).slice(2, 10)}`;
@@ -115,6 +116,7 @@ class Pane extends View {
       new PopupCopy(null, this.handle, { menu: "cycle", title: "Sync cycle", lines: [["Next", "12:46"]], groups: [] }),
       new TextPopup(this.handle, { menu: "text", kind: "text", title: "Worker", value: "mbp/claude-1", clear: "Clear claim" }),
       new NewIssueDialog(this.handle, { dialog: "new", status: "Ready", statuses: SAMPLE_META.fields[0].options, me: "tiago" }),
+      new SortPopup(this.handle, { menu: "sort", current: "priority:asc" }),
       ...FILTER_KINDS.map((kind) => new FilterPopup(this.handle, { menu: "filter", kind, data: this.filterData(), current: { label: ["bug"], assignee: "jma" } })),
     ];
   }
@@ -205,6 +207,22 @@ class Pane extends View {
 
   doneSeenKey() { return perPerson("doneSeen", this.cfg, this.model.me); }
   filtersKey() { return perPerson("filters", this.cfg, this.model.me); }
+  sortKey() { return perPerson("sort", this.cfg, this.model.me); }
+
+  /** The one sort, per person like the filters; signed out it lives in memory. Unknown values read as board order. */
+  sortNow() { return parseSort(this.model.me ? shared(this.sortKey()) : this.localSort); }
+  setSort(sort) {
+    if (this.model.me) setShared(this.sortKey(), formatSort(sort)); else this.localSort = formatSort(sort);
+  }
+
+  /** ⇧S or the Sort button: the sort menu; its picks come back through applyPick. */
+  openSortMenu(viaKey = false) {
+    const sort = this.sortNow();
+    const menu = sortMenu(sort);
+    const nonce = this.picks.request("sort", null, null, null, { multi: true });
+    openOverlay({ mod: "herdr-gh-sync", ...(viaKey ? { kind: "dialog", modal: false } : { kind: "popup", at: "pointer" }), width: 240, height: sortMenuHeight(menu),
+      props: { menu: "sort", current: formatSort(sort), nonce, owner: this.owner } });
+  }
 
   /** Filters are per person, shared by the docked copy and splits (never localStorage). */
   setFilters(f) {
@@ -227,6 +245,7 @@ class Pane extends View {
 
   async applyPick(pick, cx) {
     if (pick.kind === "filter") { this.setFilters(setFilter(this.filters, pick.value.key, pick.value.value)); return; }
+    if (pick.kind === "sort") { this.setSort(parseSort(pick.value)); return; }
     if (pick.kind === "filters") { this.openFilterMenu(pick.value); return; }
     await this.applyPickAction(pick, cx);
   }
@@ -448,13 +467,14 @@ class Pane extends View {
       onClearQ: (cx) => { this.search.set_value(""); this.setFilters({ ...this.filters, q: "" }); cx.notify(); },
       onOpen: (kind) => this.openFilterMenu(kind),
       onClear: (kind, cx) => { this.setFilters(setFilter(this.filters, kind, null)); cx.notify(); },
+      sort: sortButton(this.sortNow()), onSort: () => this.openSortMenu(), onSortClear: (cx) => { this.setSort(BOARD_SORT); cx.notify(); },
     });
   }
 
   // ------------------------------------------------------------------ board
 
   boardItems(L) {
-    const sections = this.model.sections(this.filters ?? {});
+    const sections = this.model.sections(this.filters ?? {}, this.sortNow());
     const folds = this.nav.board.folds;
     const all = agents();
     const seen = shared(this.doneSeenKey());
@@ -475,11 +495,12 @@ class Pane extends View {
   columnItems() {
     const all = agents(), me = this.model.me, sel = this.nav.board.selection;
     this.expanded ??= new Set();
-    return this.model.sections(this.filters ?? {}).map((sec) => {
-      const cv = columnView(sec, { expanded: this.expanded.has(sec.status) });
+    return this.model.sections(this.filters ?? {}, this.sortNow()).map((sec) => {
+      const sort = this.sortNow();
+      const cv = columnView(sec, { expanded: this.expanded.has(sec.status), sort });
       return { cv, cards: cv.issues.map((i) => {
         const agent = i.claim ? matchAgent(i.claim, all, this.hostnames) : null;
-        return { cv: cardView(i, { bp: "board", now: this.now, agent, progress: this.model.progress(i), fresh: this.model.isFresh(i.id), selected: sel === i.id }),
+        return { cv: cardView(i, { bp: "board", sort, now: this.now, agent, progress: this.model.progress(i), fresh: this.model.isFresh(i.id), selected: sel === i.id }),
           tips: { sync: syncTooltip(i, this.now, this.model.sync?.nextCycleAt), worker: i.claim ? agentTooltip(i.claim, me, agent) : null } };
       }) };
     });
@@ -549,6 +570,7 @@ class Pane extends View {
     if (a === "escape") { if (this.filters?.q) { this.search.set_value(""); this.setFilters({ ...this.filters, q: "" }); } else b.selection = null; return true; }
     if (a === "search") { this.searchOpen = true; this.search.focus(); return true; }
     if (a === "filters") { this.openFilters(true); return true; }
+    if (a === "sortMenu") { this.openSortMenu(true); return true; }
     if (a === "new") { const r = (this.rows ?? []).find((x) => x.key === b.selection); this.newIssue(r?.status ?? null, cx); return true; }
     if (a.startsWith("pick:")) {
       const i = b.selection && this.model.issue(b.selection);
@@ -674,7 +696,7 @@ class Pane extends View {
 
   /** [ and ]: the previous or next issue in the board's current order. */
   step(dir) {
-    const order = this.model.sections(this.filters).flatMap((x) => x.issues.map((i) => i.id));
+    const order = this.model.sections(this.filters, this.sortNow()).flatMap((x) => x.issues.map((i) => i.id));
     const at = order.indexOf(this.nav.top().id);
     const next = order[at + dir];
     if (at >= 0 && next) { this.nav.replaceTop({ kind: "issue", id: next }); this.nav.board.selection = next; }
@@ -699,7 +721,7 @@ class Pane extends View {
       case "refused": return states.refused(s, () => this.login());
       case "unreachable": return states.unreachable(s, this.retryIn != null ? `Reconnecting · next try in ${this.retryIn} s` : "Reconnecting…");
       case "loading": return states.skeleton(s);
-      case "board": if (isEmptyResult(this.model.sections(this.filters), this.filters)) {
+      case "board": if (isEmptyResult(this.model.sections(this.filters, this.sortNow()), this.filters)) {
         return states.emptySearch(s, this.filters.q, (_e, cx) => { this.search.set_value(""); this.setFilters({ ...this.filters, q: "" }); cx.notify(); }, (_e, cx) => { this.search.set_value(""); this.setFilters({}); cx.notify(); });
       }
       if (L.bp === "board") {

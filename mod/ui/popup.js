@@ -49,6 +49,8 @@ import { InputState } from "gpui-base";
 import { props, setShared, closeOverlay } from "herdr";
 import { filterMenu, setFilter } from "../lib/view.js";
 import { filterMenuView } from "./filters.js";
+import { formatSort, parseSort, sortChoice, sortMenu } from "../lib/sort.js";
+import { sortMenuView } from "./sort.js";
 
 export const PICK_KEY = "herdr-gh-sync.pick";
 
@@ -153,5 +155,47 @@ export class FilterPopup {
     const set = this.p.kind === "label" ? (this.current.label ?? []).length > 0 : this.p.kind === "state" ? !!this.current.state && this.current.state !== "all" : !!this.current[this.p.kind];
     return filterMenuView(s, m, { title: TITLE[this.p.kind], set, at: this.st.at, input: this.st.input, handle: this.handle,
       onRow: (row, cx) => this.choose(row, cx), onClear: (cx) => this.clear(cx), onKey: (e, cx) => this.key(e, m.rows, cx) });
+  }
+}
+
+/**
+ * The Sort menu (props.menu === "sort"). p: { current: "key:dir" | "board", nonce, owner, overlay }.
+ * A key keeps the menu open (its default direction applies); a direction or Reset closes it. Picks go back as the value string.
+ */
+export class SortPopup {
+  constructor(handle, p = props() ?? {}) {
+    this.p = p;
+    this.handle = handle;
+    this.seq = 0;
+    this.current = formatSort(parseSort(p.current));
+    this.at = 0;
+    handle?.focus();
+  }
+
+  menu() { return sortMenu(parseSort(this.current)); }
+  rows(m = this.menu()) { return [...m.keys, ...(m.order ?? [])]; }
+
+  choose(row, cx) {
+    const { value, close } = sortChoice(parseSort(this.current), row);
+    setShared(PICK_KEY, { nonce: this.p.nonce, owner: this.p.owner, seq: ++this.seq, value });
+    if (close) { closeOverlay(this.p.overlay); return; }
+    this.current = value;
+    cx?.notify();
+  }
+
+  key(e, cx) {
+    const k = e.keystroke ?? e.key;
+    const rows = this.rows();
+    if (k === "down") this.at = Math.min(rows.length - 1, this.at + 1);
+    else if (k === "up") this.at = Math.max(0, this.at - 1);
+    else if (k === "enter") { if (rows[this.at]) this.choose(rows[this.at], cx); return; }
+    else if (k === "escape") { closeOverlay(this.p.overlay); return; }
+    else return;
+    cx.stop_propagation();
+    cx.notify();
+  }
+
+  render(s) {
+    return sortMenuView(s, this.menu(), { at: this.at, handle: this.handle, onRow: (r, cx) => this.choose(r, cx), onReset: (cx) => this.choose({ kind: "reset" }, cx), onKey: (e, cx) => this.key(e, cx) });
   }
 }

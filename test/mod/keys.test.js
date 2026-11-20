@@ -64,3 +64,8 @@ test("other modifiers don't trigger letter actions", () => {
   expect(on(BOARD, "cmd-n")).toBeNull();
   expect(on(BOARD, "alt-s")).toBeNull();
 });
+
+test("⇧S opens the sort menu; s stays the Status picker", () => {
+  expect(keyAction({ kind: "board" }, { keystroke: "shift-s" })).toBe("sortMenu");
+  expect(keyAction({ kind: "board" }, { keystroke: "s" })).toBe("pick:status");
+});
