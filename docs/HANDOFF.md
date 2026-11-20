@@ -3,7 +3,7 @@
 Start here in a new session. It replaces the very long 19 Nov session.
 
 ## Open first
-1. **Fix the picker bug:** `docs/bugs/2026-11-19-pickers-dont-apply.md`. The Status and Assignees pickers don't apply, and the leading hypothesis is a `setShared`-in-render redraw loop. It has the evidence, what's ruled out, the next steps and the debugging recipes.
+1. **The picker bug:** `docs/bugs/2026-11-19-pickers-dont-apply.md`. Root cause found on 20 Nov: `write()` called `cx.notify()` in the render phase (see the doc). Fixed and verified live (picks reached GitHub at 09:11); not committed yet.
 2. **Decisions waiting for the author** (below). Ask before acting on them.
 
 ## What exists
@@ -69,6 +69,7 @@ Start here in a new session. It replaces the very long 19 Nov session.
 - `h_flex` centers its children, so a column inside it needs `h_full()`, or its scroll area collapses to 0.
 - `on_size_change` reports device px with zoom applied; use `logicalSize`.
 - `writeTextFile` is compare-and-swap (pass `expected`).
+- A `cx.spawn` body runs at once, in the caller's phase, until its first `await`, and `cx.notify()` throws in `render`. Work started from `render` goes through `afterRender` (`mod/lib/nav.js`).
 - `herdr-app check` has a first-render time limit, so keep the check gallery small.
 - `herdr-app do <cmd> '<json>'` runs a command, and `<mod>.<cmd>` reaches only copies that are shown.
 - A tab can hold a mod (`tab.new {mod, props}`), and a mod pane always gets the layout's pane header.

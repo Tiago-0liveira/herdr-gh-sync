@@ -54,6 +54,15 @@ export function createPicks(ownerId) {
   };
 }
 
+/**
+ * Runs work(cx) as a task, out of the render phase, then redraws. A copy sees a pick only when it renders,
+ * but a cx.spawn body runs at once in the caller's phase, and cx.notify() throws in render: write() threw
+ * there before its PATCH (the picker bug, 19 Nov). Any await leaves render; sleep(0) says so plainly.
+ */
+export function afterRender(cx, work) {
+  return cx.spawn(async (cx) => { await cx.sleep(0); await work(cx); cx.notify(); });
+}
+
 // ------------------------------------------------------------------ the stacked board's keyboard rows
 
 export const headerKey = (status) => `§${status ?? ""}`;

@@ -34,3 +34,14 @@ test("openSettings redraws: it takes cx, notifies, and every caller passes cx", 
   const bare = src.flatMap(([f, t]) => t.split("\n").map((l, i) => (/this\.openSettings\(\s*\)/.test(l) ? `${f}:${i + 1}` : null)).filter(Boolean));
   expect(bare).toEqual([]);
 });
+
+// A copy learns of a pick only when it re-renders, so takePicks runs in render. A cx.spawn body runs at
+// once in the render phase, and write()'s cx.notify() threw there before its PATCH: the pickers never
+// applied and "Saving…" stuck (docs/bugs/2026-11-19-pickers-dont-apply.md). Picks go through afterRender.
+test("picks are applied out of render: takePicks hands them to afterRender, never a bare cx.spawn", () => {
+  const src = readFileSync(join(import.meta.dir, "../../mod/main.js"), "utf8");
+  const body = /\n  takePicks\(cx\)\s*\{([\s\S]*?)\n  \}/.exec(src)?.[1];
+  expect(body).toBeDefined();
+  expect(body).toContain("afterRender(cx,");
+  expect(body).not.toContain("cx.spawn(");
+});

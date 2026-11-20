@@ -8,7 +8,7 @@ import { WebSocket } from "websocket";
 import { createApi, parseConfig, AuthError, UnreachableError, configAction } from "./lib/api.js";
 import { createLive, wsUrl } from "./lib/live.js";
 import { createModel } from "./lib/model.js";
-import { createNav, createPicks, boardRows, moveSelection, headerKey, pushErrorToast, copyRole, commandAction } from "./lib/nav.js";
+import { createNav, createPicks, afterRender, boardRows, moveSelection, headerKey, pushErrorToast, copyRole, commandAction } from "./lib/nav.js";
 import { keyAction } from "./lib/keys.js";
 import { matchAgent, agentTooltip, myAgentsView } from "./lib/agents.js";
 import { breakpoint, heightMode, logicalSize, columns as columnWidth, screenBreakpoint } from "./lib/layout.js";
@@ -222,7 +222,7 @@ class Pane extends View {
 
   takePicks(cx) {
     const pick = this.picks.accept(shared(PICK_KEY));
-    if (pick) cx.spawn(async (cx) => { await this.applyPick(pick, cx); cx.notify(); });
+    if (pick) afterRender(cx, (cx) => this.applyPick(pick, cx));
   }
 
   async applyPick(pick, cx) {

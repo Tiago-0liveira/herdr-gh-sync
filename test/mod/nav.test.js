@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createNav, createPicks, copyRole, commandAction, openAction } from "../../mod/lib/nav.js";
+import { createNav, createPicks, afterRender, copyRole, commandAction, openAction } from "../../mod/lib/nav.js";
 import { issueView } from "../../mod/lib/view.js";
 import { hubIssue } from "./fixtures.js";
 
@@ -69,6 +69,39 @@ test("a pick result is applied once, only by the copy that asked", () => {
 test("nonces are unique per request", () => {
   const p = createPicks("a");
   expect(p.request("status", "1", 1, "Status")).not.toBe(p.request("status", "1", 1, "Status"));
+});
+
+// Herdr's phase rules, measured live on 20 Nov (a probe mod opened with mod.open): a cx.spawn body runs at
+// once, still in the caller's phase, until its first await; cx.notify() throws in the render phase; after
+// any await (null, cx.sleep(0)) the body is in the task phase and may notify.
+function fakeHerdr() {
+  const h = { phase: "none", notified: 0, task: null };
+  const cx = {
+    notify() { if (h.phase === "render") throw new Error("cx.notify() is not allowed during the `render` phase"); h.notified++; },
+    spawn(body) { h.task = Promise.resolve(body(cx)); return {}; }, // calls body at once and adopts its promise
+    sleep: (ms = 0) => new Promise((r) => setTimeout(r, ms)),
+  };
+  h.render = (fn) => { h.phase = "render"; try { fn(cx); } finally { h.phase = "task"; } };
+  return h;
+}
+
+test("the fake matches Herdr: a spawn started in render that notifies before its first await rejects", async () => {
+  const h = fakeHerdr();
+  h.render((cx) => cx.spawn(async (cx) => { cx.notify(); }));
+  await expect(h.task).rejects.toThrow("not allowed during the `render` phase");
+  expect(h.notified).toBe(0);
+});
+
+// The picker bug (docs/bugs/2026-11-19-pickers-dont-apply.md): takePicks spawned applyPick from render, so
+// write() reached `this.saving = true; cx.notify()` in the render phase and threw before its PATCH.
+test("afterRender runs the work out of the render phase, so it can notify, then redraws once", async () => {
+  const h = fakeHerdr();
+  const phases = [];
+  h.render((cx) => afterRender(cx, async (cx) => { phases.push(h.phase); cx.notify(); }));
+  expect(phases).toEqual([]); // nothing of the work ran while rendering
+  await h.task;
+  expect(phases).toEqual(["task"]);
+  expect(h.notified).toBe(2); // the work's own notify, then afterRender's redraw
 });
 
 import { boardRows, moveSelection, headerKey } from "../../mod/lib/nav.js";

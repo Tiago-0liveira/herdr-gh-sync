@@ -1,6 +1,30 @@
 # Bug: field pickers don't apply (Status, Assignees, …)
 
-Found 19 Nov 2026, still **open**. It happens in the right panel and in the Issue board tab, and it survives a full Herdr restart.
+Found 19 Nov 2026. **Fixed on 20 Nov.** Live check: Assignees and Status picks on #29 and #12 (09:07–09:08) reached the hub and were pushed to GitHub by the 09:11 cycle. It happens in the right panel and in the Issue board tab, and it survives a full Herdr restart.
+
+## Root cause (20 Nov)
+- **Not a redraw loop.** A copy learns of a pick only when it re-renders, so `takePicks()` runs inside `render()`. It did `cx.spawn(async (cx) => { await this.applyPick(pick, cx); … })`.
+- **Herdr runs a spawn body at once, still in the caller's phase, until its first `await`.** The typings say so ("Calls `body(cx)` and adopts the promise"), and a probe confirmed it live.
+- So `applyPick → applyPickAction → write()` reached `this.saving = true; cx.notify();` in the **render** phase. `cx.notify()` throws there ("cx.notify() is not allowed during the `render` phase"). `write()` rejected before `api.patch`, the hub got nothing, and `saving` was never reset, hence "Saving…" for good.
+- **Comments worked** because `sendComment` runs from a click handler. **Filters worked** because the filter branch doesn't notify before its first `await`.
+- No field PATCH from the pane had ever reached this hub: its `changes` table held only the 17:44 comment. So the pickers had probably never worked live, and the 17:35–17:45 commits weren't the cause.
+
+**Evidence (a live probe mod opened with `mod.open`, 20 Nov):**
+
+| Where | `cx.phase()` | `cx.notify()` |
+| --- | --- | --- |
+| spawn body started in render, before any `await` | `render` | throws |
+| after `await null` | `task` | ok |
+| after `await cx.sleep(0)` | `task` | ok |
+| inside `cx.timer.after(0)` | `task` | ok |
+
+**Fix:** `afterRender(cx, work)` in `mod/lib/nav.js` spawns `work` after `await cx.sleep(0)` and then redraws; `takePicks` uses it.
+- `test/mod/nav.test.js` holds a fake `cx` with Herdr's phase rule. It pins the platform fact and checks that `afterRender` runs its work outside render.
+- `test/mod/gpui-usage.test.js` checks that `takePicks` never uses a bare `cx.spawn`.
+
+**Not explained by this:** the raised CPU and the debug logger going quiet on 19 Nov. Re-check both once the pickers work. The live reloads of the installed copy, which kill the old build's async contexts, may account for the logger.
+
+The 19 Nov investigation follows, unchanged.
 
 ## Symptom
 - Open an issue's Status or Assignees picker: the popup opens and lists the right options.
