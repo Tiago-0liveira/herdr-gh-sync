@@ -371,8 +371,8 @@ matched to a claim.
 - **Data through shared state.** The copy can't import from `mod/`, so the pane
   publishes `setShared("herdr-gh-sync.runs", { "<agent address>": { issue, title, step,
   label, index, total, round } })` for its own claims that match a live agent.
-  It publishes outside render (after a live event or a claim change, through
-  `afterRender`), because a write during render caused the picker bug.
+  It publishes outside render (after a live event or a claim change, from a
+  `cx.spawn` that first does `await sleep(0)`), because a write during render caused the picker bug.
   `test/mod-agents` checks the key name and shape against `mod/lib`, the way
   `test/mod-header` does.
 - **With no pane running,** the key is stale or missing. The copy then shows no
@@ -410,6 +410,10 @@ These changed how a part is built, or settled something the spec left open.
   scope.
 - **The shared key is `herdr-gh-sync.runs`**, like the other `herdr-gh-sync.*`
   keys (the spec first wrote `hgs.runs`).
+- **Runs are published from a `cx.spawn`, not `afterRender`.** The spawn does
+  `await sleep(0)` first, so the write happens after its first await, outside
+  render. A `cx.spawn` body runs at once in the caller's phase until that await.
+  `afterRender` ends with a notify, which would re-render and loop.
 - **Reviewers are matched by terminal name**, `review-<reviewer>-<id>[-r<round>]`.
   `hc ls --all --json` has no labels or exit codes, so the pane reads a finished
   reviewer's exit code once with `hc get`. The labels are still set.
