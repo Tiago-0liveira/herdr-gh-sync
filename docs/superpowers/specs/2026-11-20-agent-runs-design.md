@@ -286,23 +286,34 @@ Use hgs, not gh, for every issue action (show, edit, comment, link, status).
 - **Progress bar.** A thin bar of `total` segments, the first `index` filled in
   `working`, with "6/11 Implement" (and "· round 2" when round > 1). Where it
   goes:
-  - **Board card:** a line under the title.
-  - **Sidebar list row:** the same line under the row's title line.
-  - **Table:** a new movable, resizable, sortable column "Progress", added to
-    `mod/lib/columns.js`. It sorts by index, then round.
-  - **Issue view:** a "Progress" row in the fields, read-only, which also shows
-    the last step after the agent has stopped.
+  - **Board card:** a third line with a 3 px bar and the step.
+  - **Panel list row:** the row stays 52 px. A 2 px bar lies along its bottom
+    edge, in the 7 px padding, from the title's left edge to the right padding.
+    Line 2 gets the step after the Worker chip ("2/11 Design").
+  - **Table:** a new movable, resizable, sortable column **Agent** (id `agent`;
+    `progress` is already the Sub-issues column in `mod/lib/columns.js`). Default
+    width 200: "6/11", 11 segments 4 px high and 66 px wide, then the step name.
+    It sorts by index, then round. On a Ready, unclaimed row, the cell holds a
+    quiet "Start" button, shown on hover and on the selected row.
+  - **Issue view:** a "Progress" row in the fields, read-only, with who set it
+    and when. After the agent has stopped it shows "Stopped at 8/11 Verify · no
+    live agent", dimmed.
   - **My agents:** each row adds the step label.
+  - **Colour:** agent steps use `working` (amber), so they never look like the
+    Sub-issues bar (purple, `ansi5`).
 - **Needs you (local).** When `matchAgent` gives `status === "blocked"` for an
   issue's lead:
   - The card or row gets a 1.5 px `blocked` border pulsing with `loop()`
-    (opacity, about 1.2 s period) and a "Needs you" pill, the same element as
-    the `agents` mod's.
+    (opacity 100 → 25 → 100 % every 1.2 s, held at 100 % with reduced motion)
+    and a "Needs you" pill, the same element as the `agents` mod's. The bar and
+    the Worker chip turn `blocked` too.
   - Only your own agents pulse.
   - It stops the moment Herdr's state changes.
 - **"Needs you first."** A toggle in the filter row, saved in the pane prefs
-  (`mod/lib/settings.js`). It puts blocked issues at the top of each board
-  column, the table and the sidebar list, keeping the chosen sort below them.
+  (`mod/lib/settings.js`), with the count on it. It puts blocked issues at the
+  top of each board column and the table, keeping the chosen sort below them.
+  In the panel list they get their own "Needs you" section above the Status
+  sections.
   - **My call:** the Issues button's "Needs you" count adds these agents to the
     sync errors it already counts, since both mean "you are needed".
 - **Reviewers.** From Herdr's terminals with label `hgs.issue=<id>` and
@@ -314,15 +325,18 @@ Use hgs, not gh, for every issue action (show, edit, comment, link, status).
   - **Click:** a live terminal opens with `terminal.peek`. A finished one opens
     its `hc read` output in a popup. When a review has several rounds, the latest
     is shown.
-  - **Where:** under the progress bar on the board, the sidebar row and the issue
-    view, and in a "Reviews" column in the table (not shown by default).
+  - **Where:** on line 2 of the panel row, under the progress line on board
+    cards, in the issue view's "Reviews" row (round, PR, finish time), and in an
+    optional "Reviews" table column (off by default, added from +).
   - **Finished terminals:** `terminals()` may list only live ones (it mirrors
     `hc ls --json`). If so, the pane reads finished reviewers with
     `exec("hc", ["ls", "--all", "--json"])`, and only while some claimed issue
     is In review. The builder checks which.
 - **Start button.**
-  - **Where:** on Ready, unclaimed issues, in the issue view header ("Start with
-    agent") and in the row menu.
+  - **Where:** on Ready, unclaimed issues: the issue view header ("Start with
+    agent", the solid button), the row menu (first item, key `s`, with a
+    subtitle "claude · lead-7 · new tab, this Space"), and the Table's Agent
+    cell.
   - **Click:** runs `hgs launch <id> --focus`. An error shows as a toast.
   - **Hidden:** when settings have no `launch.program`; the menu item links to
     Settings instead.
@@ -333,6 +347,8 @@ Use hgs, not gh, for every issue action (show, edit, comment, link, status).
   - the review prompt. There is no reviewer list editor while Claude is the only
     reviewer.
   - Each is saved through `hgs config set`.
+  - The pane options gain "Show issue progress in Herdr's Agents sidebar", on by
+    default (§7b). This one is a pane pref in shared state, not `config.json`.
 
 ### 7b. Herdr's Agents sidebar (the author's addition at approval)
 
@@ -362,13 +378,24 @@ matched to a claim.
   `test/mod-header` does.
 - **With no pane running,** the key is stale or missing. The copy then shows no
   bars, and the pane clears the key when it closes.
+- **A toggle, on by default** (the author's call on 20 Nov). It is a switch in
+  our pane's Settings view, "Show issue progress in Herdr's Agents sidebar".
+  Herdr's own Settings window can't hold mod options: its sections are fixed,
+  and `settings()` only carries Herdr's keys.
+  - It is stored as `sidebarProgress` (default `true`) in the pane prefs
+    (`parsePrefs` in `mod/lib/settings.js`, shared key `herdr-gh-sync.prefs`).
+  - The `hgs-agents` copy reads that same key live. Off means no bars, and rows
+    exactly as Herdr draws them.
 
 ### 8. Design canvas
 
-The bar, the pulse, the review chips, the Progress column and the settings
-section get artboards in the existing canvas
-(https://claude.ai/artifact/DPzadWx9ZWaexxdyV2VdLU), beside the v2 column, before
-the pane work starts.
+Two artboards in the existing canvas
+(https://claude.ai/artifact/DPzadWx9ZWaexxdyV2VdLU), under v2.4:
+
+- `#artboard-V2AgentSidebar`: Herdr's Agents sidebar, comparing 30 px and
+  34 px rows, the paper theme, and a row's anatomy at 3×.
+- `#artboard-V2AgentRuns`: the panel rows, the row menu, the pulse, board cards,
+  the Agent column, the issue view and the settings section.
 
 ## Acceptance criteria
 
@@ -401,12 +428,14 @@ the pane work starts.
       changes, and never pulses for another person's agent.
 - [ ] "Needs you first" puts blocked issues first in each board column, the table
       and the sidebar list, and keeps the chosen sort below them.
-- [ ] The Table's Progress column sorts by step, then round, and can be moved
+- [ ] The Table's Agent column sorts by step, then round, and can be moved
       and resized like the others.
 - [ ] In Herdr's Agents sidebar (the `hgs-agents` copy), a lead working on a
       claimed issue shows the slim bar under its name within 2 seconds of
       `hgs step`. Agents without a claim show none, and row height is unchanged
-      from Herdr's.
+      from Herdr's. Turning "Show issue progress in Herdr's Agents sidebar" off
+      in the pane's Settings removes every bar at once. It is on in a fresh
+      install.
 
 ## Left to the builder
 
