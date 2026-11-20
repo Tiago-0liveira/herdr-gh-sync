@@ -360,8 +360,8 @@ matched to a claim.
   3 px under the name inside those 30 px, spanning the name column. The same
   `index`/`total` segments as §7: `working` fill, a faint track, and `blocked`
   fill while the agent needs you. The tooltip reads
-  "#24 Add slugify · 6/11 Implement · round 2". The canvas compares this with a
-  34 px row, and the author picks.
+  "#24 Add slugify · 6/11 Implement · round 2". The author picked this (option A
+  on the canvas) over 34 px rows on 20 Nov.
 - **A copy of the `agents` mod.** Herdr's shipped mods are read-only, so this is
   a copy, as `hgs-pane` copies `pane`:
   - `mod-agents/`, cloned with `mod.clone` and installed as `mods/hgs-agents`
