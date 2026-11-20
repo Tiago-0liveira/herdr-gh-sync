@@ -1,7 +1,7 @@
 // hgs launch: a git worktree per issue and a Herdr tab running the configured agent. Every external command goes through the injected Runner.
 import { dirname } from "node:path";
 import type { HubIssue } from "../shared/types.ts";
-import { DEFAULT_BASE, DEFAULT_CLAIM_NAME, DEFAULT_START_PROMPT, branchName, claimName, fill, type LaunchConfig } from "../shared/agent-runs.ts";
+import { DEFAULT_BASE, DEFAULT_CLAIM_NAME, DEFAULT_START_PROMPT, branchName, claimName, fill, reviewTerminalName, type LaunchConfig, type Reviewer } from "../shared/agent-runs.ts";
 
 export type Runner = (cmd: string, args: string[], opts?: { cwd?: string }) => Promise<{ code: number; stdout: string; stderr: string }>;
 
@@ -53,4 +53,43 @@ export async function launch(o: LaunchOpts): Promise<{ tab: string; worktree: st
   const payload = { name, folder: worktree, argv: cfg.argv, task, focus: o.focus, ...(space ? { space } : {}) };
   const tab = (await ok("herdr-app", ["do", "tab.new", JSON.stringify(payload)])).stdout.trim();
   return { tab, worktree, branch, reused };
+}
+
+async function ok(run: Runner, cmd: string, args: string[]) {
+  const r = await run(cmd, args);
+  if (r.code !== 0) throw new Error(`${[cmd, ...args.slice(0, 4)].join(" ")} failed: ${r.stderr.trim() || `exit ${r.code}`}`);
+  return r;
+}
+
+export interface ReviewOpts { issue: HubIssue; repo: string; pr: number; reviewers: Reviewer[]; prompt: string; terminal: string; run: Runner }
+
+export async function review(o: ReviewOpts): Promise<{ terminals: string[] }> {
+  const { issue } = o;
+  const n = issue.number ? String(issue.number) : issue.id;
+  const round = issue.progress?.step === "review" ? issue.progress.round : 1;
+  const text = fill(o.prompt, { pr: `#${o.pr}`, n, title: String(issue.fields.title ?? ""), url: issueUrl(o.repo, issue) });
+  const terminals: string[] = [];
+  for (const rv of o.reviewers) {
+    const name = reviewTerminalName(rv.name, issue.id, round);
+    const argv = rv.argv.map((a) => fill(a, { prompt: text }));
+    await ok(o.run, "hc", ["run", "--bg", "--parent", o.terminal, "--outlive-parent", "--no-notify", "--label", `hgs.issue=${issue.id}`, "--label", `hgs.review=${rv.name}`, "--name", name, "--", ...argv]);
+    terminals.push(name);
+  }
+  return { terminals };
+}
+
+export async function cleanWorktree(o: { issue: HubIssue; cwd: string; run: Runner }): Promise<{ removed: string | null; branchDeleted: boolean }> {
+  const { run } = o;
+  const common = (await ok(run, "git", ["-C", o.cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"])).stdout.trim();
+  const main = dirname(common);
+  const prefix = `${o.issue.number ?? o.issue.id.toLowerCase()}-`;
+  let path: string | null = null, branch: string | null = null, cur: string | null = null;
+  for (const l of (await ok(run, "git", ["-C", main, "worktree", "list", "--porcelain"])).stdout.split("\n")) {
+    if (l.startsWith("worktree ")) cur = l.slice(9);
+    else if (l.startsWith("branch refs/heads/") && cur?.startsWith(`${main}/worktrees/`) && l.slice(18).startsWith(prefix)) { path = cur; branch = l.slice(18); break; }
+  }
+  if (!path || !branch) return { removed: null, branchDeleted: false };
+  await ok(run, "git", ["-C", main, "worktree", "remove", path]);
+  const d = await run("git", ["-C", main, "branch", "-d", branch]);
+  return { removed: path, branchDeleted: d.code === 0 };
 }

@@ -1,9 +1,9 @@
 import type { FieldMap, HubIssue } from "../shared/types.ts";
 import { UsageError } from "../shared/errors.ts";
 import type { ClientConfig } from "../shared/config.ts";
-import { DEFAULT_BASE, DEFAULT_CLAIM_NAME, DEFAULT_REVIEW_PROMPT, DEFAULT_START_PROMPT } from "../shared/agent-runs.ts";
+import { DEFAULT_BASE, DEFAULT_REVIEWERS, DEFAULT_CLAIM_NAME, DEFAULT_REVIEW_PROMPT, DEFAULT_START_PROMPT } from "../shared/agent-runs.ts";
 import { HubClient, type LinkKindArg } from "./client.ts";
-import { launch, type Runner } from "./launch.ts";
+import { cleanWorktree, launch, review, type Runner } from "./launch.ts";
 
 export interface Args { pos: string[]; flags: Map<string, string[]>; bools: Set<string> }
 export interface Ctx {
@@ -198,8 +198,31 @@ export const COMMANDS: Record<string, (ctx: Ctx, a: Args) => Promise<number>> = 
     show(ctx, i, () => `${i.number ? `#${i.number}` : i.id}${p ? ` → ${p.index}/${p.total} ${p.label}${p.round > 1 ? ` · round ${p.round}` : ""}` : ""}`);
     return 0;
   },
+  async review(ctx, a) {
+    if (!ctx.env.terminal) throw new UsageError("run hgs review from the lead's terminal");
+    const pr = one(a, "--pr");
+    if (!pr || !/^[1-9]\d*$/.test(pr)) throw new UsageError("review <id> --pr <n>");
+    const c = ctx.client();
+    const issue = await c.show(need(a.pos[1], "<id>"));
+    const repo = String((await c.meta()).repo ?? "");
+    const cfg = ctx.config.load();
+    const r = await review({ issue, repo, pr: Number(pr), reviewers: cfg.reviewers ?? DEFAULT_REVIEWERS, prompt: cfg.reviewPrompt ?? DEFAULT_REVIEW_PROMPT, terminal: ctx.env.terminal, run: ctx.run });
+    show(ctx, r, () => `started ${r.terminals.join(", ")}`);
+    return 0;
+  },
   async stop(ctx, a) {
-    const i = await ctx.client().stop(need(a.pos[1], "<id>"));
+    const id = need(a.pos[1], "<id>");
+    if (a.bools.has("--clean")) {
+      try {
+        const issue = await ctx.client().show(id);
+        const c = await cleanWorktree({ issue, cwd: ctx.env.cwd, run: ctx.run });
+        if (c.removed) ctx.out(c.branchDeleted ? `removed ${c.removed}` : `removed ${c.removed}\nkept branch: not merged yet`);
+      } catch (e) {
+        ctx.out(`cleanup failed, claim kept: ${(e as Error).message}`);
+        return 1;
+      }
+    }
+    const i = await ctx.client().stop(id);
     show(ctx, i, () => `stopped ${i.number ? `#${i.number}` : i.id}`);
     return 0;
   },
@@ -241,7 +264,8 @@ export const USAGE = `usage: hgs <command> [--json]
   show <id>                      new --title <t> [--body --status --priority --size --estimate --label --assignee]
   edit <id> [--title --body --status --priority --size --estimate --state --reason --label+ --label- --assignee+ --assignee- --version]
   comment <id> <text>            link <id> --blocked-by|--relates-to|--parent|--sub <id> [--remove]
-  start <id> [--agent <name>] [--force]   launch <id> [--focus] [--cwd <path>]   stop <id>
+  start <id> [--agent <name>] [--force]   launch <id> [--focus] [--cwd <path>]   stop <id> [--clean]
+  review <id> --pr <n>
   step <id> <step> [--round <n>]
   events [--since <seq>]         sync status | sync run [--dry-run] [--force]
   user add <name> --role <role> [--owner <name>]`;

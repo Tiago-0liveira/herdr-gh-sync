@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { launch } from "../../src/cli/launch.ts";
+import { cleanWorktree, launch, review } from "../../src/cli/launch.ts";
+import { DEFAULT_REVIEWERS, DEFAULT_REVIEW_PROMPT } from "../../src/shared/agent-runs.ts";
 import { COMMANDS, parseArgs, type Ctx } from "../../src/cli/commands.ts";
 
 const M = "/r/sandbox"; // main checkout
@@ -9,6 +10,7 @@ function fake(over: Record<string, { code?: number; stdout?: string; stderr?: st
   const calls: string[][] = [];
   const answers: Record<string, { code?: number; stdout?: string; stderr?: string }> = {
     "git -C /r/sandbox/worktrees/7-x rev-parse --path-format=absolute --git-common-dir": { stdout: `${M}/.git\n` },
+    "git -C /r/sandbox/worktrees/24-add-slugify-text rev-parse --path-format=absolute --git-common-dir": { stdout: `${M}/.git\n` },
     "git -C /r/sandbox rev-parse --path-format=absolute --git-common-dir": { stdout: `${M}/.git\n` },
     "git -C /r/sandbox check-ignore -q worktrees/": { code: 0 },
     "git -C /r/sandbox worktree list --porcelain": { stdout: `worktree ${M}\nHEAD abc\nbranch refs/heads/main\n` },
@@ -75,4 +77,49 @@ test("the hgs launch command reads --cwd, the issue and meta.repo, and --json pr
   } as unknown as Ctx;
   expect(await COMMANDS.launch!(ctx, parseArgs(["launch", "24", "--cwd", M, "--json"]))).toBe(0);
   expect(JSON.parse(out[0]!)).toMatchObject({ worktree: `${M}/worktrees/24-add-slugify-text`, branch: "24-add-slugify-text" });
+});
+
+const wt = `${M}/worktrees/24-add-slugify-text`;
+const rv = (i: any) => review({ issue: i, repo: "o/sandbox", pr: 61, reviewers: DEFAULT_REVIEWERS, prompt: DEFAULT_REVIEW_PROMPT, terminal: "t11", run: fake().run });
+test("review starts one claude -p terminal under the lead that outlives it", async () => {
+  const f = fake();
+  const r = await review({ issue: { ...issue, id: "31", number: 31, fields: { title: "wordCount counts CRLF twice" } }, repo: "o/sandbox", pr: 61, reviewers: DEFAULT_REVIEWERS, prompt: DEFAULT_REVIEW_PROMPT, terminal: "t11", run: f.run });
+  const c = f.calls[0]!;
+  expect(c.slice(0, 16)).toEqual(["hc", "run", "--bg", "--parent", "t11", "--outlive-parent", "--no-notify", "--label", "hgs.issue=31", "--label", "hgs.review=Claude", "--name", "review-claude-31", "--", "claude", "-p"]);
+  expect(c[16]).toContain("Review PR #61 for issue #31");
+  expect(r.terminals).toEqual(["review-claude-31"]);
+});
+test("a second review round names the terminal -r2", async () => {
+  expect((await rv({ ...issue, id: "31", number: 31, progress: { step: "review", round: 2 } })).terminals).toEqual(["review-claude-31-r2"]);
+});
+test("review names a hub-born issue's terminal review-claude-l-3", async () => {
+  expect((await rv({ ...issue, id: "L-3", number: null })).terminals).toEqual(["review-claude-l-3"]);
+});
+test("cleanWorktree removes the issue's worktree and deletes its merged branch", async () => {
+  const f = fake({ "git -C /r/sandbox worktree list --porcelain": { stdout: `worktree ${M}\n\nworktree ${wt}\nbranch refs/heads/24-add-slugify-text\n` } });
+  const r = await cleanWorktree({ issue, cwd: wt, run: f.run });
+  expect(f.calls).toContainEqual(["git", "-C", M, "worktree", "remove", wt]);
+  expect(f.calls).toContainEqual(["git", "-C", M, "branch", "-d", "24-add-slugify-text"]);
+  expect(r).toEqual({ removed: wt, branchDeleted: true });
+});
+test("cleanWorktree refuses a worktree with uncommitted changes and keeps the branch", async () => {
+  const f = fake({ "git -C /r/sandbox worktree list --porcelain": { stdout: `worktree ${wt}\nbranch refs/heads/24-add-slugify-text\n` }, [`git -C ${M} worktree remove`]: { code: 128, stderr: "contains modified or untracked files" } });
+  await expect(cleanWorktree({ issue, cwd: M, run: f.run })).rejects.toThrow("contains modified or untracked files");
+  expect(f.calls.some((c) => c.includes("-d"))).toBe(false);
+});
+test("cleanWorktree finds the worktree by number even after a title change", async () => {
+  const old = `${M}/worktrees/24-old-title`;
+  const f = fake({ "git -C /r/sandbox worktree list --porcelain": { stdout: `worktree ${M}\n\nworktree ${old}\nbranch refs/heads/24-old-title\n` } });
+  expect((await cleanWorktree({ issue, cwd: M, run: f.run })).removed).toBe(old);
+});
+test("hgs stop --clean leaves the claim when cleanup fails", async () => {
+  const f = fake({ "git -C /r/sandbox worktree list --porcelain": { stdout: `worktree ${wt}\nbranch refs/heads/24-add-slugify-text\n` }, [`git -C ${M} worktree remove`]: { code: 128, stderr: "contains modified" } });
+  let stopped = false; const out: string[] = [];
+  const ctx = { json: false, out: (s: string) => out.push(s), client: () => ({ show: async () => issue, stop: async () => { stopped = true; return issue; } }), run: f.run, env: { agent: null, host: null, terminal: null, cwd: M } } as unknown as Ctx;
+  expect(await COMMANDS.stop!(ctx, parseArgs(["stop", "24", "--clean"]))).toBe(1);
+  expect(stopped).toBe(false);
+});
+test("hgs review needs the lead's terminal", async () => {
+  const ctx = { env: { terminal: null } } as unknown as Ctx;
+  await expect(COMMANDS.review!(ctx, parseArgs(["review", "24", "--pr", "5"]))).rejects.toThrow("from the lead's terminal");
 });
