@@ -34,6 +34,8 @@ function openStore(cfg: HubConfig): Store {
   if (cfg.dbPath !== ":memory:") mkdirSync(dirname(cfg.dbPath), { recursive: true });
   const store = new Store(cfg.dbPath);
   store.meta.set("repo", cfg.repo);
+  if (cfg.assignees) store.meta.set("assignees", JSON.stringify(cfg.assignees)); else store.meta.set("assignees", null);
+  if (cfg.steps) store.meta.set("steps", JSON.stringify(cfg.steps)); else store.meta.set("steps", null);
   return store;
 }
 

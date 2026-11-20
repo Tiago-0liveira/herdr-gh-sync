@@ -59,7 +59,7 @@ export async function runCycle(deps: CycleDeps, opts: { force?: boolean; dryRun?
   };
   const publish = (type: "issue.updated" | "issue.created" | "comment.created" | "comment.updated" | "comment.deleted", id: string, by: string | null = null) => {
     const issue = store.getIssue(id);
-    if (issue) deps.events.publish(type, { issue: issue as unknown as Json, by });
+    if (issue) deps.events.publish(type, { issue: store.view(issue) as unknown as Json, by });
   };
 
   // 1. Budget
@@ -267,6 +267,7 @@ export function pullOne(deps: Pick<CycleDeps, "store" | "hubLogin">, s: GhIssue,
       return null; // its pending create finishes the job
     }
     if (!s.itemId) return null; // not on the board
+    if (!store.inScope(s.assignees)) return null; // assigned to someone outside the scope
     const created = store.upsertFromGitHub(s, { asBase: true });
     report.pulled++;
     log({ dir: "pull", issue: created.id, field: "create" });

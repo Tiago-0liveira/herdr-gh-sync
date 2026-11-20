@@ -2,10 +2,11 @@
 // Paths are passed in: only the two main.ts files read the environment.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { Step } from "./types.ts";
 import { ScopeError, ValidationError } from "./errors.ts";
 
 export interface ClientConfig { hubUrl?: string; token?: string }
-export interface HubConfig { repo: string; repoId: string; projectId: string; port: number; dbPath: string; intervalMs: number }
+export interface HubConfig { repo: string; repoId: string; projectId: string; port: number; dbPath: string; intervalMs: number; assignees: string[] | null; steps: Step[] | null }
 
 export const DEFAULT_PORT = 7417;
 export const DEFAULT_INTERVAL_MS = 300_000;
@@ -34,14 +35,37 @@ export function saveClientConfig(path: string, patch: ClientConfig): ClientConfi
   return next;
 }
 
+const STEP_ID = /^[a-z][a-z0-9-]{0,20}$/;
+
+function parseAssignees(v: unknown): string[] | null {
+  if (v === undefined) return null;
+  if (!Array.isArray(v) || !v.every((x) => typeof x === "string" && x !== "")) throw new ValidationError("hub.json assignees must be a list of GitHub logins", { field: "assignees" });
+  return v.length ? (v as string[]) : null; // an empty list means no scope
+}
+
+function parseSteps(v: unknown): Step[] | null {
+  if (v === undefined) return null;
+  if (!Array.isArray(v) || !v.length) throw new ValidationError("hub.json steps must be a non-empty list of { id, label }", { field: "steps" });
+  const seen = new Set<string>();
+  return v.map((s) => {
+    const id = (s as Step)?.id, label = (s as Step)?.label;
+    if (typeof id !== "string" || !STEP_ID.test(id)) throw new ValidationError("a step id must match ^[a-z][a-z0-9-]{0,20}$", { field: "steps" });
+    if (typeof label !== "string" || label.trim() === "") throw new ValidationError("a step label must be a non-empty string", { field: "steps" });
+    if (seen.has(id)) throw new ValidationError(`duplicate step id ${id}`, { field: "steps" });
+    seen.add(id);
+    return { id, label };
+  });
+}
+
 export function loadHubConfig(path: string, home: string): HubConfig {
   if (!existsSync(path)) throw new ValidationError(`hub config not found: ${path}`);
-  const raw = JSON.parse(readFileSync(path, "utf8")) as Partial<HubConfig>;
+  const raw = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown> & Partial<HubConfig>;
   if (!raw.repo || !raw.repoId || !raw.projectId) throw new ScopeError(`${path} must name repo, repoId and projectId`);
   return {
     repo: raw.repo, repoId: raw.repoId, projectId: raw.projectId,
     port: raw.port ?? DEFAULT_PORT,
     dbPath: raw.dbPath ?? join(home, ".local", "share", "herdr-gh-sync", "hub.sqlite"),
     intervalMs: raw.intervalMs ?? DEFAULT_INTERVAL_MS,
+    assignees: parseAssignees(raw.assignees), steps: parseSteps(raw.steps),
   };
 }

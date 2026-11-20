@@ -73,9 +73,11 @@ export async function initHub(deps: { store: Store; gh: GitHubClient; repo?: str
   const createdFields = await refreshBoardMeta(store, gh, { createMissing: true });
   const { snaps, seen } = await readAll(gh);
   const links = new Set<string>();
-  let comments = 0;
+  let comments = 0, imported = 0;
   store.tx(() => {
     for (const s of snaps) {
+      if (!store.inScope(s.assignees)) continue;
+      imported++;
       if (!store.meta.get("repo")) store.meta.set("repo", deps.repo ?? s.repo);
       const i = store.upsertFromGitHub(s, { asBase: true });
       store.setSeen(i.id, seen.get(s.nodeId)!);
@@ -86,5 +88,5 @@ export async function initHub(deps: { store: Store; gh: GitHubClient; repo?: str
     store.meta.set("lastItemsPull", startedAt);
     store.meta.set("lastSearchPull", startedAt);
   });
-  return { issues: snaps.length, comments, links: links.size, createdFields };
+  return { issues: imported, comments, links: links.size, createdFields };
 }

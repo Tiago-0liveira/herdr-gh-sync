@@ -17,7 +17,7 @@ export async function reconcile(deps: ReconcileDeps, opts: { force?: boolean } =
   const log = deps.log ?? ((l) => console.log(JSON.stringify(l)));
   const publish = (type: "issue.updated" | "issue.created" | "comment.created" | "comment.updated" | "comment.deleted", id: string) => {
     const issue = store.getIssue(id);
-    if (issue) deps.events.publish(type, { issue: issue as unknown as Json, by: null });
+    if (issue) deps.events.publish(type, { issue: store.view(issue) as unknown as Json, by: null });
   };
   await refreshBoardMeta(store, gh, { createMissing: false });
   const { snaps, seen } = await readAll(gh);

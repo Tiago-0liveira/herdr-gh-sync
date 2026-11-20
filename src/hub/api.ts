@@ -38,7 +38,7 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 const ok = (body: unknown) => json(200, body);
 
 function publishIssue(d: ApiDeps, type: EventType, issue: HubIssue, by: string) {
-  d.events.publish(type, { issue: issue as unknown as Json, by });
+  d.events.publish(type, { issue: d.store.view(issue) as unknown as Json, by });
 }
 
 function mustIssue(d: ApiDeps, id: string): HubIssue {
@@ -107,6 +107,7 @@ const TABLE: Route[] = [
     fields: d.options.fieldDefs().map((f) => ({ name: f.name, dataType: f.dataType, options: f.options.map((o) => ({ name: o.name, color: o.color })) })),
     assignable: d.options.assignable(), labels: d.options.labels(), milestones: d.options.milestones(),
     labelColors: Object.fromEntries(d.options.labelInfo().map((l) => [l.name, l.color])),
+    steps: d.store.steps(),
   }) },
   { method: "GET", path: "/issues", role: "read", handler: (d, c) => {
     const q = c.url.searchParams, f: Record<string, string | string[]> = {};
@@ -118,13 +119,14 @@ const TABLE: Route[] = [
   { method: "POST", path: "/issues", role: "write", handler: (d, c) => {
     const fields = validateFields(d, c.body?.fields ?? {});
     if (typeof fields.title !== "string") throw new ValidationError("title is required", { field: "title" });
+    if (d.store.scope() && fields.assignees === undefined && d.options.assignable().includes(c.me.owner)) fields.assignees = [c.me.owner];
     const i = d.store.createIssue(fields, c.me.name);
     publishIssue(d, "issue.created", i, c.me.name);
     return json(201, i);
   } },
   { method: "GET", path: "/issues/:id", role: "read", handler: (d, c) => {
     const i = mustIssue(d, c.params.id!);
-    return ok({ ...i, timeline: d.store.timeline(i.id) });
+    return ok({ ...d.store.view(i), timeline: d.store.timeline(i.id) });
   } },
   { method: "PATCH", path: "/issues/:id", role: "write", handler: (d, c) => {
     const cur = mustIssue(d, c.params.id!);
