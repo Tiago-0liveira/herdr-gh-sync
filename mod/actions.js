@@ -5,7 +5,7 @@ import { openOverlay, notify, exec, run, focused, panes, spaces } from "herdr";
 import { StaleError, UnreachableError, HubError } from "./lib/api.js";
 import { pickerSpec, pickPatch, resolveStale, staleNote, rowMenuSpec, linkKinds, issueSearchSpec, workerAction, openAction } from "./lib/nav.js";
 import { issueId } from "./lib/format.js";
-import { startAllowed, startFolder, launchArgs, startSubtitle, chipAction, outputTail } from "./lib/runs.js";
+import { startAllowed, startFolder, launchArgs, startSubtitle, parseLaunch, chipAction, outputTail } from "./lib/runs.js";
 import { popupHeight } from "./lib/view.js";
 import { titleEditor, bodyEditor, composer, commentEditor, staleBlock } from "./ui/editors.js";
 
@@ -61,7 +61,7 @@ export const actions = {
 
   rowMenu(id, _e, cx) {
     const i = this.model.issue(id);
-    if (i) this.openPick("row", rowMenuSpec(i, this.model.meta?.repo, this.startingOf(i) ? null : this.launch?.ready ? { subtitle: startSubtitle(this.launch, i) } : { setup: true }), { issue: i, width: 230 });
+    if (i) this.openPick("row", rowMenuSpec(i, this.model.meta?.repo, this.startingOf(i) ? null : { subtitle: startSubtitle(this.launch ?? parseLaunch(null), i) }), { issue: i, width: 230 });
   },
 
   /** Table / Board tab Start button. */
@@ -70,7 +70,6 @@ export const actions = {
   /** `hgs launch <n> --focus --cwd <focused pane's folder>`; the row says "starting…" until the claim shows. */
   async startWithAgent(i, cx) {
     if (!i || !startAllowed(i, this.starting.get(i.id), Date.now())) return;
-    if (!this.launch?.ready) { this.openSettings(cx); return; }
     const cwd = startFolder(focused(), panes(), spaces());
     if (!cwd) { this.toast(`${issueId(i)}: can't start`, "Open a terminal in this Space first", "warning"); return; }
     this.starting.set(i.id, Date.now());
@@ -148,7 +147,6 @@ export const actions = {
     if (action === "copyLink") { cx.write_to_clipboard(i.number != null ? githubUrl(this.model.meta?.repo, i) : `${this.cfg.hubUrl}/issues/${i.id}`); return; }
     if (action === "github") { await exec("open", [githubUrl(this.model.meta?.repo, i)]); return; }
     if (action === "start") return this.startWithAgent(i, cx);
-    if (action === "setupStart") { this.openSettings(cx); return; }
     if (action === "close") await this.write(i, { state: "CLOSED", stateReason: "COMPLETED" }, "state", cx);
   },
 

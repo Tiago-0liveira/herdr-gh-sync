@@ -54,7 +54,10 @@ test("canStart only on Ready, unclaimed, open issues", () => {
   expect(R.canStart({ ...ready, claim: iss().claim })).toBe(false);
   expect(R.canStart({ ...ready, fields: { Status: "Ready", state: "CLOSED" } })).toBe(false);
 });
-test("parseLaunch fills defaults and ready needs argv", () => { expect(R.parseLaunch({}).ready).toBe(false); expect(R.parseLaunch({ launch: { program: "claude", argv: ["claude"] } }).name).toBe("lead-{n}"); });
+test("parseLaunch defaults to Claude, so Start works with nothing configured", () => {
+  expect(R.parseLaunch({})).toMatchObject({ program: "claude", argv: ["claude"], name: "lead-{n}" });
+  expect(R.parseLaunch({ launch: { program: "codex", argv: ["codex"] } })).toMatchObject({ program: "codex", argv: ["codex"] });
+});
 test("startSubtitle and launchArgs", () => {
   const L = R.parseLaunch({ launch: { program: "claude", argv: ["claude"] } });
   expect(R.startSubtitle(L, { id: "7", number: 7 })).toBe("claude · lead-7 · new tab, this Space");

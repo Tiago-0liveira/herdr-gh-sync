@@ -106,7 +106,7 @@ test("rowMenuSpec puts Start with agent first for a startable issue", () => {
   const s = rowMenuSpec(readyIssue, "o/r", { subtitle: "claude · lead-7 · new tab, this Space" });
   expect(s.groups[0].options[0]).toMatchObject({ value: "start", text: "Start with agent", icon: "play", key: "s", sub: "claude · lead-7 · new tab, this Space" });
   expect(s.groups[1].options[0].value).toBe("open");
-  expect(rowMenuSpec(readyIssue, "o/r", { setup: true }).groups[0].options[0]).toMatchObject({ value: "setupStart", text: "Set up Start with agent…" });
+  expect(JSON.stringify(rowMenuSpec(readyIssue, "o/r", { subtitle: "claude · lead-7 · new tab, this Space" }))).not.toContain("setupStart"); // Start never detours to Settings
   expect(rowMenuSpec(inProgressIssue, "o/r", { subtitle: "x" }).groups[0].options[0].value).toBe("open");
   expect(rowMenuSpec(readyIssue, "o/r").groups[0].options[0].value).toBe("open");
 });

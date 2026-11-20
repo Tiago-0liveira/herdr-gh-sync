@@ -7,6 +7,9 @@ export const RUNS_KEY = "herdr-gh-sync.runs";
 export const STARTING_MS = 120000;
 
 export const DEFAULT_CLAIM_NAME = "lead-{n}";
+/** The agent Start runs when none is configured: Claude Code (mirrors src/shared/agent-runs.ts). */
+export const DEFAULT_PROGRAM = "claude";
+export const DEFAULT_ARGV = ["claude"];
 export const DEFAULT_START_PROMPT = `You are the lead for issue #{n} "{title}" ({url}) on this repo's board.
 Use hgs, not gh, for every issue action (show, edit, comment, link, status).
 1. Run \`hgs start {n} --agent {name}\` first. It moves the issue to In progress.
@@ -116,15 +119,15 @@ export function canStart(issue) {
 
 export function parseLaunch(cfg) {
   const l = cfg?.launch ?? {};
-  const argv = Array.isArray(l.argv) ? l.argv.filter((a) => typeof a === "string") : [];
+  const set = Array.isArray(l.argv) ? l.argv.filter((a) => typeof a === "string") : [];
+  const argv = set.length ? set : DEFAULT_ARGV;
   return {
-    program: typeof l.program === "string" && l.program ? l.program : (argv[0] ?? ""),
+    program: typeof l.program === "string" && l.program ? l.program : set.length ? set[0] : DEFAULT_PROGRAM,
     argv,
     name: typeof l.name === "string" && l.name ? l.name : DEFAULT_CLAIM_NAME,
     prompt: typeof l.prompt === "string" && l.prompt ? l.prompt : DEFAULT_START_PROMPT,
     base: typeof l.base === "string" && l.base ? l.base : DEFAULT_BASE,
     reviewPrompt: typeof cfg?.reviewPrompt === "string" && cfg.reviewPrompt ? cfg.reviewPrompt : DEFAULT_REVIEW_PROMPT,
-    ready: argv.length > 0,
   };
 }
 

@@ -1,7 +1,7 @@
 // hgs launch: a git worktree per issue and a Herdr tab running the configured agent. Every external command goes through the injected Runner.
 import { dirname } from "node:path";
 import type { HubIssue } from "../shared/types.ts";
-import { DEFAULT_BASE, DEFAULT_CLAIM_NAME, DEFAULT_START_PROMPT, branchName, claimName, fill, reviewTerminalName, nextReviewRound, type LaunchConfig, type Reviewer } from "../shared/agent-runs.ts";
+import { DEFAULT_ARGV, DEFAULT_BASE, DEFAULT_CLAIM_NAME, DEFAULT_START_PROMPT, branchName, claimName, fill, reviewTerminalName, nextReviewRound, type LaunchConfig, type Reviewer } from "../shared/agent-runs.ts";
 
 export type Runner = (cmd: string, args: string[], opts?: { cwd?: string }) => Promise<{ code: number; stdout: string; stderr: string }>;
 
@@ -17,7 +17,6 @@ export async function launch(o: LaunchOpts): Promise<{ tab: string; worktree: st
   const status = String(issue.fields.Status ?? "");
   if (status !== "Ready") throw new Error(`${label} is ${status || "without a status"}, not Ready`);
   if (issue.claim) throw new Error(`${label} is already claimed by ${issue.claim.worker}`);
-  if (!cfg.argv?.length) throw new Error(`pick an agent first: hgs config set launch.argv '["claude"]'`);
 
   const ok = async (cmd: string, args: string[]) => {
     const r = await run(cmd, args);
@@ -50,7 +49,7 @@ export async function launch(o: LaunchOpts): Promise<{ tab: string; worktree: st
   const task = fill(cfg.prompt ?? DEFAULT_START_PROMPT, { n, title, url: issueUrl(o.repo, issue), name: claimName(cfg.name ?? DEFAULT_CLAIM_NAME, n) });
   const full = `#${n} ${title}`;
   const name = full.length > 40 ? `${full.slice(0, 39)}…` : full;
-  const payload = { name, folder: worktree, argv: cfg.argv, task, focus: o.focus, ...(space ? { space } : {}) };
+  const payload = { name, folder: worktree, argv: cfg.argv?.length ? cfg.argv : DEFAULT_ARGV, task, focus: o.focus, ...(space ? { space } : {}) };
   const tab = (await ok("herdr-app", ["do", "tab.new", JSON.stringify(payload)])).stdout.trim();
   return { tab, worktree, branch, reused };
 }

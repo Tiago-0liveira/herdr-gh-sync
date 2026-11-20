@@ -19,6 +19,9 @@ export interface LaunchConfig { program?: string; argv?: string[]; name?: string
 export interface Reviewer { name: string; argv: string[] }
 
 export const DEFAULT_CLAIM_NAME = "lead-{n}";
+/** The agent Start runs when none is configured: Claude Code. */
+export const DEFAULT_PROGRAM = "claude";
+export const DEFAULT_ARGV: string[] = ["claude"];
 export const DEFAULT_BASE = "origin/HEAD";
 export const DEFAULT_START_PROMPT = `You are the lead for issue #{n} "{title}" ({url}) on this repo's board.
 Use hgs, not gh, for every issue action (show, edit, comment, link, status).

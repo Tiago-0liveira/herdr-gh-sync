@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { EVENT_TYPES } from "../../src/shared/types.ts";
 import { ROUTES } from "../../src/hub/api.ts";
-import { DEFAULT_CLAIM_NAME, DEFAULT_REVIEW_PROMPT, DEFAULT_START_PROMPT } from "../../src/shared/agent-runs.ts";
+import { DEFAULT_ARGV, DEFAULT_CLAIM_NAME, DEFAULT_REVIEW_PROMPT, DEFAULT_START_PROMPT } from "../../src/shared/agent-runs.ts";
 
 // Each check is enforced from the task that creates its module (model.js: Task 5, api.js: Task 7).
 const has = (f) => existsSync(new URL(`../../mod/lib/${f}`, import.meta.url).pathname);
@@ -21,6 +21,7 @@ test("the pane's mirrored run defaults equal the shared ones", async () => {
   expect(R.DEFAULT_START_PROMPT).toBe(DEFAULT_START_PROMPT);
   expect(R.DEFAULT_REVIEW_PROMPT).toBe(DEFAULT_REVIEW_PROMPT);
   expect(R.DEFAULT_CLAIM_NAME).toBe(DEFAULT_CLAIM_NAME);
+  expect(R.DEFAULT_ARGV).toEqual(DEFAULT_ARGV);
 });
 
 test.skipIf(!has("model.js"))("every event the model handles is a hub event type", async () => {

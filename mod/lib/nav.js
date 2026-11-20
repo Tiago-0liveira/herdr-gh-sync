@@ -171,8 +171,7 @@ export function rowMenuSpec(issue, repo, start = null) {
   o.push(["close", "Close issue", "x"]);
   const groups = [{ options: o.map(([value, text, icon]) => ({ value, text, ...(icon ? { icon } : {}), ...(value === "close" ? { danger: true } : {}) })) }];
   if (start && canStart(issue)) {
-    const first = start.setup ? { value: "setupStart", text: "Set up Start with agent…" } : { value: "start", text: "Start with agent", icon: "play", key: "s", sub: start.subtitle };
-    groups.unshift({ options: [first] });
+    groups.unshift({ options: [{ value: "start", text: "Start with agent", icon: "play", key: "s", sub: start.subtitle }] });
   }
   return { kind: "row", groups };
 }
