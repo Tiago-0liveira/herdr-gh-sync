@@ -43,7 +43,7 @@ export function layoutColumns(T, layout, sort) {
   const right = [{ id: "add", label: "", width: W.add }];
   const others = [...left, ...movable, ...right].reduce((n, c) => n + c.width, 0);
   const titleWidth = Math.max(layout.titleMin, T - others);
-  const all = [...left, { id: "title", label: LABEL.title, width: titleWidth }, ...movable, ...right];
+  const all = [...left, { id: "title", label: LABEL.title, width: titleWidth, fill: T - others }, ...movable, ...right];
   let x = 0;
   const columns = all.map((c) => {
     const col = { ...c, x, movable: MOVABLE.includes(c.id), resizable: !(c.id === "num" || c.id === "add" || c.mode === "avatar" || c.mode === "compact") };
@@ -108,8 +108,16 @@ export function headerClick(sort, layout, id) {
 /** A press on a header (move) or its handle (resize). A double-click on a handle is a reset, not a drag. */
 export function beginDrag(kind, id, x, columns, clickCount = 1) {
   if (kind === "resize" && clickCount === 2) return { reset: id };
-  const col = columns.find((c) => c.id === id); // Title: its current width becomes the new minimum as it drags
-  return { kind, id, x0: x, x, start: col?.width ?? 0, slot: null, live: false };
+  const col = columns.find((c) => c.id === id);
+  return { kind, id, x0: x, x, start: col?.width ?? 0, fill: col?.fill ?? null, slot: null, live: false };
+}
+
+/** A resize to px. Title fills the room the others leave, so its handle only raises titleMin past that room;
+ *  inside it, the handle can only lower a minimum set earlier (so a wide tab never saves a big minimum). */
+function resized(layout, drag, x) {
+  const px = drag.start + (x - drag.x0);
+  if (drag.id !== "title") return resizeTo(layout, drag.id, px);
+  return resizeTo(layout, "title", px > (drag.fill ?? 0) ? px : Math.min(layout.titleMin, px));
 }
 
 const liveAt = (d, x) => d.live || Math.abs(x - d.x0) >= CLICK_PX;
@@ -119,14 +127,14 @@ export function dragTo(drag, x, layout, columns) {
   const live = liveAt(drag, x);
   const next = { ...drag, x, live };
   if (!live) return { drag: next, layout };
-  if (drag.kind === "resize") return { drag: next, layout: resizeTo(layout, drag.id, drag.start + (x - drag.x0)) };
-  return { drag: { ...next, slot: dropSlot(columns, x) }, layout };
+  if (drag.kind === "resize") return { drag: next, layout: resized(layout, drag, x) };
+  return { drag: { ...next, slot: MOVABLE.includes(drag.id) ? dropSlot(columns, x) : null }, layout };
 }
 
 /** What a mouse-up saves: a click sorts, a live resize or move changes the layout, nothing else writes. */
 export function endDrag(drag, x, layout, columns, sort) {
   if (!liveAt(drag, x)) return drag.kind === "move" ? headerClick(sort, layout, drag.id) : {};
-  if (drag.kind === "resize") return { layout: resizeTo(layout, drag.id, drag.start + (x - drag.x0)) };
+  if (drag.kind === "resize") return { layout: resized(layout, drag, x) };
   if (!MOVABLE.includes(drag.id)) return {}; // # and Title are pinned: a drag on them is ignored
   return { layout: moveTo(layout, drag.id, dropSlot(columns, x), columns) };
 }

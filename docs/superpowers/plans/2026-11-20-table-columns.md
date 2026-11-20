@@ -341,3 +341,13 @@ test("status order flips in the table only", () => {
 10. **Sideways scroll:** `overflow_x_scrollbar` around header + body (plain and virtual list) passed `herdr-app check`, so the clamp fallback was not used. Whether it behaves live is unverified.
 11. **New icon** `mod/icons/grip.svg` (and `"grip"` in `kit.js`'s own icons) for the lifted header.
 12. **Verification.** `bun run check`: tsc clean, 613 tests, `check passed: mod`, `check passed: mod-header`. Task 6 Step 3 (live check) not done.
+
+### Review fixes (20 Nov, after the whole-branch review)
+- **A lost mouse-up:** while a drag is open, a transparent `tb-shield` (absolute, inset 0) covers the table content. It takes the moves and the release over every header and row. A press on it only cancels the drag (`stop_propagation`, so no row opens). The table root's `on_mouse_down_out` cancels on a press anywhere else. A release outside the table is still unseen, so the drag ends on the next press or on Esc.
+- **Title's handle:** it raises `titleMin` only past the room Title already fills (`fill` on the title column). Inside that room it can only lower an earlier minimum, so a wide tab no longer saves a big minimum.
+- **Drop slots:** `dragTo` gives no drop slot for pinned headers, so no marker shows.
+- **The handle line:** `onHot(null)` always counts, and `cancelColDrag` clears `colHot`, so the line doesn't stay lit after a drag.
+- **Sideways scroller:** the table is always inside `tb-x`, so `tb-body` keeps its parent and its scroll position when the table starts or stops overflowing.
+- **win98:** the table gets `width − 2`, for the 1 px sunken edge on each side.
+- **Still open, check live:** with sideways scroll, the plain body's vertical scrollbar sits at the content's right edge, hidden until you scroll right. Fixing it means restructuring the scroll, so the live check decides.
+- `herdr-app check mod` still fails now and then at its first-render limit. One run in about six failed here; the reruns passed.

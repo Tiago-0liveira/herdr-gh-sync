@@ -98,3 +98,24 @@ test("dragging a pinned header changes nothing; a click on it sorts", () => {
   expect(endDrag(m.drag, 500, DEFAULT_LAYOUT, cols, BOARD)).toEqual({});
   expect(endDrag(beginDrag("move", "num", 10, cols), 11, DEFAULT_LAYOUT, cols, BOARD)).toEqual({ sort: { key: "number", dir: "asc" } });
 });
+
+test("Title's handle only raises the minimum past the room it already fills", () => {
+  const wide = layoutColumns(1500, DEFAULT_LAYOUT, BOARD).columns; // Title fills 848
+  const drag = (dx) => { const d = beginDrag("resize", "title", 1000, wide); const m = dragTo(d, 1000 + dx, DEFAULT_LAYOUT, wide); return endDrag(m.drag, 1000 + dx, DEFAULT_LAYOUT, wide, BOARD).layout; };
+  expect(drag(-100).titleMin).toBe(280); // inside the fill: nothing to force, the minimum stays
+  expect(drag(+100).titleMin).toBe(800); // 948 is past the fill: capped at 800
+  const at = layoutColumns(1200, DEFAULT_LAYOUT, BOARD).columns; // Title fills 548
+  const d = beginDrag("resize", "title", 1000, at);
+  expect(endDrag(dragTo(d, 1060, DEFAULT_LAYOUT, at).drag, 1060, DEFAULT_LAYOUT, at, BOARD).layout.titleMin).toBe(608);
+  const high = parseLayout({ ...DEFAULT_LAYOUT, titleMin: 600 });
+  const hc = layoutColumns(1500, high, BOARD).columns; // fill 848 > 600
+  const h = beginDrag("resize", "title", 1000, hc);
+  expect(endDrag(dragTo(h, 600, high, hc).drag, 600, high, hc, BOARD).layout.titleMin).toBe(448); // lowered within the fill
+});
+
+test("a pinned header never shows a drop slot", () => {
+  for (const id of ["num", "title", "add"]) {
+    const d = beginDrag("move", id, 300, cols);
+    expect(dragTo(d, 700, DEFAULT_LAYOUT, cols).drag.slot).toBeNull();
+  }
+});

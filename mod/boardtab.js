@@ -34,7 +34,7 @@ export const boardTab = {
 
   /** Where the pointer is in the table's content (x from its left edge, sideways scroll included). */
   contentX(e) { return e.position.x - (e.bounds ? e.bounds.x : this.colOrigin ?? 0); },
-  cancelColDrag() { this.colDrag = null; this.colPreview = null; },
+  cancelColDrag() { this.colDrag = null; this.colPreview = null; this.colHot = null; },
 
   /** A press on a header (move: a click sorts, 4 px drags) or its handle (resize). Nothing is saved until mouse-up. */
   onHeadDown(kind, id, e, cx) {
@@ -72,12 +72,13 @@ export const boardTab = {
   },
 
   tableEl(s, M, cx) {
-    const tv = tableView(this.model.all(), this.model.meta, { width: M.w, folds: this.tableFolds(), filters: this.filters ?? {}, selected: this.nav.board.selection, isFresh: (id) => this.model.isFresh(id), sort: this.sortNow(), now: this.now, layout: this.colPreview ?? this.tableLayout() });
+    const W = M.w - (s.win98 ? 2 : 0); // win98's sunken edge is a 1 px border on each side
+    const tv = tableView(this.model.all(), this.model.meta, { width: W, folds: this.tableFolds(), filters: this.filters ?? {}, selected: this.nav.board.selection, isFresh: (id) => this.model.isFresh(id), sort: this.sortNow(), now: this.now, layout: this.colPreview ?? this.tableLayout() });
     this.tableRows = tv.rows;
     this.tableCols = tv.columns;
     return table(s, tv, {
-      width: M.w, height: Math.max(80, M.h), drag: this.colDrag ?? null, hot: this.colHot ?? null,
-      onHot: (id, cx) => { if (this.colHot !== id && !this.colDrag) { this.colHot = id; cx.notify(); } },
+      width: W, height: Math.max(80, M.h), drag: this.colDrag ?? null, hot: this.colHot ?? null,
+      onHot: (id, cx) => { if (this.colHot !== id && (!this.colDrag || id == null)) { this.colHot = id; cx.notify(); } }, // a leave always counts
       onHeadDown: (kind, id, e, cx) => this.onHeadDown(kind, id, e, cx),
       onDragMove: (e, cx) => this.onDragMove(e, cx), onDragUp: (e, cx) => this.onDragUp(e, cx),
       onDragCancel: (cx) => { this.cancelColDrag(); cx.notify(); },

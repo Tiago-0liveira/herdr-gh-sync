@@ -153,7 +153,6 @@ function lifted(s, c, d) {
  */
 export function table(s, tv, o) {
   const cols = tv.columns, lastI = cols.length - 1, cw = Math.max(tv.contentWidth, o.width);
-  const scrolls = tv.contentWidth > o.width;
   const d = o.drag ?? null;
   const live = d?.live ? d : null;
   const head = h_flex().id("tb-head").h(HEAD_H).flex_none().w_full().border_b(1).border_color(s.r.divider).text_size(s.ts(12)).font_medium().text_color(s.r.textMuted)
@@ -187,7 +186,6 @@ export function table(s, tv, o) {
     // Always listening: a quick click can end before the render that follows its press (both handlers ignore a missing drag).
     .on_mouse_move((e, cx) => o.onDragMove(e, cx))
     .on_mouse_up("left", (e, cx) => o.onDragUp(e, cx))
-    .when(Boolean(d), (el) => el.on_mouse_down("left", (e, cx) => o.onDragCancel(cx))) // a press while a drag is open: its mouse-up was lost
     .when(live?.kind === "move", (el) => el.cursor_grabbing())
     .when(live?.kind === "resize", (el) => el.cursor_col_resize())
     .child(head)
@@ -200,12 +198,20 @@ export function table(s, tv, o) {
       .child(Scrollbar.vertical("tb-body").viewport_from_layout().absolute().inset_0()))
     .when(slotX != null, (el) => el.child(div().id("tb-drop").absolute().top(0).left(slotX - 1).w(2).h(markH).bg(s.t.accent)))
     .when(Boolean(carried), (el) => el.child(lifted(s, carried, live)))
+    // While a drag is open a shield covers the table: it sees the pointer over every row and header, its release
+    // ends the drag, and a press on it (the last release was lost, off the table) only ends the drag, so no row opens.
+    .when(Boolean(d), (el) => el.child(div().id("tb-shield").absolute().inset_0()
+      .when(live?.kind === "move", (x) => x.cursor_grabbing()).when(live?.kind === "resize", (x) => x.cursor_col_resize())
+      .on_mouse_move((e, cx) => o.onDragMove(e, cx))
+      .on_mouse_up("left", (e, cx) => { cx.stop_propagation(); o.onDragUp(e, cx); })
+      .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); o.onDragCancel(cx); })))
     .when(Boolean(sized), (el) => el.child(h_flex().id("tb-size").absolute().top(HEAD_H + 6).left(Math.max(0, sized.x + sized.width - 64)).h(20).px(6).items_center()
       .rounded(s.rad(5)).bg(s.r.popoverBg).border_1().border_color(s.r.inputBorder).shadow_lg().text_color(s.r.text).text_size(11)
       .child(mono(s, div().child(`${Math.round(sized.width)} px`)))));
   let el = v_flex().id("table").w(o.width).h(o.height).flex_none().border_t(1).border_color(s.r.divider)
-    // Wider than the tab: header and body scroll sideways together.
-    .child(scrolls ? div().id("tb-x").w(o.width).h(Math.max(80, o.height - 1)).overflow_x_scrollbar().child(content) : content);
+    .when(Boolean(d), (x) => x.on_mouse_down_out((e, cx) => o.onDragCancel(cx))) // a press anywhere else ends a drag whose release was lost
+    // Always inside the sideways scroller (it scrolls only when wider than the tab), so tb-body keeps its parent and its scroll.
+    .child(div().id("tb-x").w(o.width).h(Math.max(80, o.height - 1)).overflow_x_scrollbar().child(content));
   if (s.win98) el = el.mx(8).mb(8).bg(s.t.input).border_1();
   return el;
 }
