@@ -92,3 +92,9 @@ test("double-click resets the width", () => {
 test("a stale drag is cancelled by the next press", () => {
   expect(cancelDrag()).toBeNull();
 });
+test("dragging a pinned header changes nothing; a click on it sorts", () => {
+  const d = beginDrag("move", "title", 100, cols);
+  const m = dragTo(d, 500, DEFAULT_LAYOUT, cols);
+  expect(endDrag(m.drag, 500, DEFAULT_LAYOUT, cols, BOARD)).toEqual({});
+  expect(endDrag(beginDrag("move", "num", 10, cols), 11, DEFAULT_LAYOUT, cols, BOARD)).toEqual({ sort: { key: "number", dir: "asc" } });
+});

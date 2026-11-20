@@ -4,6 +4,8 @@ import { alpha } from "../lib/tokens.js";
 import { div, h_flex, v_flex, icon, svg, iconPath, avatar, idText, syncGlyph, workerChip } from "./kit.js";
 
 const HEAD_H = 32, ROW_H = 36, FOOT_H = 36; // the footer is a virtual-list item, so it shares the row height
+/** The resize handle's hit zone, inside the header cell's right edge (the next cell would paint over an outer half). */
+export const HANDLE_W = 8;
 
 /** The Table | Board segmented control in header row 1. */
 export function viewSwitch(s, view, onSwitch) {
@@ -21,8 +23,7 @@ export function viewSwitch(s, view, onSwitch) {
 }
 
 function cell(s, col, last) {
-  let c = h_flex().h_full().px(10).gap(6).items_center().min_w(0);
-  c = col.width == null ? c.flex_1().min_w(col.min ?? 0) : c.w(col.width).flex_none();
+  const c = h_flex().h_full().px(10).gap(6).items_center().min_w(0).w(col.width).flex_none();
   return last ? c : c.border_r(1).border_color(s.r.divider);
 }
 
@@ -107,19 +108,56 @@ function bodyCell(s, col, r, o) {
   }
 }
 
-/** tv: tableView(); o: { width, height, onOpen(key, e, cx), onFold(row, cx), onPick(key, field, e, cx), onMenu, onNew, syncTip(row) } */
+const sortArrow = (s, dir) => svg(iconPath(dir === "asc" ? "arrow-up" : "arrow-down")).size(12).flex_none().text_color(s.t.accent);
+
+/** The 8 px zone at a resizable header's right edge; its 2 px accent line shows on hover and while dragging. */
+function handle(s, c, o) {
+  const active = o.drag?.kind === "resize" && o.drag.id === c.id && o.drag.live;
+  const lit = active || o.hot === c.id;
+  return h_flex().id(`tb-hh-${c.id}`).absolute().top(0).right(0).w(HANDLE_W).h_full().justify_end().cursor_col_resize()
+    .on_hover((on, cx) => o.onHot?.(on ? c.id : null, cx))
+    .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); o.onHeadDown("resize", c.id, e, cx); })
+    .child(div().w(2).h_full().bg(lit ? s.t.accent : alpha(s.t.accent, 0)));
+}
+
+function headCell(s, c, n, last, o) {
+  const moving = o.drag?.live && o.drag.kind === "move" && o.drag.id === c.id && c.movable;
+  let el = cell(s, c, last).id(`tb-h-${c.id}`).relative();
+  if (c.id === "title") el = el.pl(30);
+  if (c.movable) el = el.cursor_grab();
+  if (moving) el = el.bg(alpha(s.r.rowHover, 35));
+  el = el.on_mouse_down("left", (e, cx) => o.onHeadDown("move", c.id, e, cx));
+  if (c.id === "add") return el.justify_center().child(icon(s, "plus", 13, s.t.dim));
+  const on = Boolean(c.sorted) || c.id === "sort";
+  const dir = c.sorted ?? c.dir;
+  return el.child(div().min_w(0).truncate().when(on, (x) => x.text_color(s.r.text)).child(c.label))
+    .when(on && Boolean(dir), (x) => x.child(sortArrow(s, dir)))
+    .when(c.resizable, (x) => x.child(handle(s, c, o)));
+}
+
+/** The header being carried: where the pointer holds it, not where it will land. */
+function lifted(s, c, d) {
+  const dir = c.sorted ?? c.dir;
+  return h_flex().id("tb-lift").absolute().top(0).left(d.x - (d.x0 - c.x)).w(c.width).h(HEAD_H).px(10).gap(6).items_center()
+    .bg(s.r.popoverBg).border_1().border_color(s.r.inputBorder).rounded(s.rad(6)).shadow_lg().cursor_grabbing()
+    .text_size(s.ts(12)).font_medium().text_color(s.r.text)
+    .child(svg(iconPath("grip")).size(12).flex_none().text_color(s.r.sec))
+    .child(div().min_w(0).truncate().child(c.label))
+    .when(Boolean(c.sorted ?? c.dir), (x) => x.child(sortArrow(s, dir)));
+}
+
+/**
+ * tv: tableView(); o: { width, height, onOpen(key, e, cx), onFold(row, cx), onPick(key, field, e, cx), onMenu, onNew, syncTip(row),
+ * drag, hot, onHot(id, cx), onHeadDown(kind, id, e, cx), onDragMove(e, cx), onDragUp(e, cx), onDragCancel(cx) }.
+ * The move and up events carry `bounds` of the content, so boardtab.js turns them into content x (e.position.x - e.bounds.x).
+ */
 export function table(s, tv, o) {
-  const cols = tv.columns, lastI = cols.length - 1;
+  const cols = tv.columns, lastI = cols.length - 1, cw = Math.max(tv.contentWidth, o.width);
+  const scrolls = tv.contentWidth > o.width;
+  const d = o.drag ?? null;
+  const live = d?.live ? d : null;
   const head = h_flex().id("tb-head").h(HEAD_H).flex_none().w_full().border_b(1).border_color(s.r.divider).text_size(s.ts(12)).font_medium().text_color(s.r.textMuted)
-    .children(cols.map((c, n) => {
-      let el = cell(s, c, n === lastI);
-      if (c.id === "title") el = el.pl(30);
-      if (c.id === "add") return el.justify_center().child(icon(s, "plus", 13, s.t.dim));
-      const on = Boolean(c.sorted) || c.id === "sort";
-      const dir = c.sorted ?? c.dir;
-      return el.child(div().min_w(0).truncate().when(on, (x) => x.text_color(s.r.text)).child(c.label))
-        .when(on && Boolean(dir), (x) => x.child(svg(iconPath(dir === "asc" ? "arrow-up" : "arrow-down")).size(12).flex_none().text_color(s.t.accent)));
-    }));
+    .children(cols.map((c, n) => headCell(s, c, n, n === lastI, o)));
   const rowEl = (r) => {
     const fill = r.selected ? s.r.selectedBg : r.fresh ? alpha(s.t.accent, 14) : null;
     let row = h_flex().id(`tb-row-${r.key}`).h(ROW_H).flex_none().w_full().border_b(1).border_color(s.r.divider).cursor_pointer()
@@ -140,15 +178,34 @@ export function table(s, tv, o) {
     .hover((x) => x.bg(s.r.rowHover).text_color(s.r.text)).on_click((e, cx) => o.onNew(e, cx))
     .child(icon(s, "plus", 13, null)).child("New issue").child(div().px(4).rounded(s.rad(4)).border_1().border_color(s.r.divider).text_size(s.ts(10.5)).text_color(s.r.sec).child("n"));
   const bodyH = Math.max(ROW_H, o.height - HEAD_H - 1);
-  let el = v_flex().id("table").w(o.width).h(o.height).flex_none().border_t(1).border_color(s.r.divider)
+  const mv = cols.filter((c) => c.movable);
+  const slotX = live?.kind === "move" && live.slot != null && mv.length ? (live.slot < mv.length ? mv[live.slot].x : mv.at(-1).x + mv.at(-1).width) : null;
+  const carried = live?.kind === "move" ? cols.find((c) => c.id === live.id && c.movable) : null;
+  const sized = live?.kind === "resize" ? cols.find((c) => c.id === live.id) : null;
+  const markH = Math.min(o.height - 1, HEAD_H + 1 + tv.rows.length * ROW_H);
+  let content = v_flex().id("tb-content").relative().w(cw).h(Math.max(80, o.height - 1)).flex_none()
+    // Always listening: a quick click can end before the render that follows its press (both handlers ignore a missing drag).
+    .on_mouse_move((e, cx) => o.onDragMove(e, cx))
+    .on_mouse_up("left", (e, cx) => o.onDragUp(e, cx))
+    .when(Boolean(d), (el) => el.on_mouse_down("left", (e, cx) => o.onDragCancel(cx))) // a press while a drag is open: its mouse-up was lost
+    .when(live?.kind === "move", (el) => el.cursor_grabbing())
+    .when(live?.kind === "resize", (el) => el.cursor_col_resize())
     .child(head)
     // Up to 60 rows a plain scroll area (as the stacked board does); past that a virtual list of 36 px rows.
     .child(tv.rows.length <= 60
-      ? v_flex().id("tb-body").w_full().h(bodyH).overflow_y_scrollbar().children(tv.rows.map(rowEl)).child(foot)
-      : div().relative().w_full().h(bodyH)
+      ? v_flex().id("tb-body").w(cw).h(bodyH).overflow_y_scrollbar().children(tv.rows.map(rowEl)).child(foot)
+      : div().relative().w(cw).h(bodyH)
       .child(v_virtual_list("tb-body", tv.rows.length + 1, ROW_H, (n) => (n < tv.rows.length ? tv.rows[n].key : "__foot"),
         (range) => Array.from({ length: range.end - range.start }, (_, k) => { const n = range.start + k; return n < tv.rows.length ? rowEl(tv.rows[n]) : foot; })).size_full())
-      .child(Scrollbar.vertical("tb-body").viewport_from_layout().absolute().inset_0()));
+      .child(Scrollbar.vertical("tb-body").viewport_from_layout().absolute().inset_0()))
+    .when(slotX != null, (el) => el.child(div().id("tb-drop").absolute().top(0).left(slotX - 1).w(2).h(markH).bg(s.t.accent)))
+    .when(Boolean(carried), (el) => el.child(lifted(s, carried, live)))
+    .when(Boolean(sized), (el) => el.child(h_flex().id("tb-size").absolute().top(HEAD_H + 6).left(Math.max(0, sized.x + sized.width - 64)).h(20).px(6).items_center()
+      .rounded(s.rad(5)).bg(s.r.popoverBg).border_1().border_color(s.r.inputBorder).shadow_lg().text_color(s.r.text).text_size(11)
+      .child(mono(s, div().child(`${Math.round(sized.width)} px`)))));
+  let el = v_flex().id("table").w(o.width).h(o.height).flex_none().border_t(1).border_color(s.r.divider)
+    // Wider than the tab: header and body scroll sideways together.
+    .child(scrolls ? div().id("tb-x").w(o.width).h(Math.max(80, o.height - 1)).overflow_x_scrollbar().child(content) : content);
   if (s.win98) el = el.mx(8).mb(8).bg(s.t.input).border_1();
   return el;
 }

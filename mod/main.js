@@ -343,6 +343,12 @@ class Pane extends View {
     };
     panes.push(tab(1500, 800, null, "108"), tab(900, 700, { kind: "issue", id: "13" }));
     this.viewOverride = "board"; panes.push(tab(900, 700, null)); this.viewOverride = undefined;
+    // A customised table that overflows sideways, mid-move (the lifted header and drop marker mod/ui/table.js draws; one shot, the check has a time limit).
+    this.layoutOverride = { v: 1, order: ["status", "progress", "assignees", "prs", "sort"], widths: { progress: 260, assignees: 220 }, titleMin: 280, statusDir: "desc" };
+    this.colDrag = { kind: "move", id: "progress", x0: 700, x: 560, start: 260, slot: 1, live: true };
+    this.filters = { q: "Story:" }; // a few rows keep the check inside its time limit
+    panes.push(tab(900, 700, null));
+    this.filters = {}; this.layoutOverride = this.colDrag = this.colPreview = undefined;
     Object.assign(this, keep);
     const s = style();
     const buttons = [{ panelShown: true, active: "issues", connection: "live" }, { needsYou: 2, connection: "live" }, { connection: "unreachable" }]

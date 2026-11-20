@@ -5,7 +5,8 @@ import { settings, shared, setShared, layout, checking } from "herdr";
 import { boardBody, boardHeaderView, boardHeadsUpdate, titleBarShown, HEADS_KEY } from "./lib/board-tab.js";
 import { tableView, tableKey, toggleFold, boardViewOf, nextBoardView } from "./lib/table.js";
 import { syncTooltip } from "./lib/format.js";
-import { table, viewSwitch } from "./ui/table.js";
+import { table, viewSwitch, HANDLE_W } from "./ui/table.js";
+import { parseLayout, beginDrag, dragTo, endDrag, resetWidth } from "./lib/columns.js";
 import { screenFor, bannerView, isEmptyResult } from "./lib/view.js";
 import { boardRows } from "./lib/nav.js";
 import { screenBreakpoint, heightMode, logicalSize, columns as columnWidth } from "./lib/layout.js";
@@ -27,15 +28,59 @@ export const boardTab = {
   tableFolds() { return shared(personal("tableFolds", this.cfg, this.model.me)) ?? this.localFolds ?? {}; },
   setTableFolds(f) { if (this.model.me) setShared(personal("tableFolds", this.cfg, this.model.me), f); else this.localFolds = f; },
 
+  /** The saved column layout, or the gallery's sample; malformed values read as the default. */
+  tableLayout() { return this.layoutOverride ?? parseLayout(shared(personal("tableLayout", this.cfg, this.model.me)) ?? this.localLayout); },
+  setTableLayout(l) { if (this.model.me) setShared(personal("tableLayout", this.cfg, this.model.me), l); else this.localLayout = l; },
+
+  /** Where the pointer is in the table's content (x from its left edge, sideways scroll included). */
+  contentX(e) { return e.position.x - (e.bounds ? e.bounds.x : this.colOrigin ?? 0); },
+  cancelColDrag() { this.colDrag = null; this.colPreview = null; },
+
+  /** A press on a header (move: a click sorts, 4 px drags) or its handle (resize). Nothing is saved until mouse-up. */
+  onHeadDown(kind, id, e, cx) {
+    if (this.colDrag) { this.cancelColDrag(); cx.notify(); return; } // the last mouse-up was lost: this press only ends that drag
+    const col = (this.tableCols ?? []).find((c) => c.id === id);
+    if (!col) return;
+    const left = kind === "resize" ? col.x + col.width - HANDLE_W : col.x; // the pressed element's left edge, in content x
+    const x = left + (e.local_position?.x ?? 0);
+    this.colOrigin = e.position.x - x;
+    const d = beginDrag(kind, id, x, this.tableCols, e.click_count);
+    if (d.reset) { this.setTableLayout(resetWidth(this.tableLayout(), d.reset)); cx.notify(); return; }
+    this.colDrag = d;
+    cx.notify();
+  },
+  onDragMove(e, cx) {
+    if (!this.colDrag) return;
+    const r = dragTo(this.colDrag, this.contentX(e), this.tableLayout(), this.tableCols);
+    this.colDrag = r.drag;
+    this.colPreview = r.drag.live && r.drag.kind === "resize" ? r.layout : null;
+    cx.notify();
+  },
+  onDragUp(e, cx) {
+    const d = this.colDrag;
+    if (!d) return;
+    const base = this.tableLayout();
+    const r = endDrag(d, this.contentX(e), base, this.tableCols, this.sortNow());
+    this.cancelColDrag();
+    if (r.sort) this.setSort(r.sort);
+    if (r.layout && JSON.stringify(r.layout) !== JSON.stringify(base)) this.setTableLayout(r.layout);
+    cx.notify();
+  },
+
   viewSwitchEl() {
     return viewSwitch(this.styleNow, this.boardViewKind(), (v, cx) => { this.setBoardView(v); cx.notify(); });
   },
 
   tableEl(s, M, cx) {
-    const tv = tableView(this.model.all(), this.model.meta, { width: M.w, folds: this.tableFolds(), filters: this.filters ?? {}, selected: this.nav.board.selection, isFresh: (id) => this.model.isFresh(id), sort: this.sortNow(), now: this.now });
+    const tv = tableView(this.model.all(), this.model.meta, { width: M.w, folds: this.tableFolds(), filters: this.filters ?? {}, selected: this.nav.board.selection, isFresh: (id) => this.model.isFresh(id), sort: this.sortNow(), now: this.now, layout: this.colPreview ?? this.tableLayout() });
     this.tableRows = tv.rows;
+    this.tableCols = tv.columns;
     return table(s, tv, {
-      width: M.w, height: Math.max(80, M.h),
+      width: M.w, height: Math.max(80, M.h), drag: this.colDrag ?? null, hot: this.colHot ?? null,
+      onHot: (id, cx) => { if (this.colHot !== id && !this.colDrag) { this.colHot = id; cx.notify(); } },
+      onHeadDown: (kind, id, e, cx) => this.onHeadDown(kind, id, e, cx),
+      onDragMove: (e, cx) => this.onDragMove(e, cx), onDragUp: (e, cx) => this.onDragUp(e, cx),
+      onDragCancel: (cx) => { this.cancelColDrag(); cx.notify(); },
       onOpen: (id, e, cx) => this.openFromTab(id, e, cx),
       onFold: (r, cx) => { this.setTableFolds(toggleFold(this.tableFolds(), r)); cx.notify(); },
       onPick: (id, field, e, cx) => { const i = this.model.issue(id); if (i) this.editField?.(i, field, false, cx); },
@@ -160,6 +205,7 @@ export const boardTab = {
     if (view.kind !== "board") return false;
     const sel = this.nav.board.selection;
     if (a === "open" && sel && !sel.startsWith("§")) { this.openFromTab(sel, null, cx); return true; }
+    if (a === "escape" && this.colDrag) { this.cancelColDrag(); return true; }
     if (a === "escape" && this.detailId) { this.detailId = null; return true; }
     if (a === "toggleView") { this.toggleBoardView(); return true; }
     if (this.boardViewKind() === "table" && this.tableKeyAction(a)) return true;

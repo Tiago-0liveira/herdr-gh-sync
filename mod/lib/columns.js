@@ -127,6 +127,7 @@ export function dragTo(drag, x, layout, columns) {
 export function endDrag(drag, x, layout, columns, sort) {
   if (!liveAt(drag, x)) return drag.kind === "move" ? headerClick(sort, layout, drag.id) : {};
   if (drag.kind === "resize") return { layout: resizeTo(layout, drag.id, drag.start + (x - drag.x0)) };
+  if (!MOVABLE.includes(drag.id)) return {}; // # and Title are pinned: a drag on them is ignored
   return { layout: moveTo(layout, drag.id, dropSlot(columns, x), columns) };
 }
 
