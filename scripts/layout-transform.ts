@@ -92,3 +92,16 @@ export function setAgentsMod(layout: LayoutNode, mod: string): LayoutNode {
   walk(out);
   return out;
 }
+
+/**
+ * What install-layout.ts writes for its flags. No flags: install the pane, the hgs-pane header and the hgs-agents
+ * sidebar. With --restore-header and/or --restore-agents: only put back what is named, and install nothing.
+ */
+export function layoutFor(layout: LayoutNode, flags: { restoreHeader?: boolean; restoreAgents?: boolean }): LayoutNode {
+  const { restoreHeader, restoreAgents } = flags;
+  if (!restoreHeader && !restoreAgents) return setAgentsMod(setHeaderMod(installPane(layout), HEADER_MOD), AGENTS_MOD);
+  let out = layout;
+  if (restoreHeader) out = setHeaderMod(out, "pane");
+  if (restoreAgents) out = setAgentsMod(out, "agents");
+  return out;
+}

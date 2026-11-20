@@ -7,7 +7,7 @@
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { installPane, setHeaderMod, setAgentsMod, HEADER_MOD, AGENTS_MOD, LayoutShapeError } from "./layout-transform.ts";
+import { layoutFor, LayoutShapeError } from "./layout-transform.ts";
 
 const args = process.argv.slice(2);
 const restoreHeader = args.includes("--restore-header");
@@ -18,9 +18,7 @@ if (["main", "terminals", "win98"].includes(name)) { console.error(`install-layo
 const file = join(homedir(), ".config/herdr-app/layouts", `${name}.json`);
 const before = JSON.parse(readFileSync(file, "utf8"));
 let after;
-try { after = restore
-    ? setAgentsMod(restoreHeader ? setHeaderMod(before, "pane") : before, restoreAgents ? "agents" : AGENTS_MOD)
-    : setAgentsMod(setHeaderMod(installPane(before), HEADER_MOD), AGENTS_MOD); }
+try { after = layoutFor(before, { restoreHeader, restoreAgents }); }
 catch (e) {
   if (e instanceof LayoutShapeError) { console.error(`install-layout: ${file}: ${e.message}`); process.exit(1); }
   throw e;

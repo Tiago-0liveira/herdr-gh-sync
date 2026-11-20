@@ -114,3 +114,26 @@ test("setAgentsMod leaves other mods alone", () => {
   expect(setAgentsMod(agentsLayout("agents", "files"), AGENTS_MOD).children![1]).toEqual({ id: "other", type: "block", content: { mod: "files" } });
   expect(setAgentsMod(agentsLayout("my-agents"), AGENTS_MOD)).toEqual(agentsLayout("my-agents"));
 });
+
+import { layoutFor, installPane as _ip, setHeaderMod as _sh, setAgentsMod as _sa } from "../../scripts/layout-transform.ts";
+const blockMods = (n: Node): string[] => [...(n.type === "block" && n.content?.mod ? [n.content.mod] : []), ...(n.children ?? []).flatMap(blockMods)];
+const installed = () => _sa(_sh(_ip(copy()), "hgs-pane"), "hgs-agents");
+test("layoutFor with no flags installs the pane, the header and the agents sidebar", () => {
+  expect(layoutFor(copy(), {})).toEqual(installed());
+  expect(blockMods(layoutFor(copy(), {}) as Node)).toContain("hgs-agents");
+});
+test("layoutFor --restore-header only puts the pane header back", () => {
+  const start = installed();
+  expect(layoutFor(start, { restoreHeader: true })).toEqual(_sh(start, "pane"));
+  expect(blockMods(layoutFor(copy(), { restoreHeader: true }) as Node)).not.toContain("hgs-agents");
+  expect(layoutFor(copy(), { restoreHeader: true })).toEqual(copy());
+});
+test("layoutFor --restore-agents only puts the agents sidebar back", () => {
+  const start = installed();
+  expect(layoutFor(start, { restoreAgents: true })).toEqual(_sa(start, "agents"));
+  expect(layoutFor(copy(), { restoreAgents: true })).toEqual(copy());
+});
+test("layoutFor with both flags restores both and installs nothing", () => {
+  expect(layoutFor(installed(), { restoreHeader: true, restoreAgents: true })).toEqual(_sa(_sh(installed(), "pane"), "agents"));
+  expect(layoutFor(copy(), { restoreHeader: true, restoreAgents: true })).toEqual(copy());
+});
