@@ -1,6 +1,6 @@
 #!/bin/sh
-# Installs mod/ as Herdr's herdr-gh-sync mod and mod-header/ as hgs-pane (the pane header copy),
-# and runs Herdr's load check on both.
+# Installs mod/ as Herdr's herdr-gh-sync mod, mod-header/ as hgs-pane (the pane header copy) and
+# mod-agents/ as hgs-agents (the Agents sidebar copy), and runs Herdr's load check on each.
 #   scripts/link-mod.sh          copy mod/ into Herdr's mods folder (default; rerun after every change)
 #   scripts/link-mod.sh --link   symlink instead: loads, but Herdr's hot reload doesn't see edits behind a link
 # Each copy carries a .hgs-copy marker, so this script only ever replaces its own copy or link.
@@ -31,3 +31,4 @@ install() { # install <repo folder> <mod name>
 mode="${1:-}"
 install mod herdr-gh-sync
 install mod-header hgs-pane
+install mod-agents hgs-agents

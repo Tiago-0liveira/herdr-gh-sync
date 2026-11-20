@@ -94,3 +94,23 @@ test("--restore-header puts Herdr's pane back, and leaves any other header mod a
   find(other, "main")!.content.pane.header.content.mod = "my-header";
   expect(find(setHeaderMod(other, HEADER_MOD) as Node, "main")!.content.pane.header.content.mod).toBe("my-header");
 });
+
+import { setAgentsMod, AGENTS_MOD } from "../../scripts/layout-transform.ts";
+const agentsLayout = (mod: string, other = "files") => ({ id: "root", type: "row", children: [
+  { id: "agents", type: "block", content: { mod } },
+  { id: "other", type: "block", content: { mod: other } },
+] });
+
+test("setAgentsMod swaps agents for hgs-agents and back, and is idempotent", () => {
+  expect(AGENTS_MOD).toBe("hgs-agents");
+  const input = agentsLayout("agents");
+  const once = setAgentsMod(input, AGENTS_MOD);
+  expect((once.children![0].content as any).mod).toBe("hgs-agents");
+  expect(setAgentsMod(structuredClone(once), AGENTS_MOD)).toEqual(once);
+  expect(input).toEqual(agentsLayout("agents"));
+  expect(setAgentsMod(once, "agents")).toEqual(agentsLayout("agents"));
+});
+test("setAgentsMod leaves other mods alone", () => {
+  expect(setAgentsMod(agentsLayout("agents", "files"), AGENTS_MOD).children![1]).toEqual({ id: "other", type: "block", content: { mod: "files" } });
+  expect(setAgentsMod(agentsLayout("my-agents"), AGENTS_MOD)).toEqual(agentsLayout("my-agents"));
+});

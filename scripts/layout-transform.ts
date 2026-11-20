@@ -73,3 +73,22 @@ export function setHeaderMod(layout: LayoutNode, mod: string): LayoutNode {
   walk(out);
   return out;
 }
+
+/** herdr-gh-sync's copy of Herdr's `agents` sidebar (mod-agents/, installed by scripts/link-mod.sh). */
+export const AGENTS_MOD = "hgs-agents";
+const AGENTS_MODS = ["agents", AGENTS_MOD];
+
+/**
+ * Returns a new layout whose block nodes drawn by `agents` or `hgs-agents` use `mod` (AGENTS_MOD, or "agents"
+ * to restore Herdr's). Any other mod is the person's and is kept. Idempotent.
+ */
+export function setAgentsMod(layout: LayoutNode, mod: string): LayoutNode {
+  const out = structuredClone(layout);
+  const walk = (n: LayoutNode) => {
+    const c = n.content as { mod?: string } | undefined;
+    if (n.type === "block" && c && AGENTS_MODS.includes(c.mod ?? "")) c.mod = mod;
+    for (const k of n.children ?? []) walk(k);
+  };
+  walk(out);
+  return out;
+}
