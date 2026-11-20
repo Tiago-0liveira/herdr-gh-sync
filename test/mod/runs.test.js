@@ -62,6 +62,7 @@ test("startSubtitle and launchArgs", () => {
   const L = R.parseLaunch({ launch: { program: "claude", argv: ["claude"] } });
   expect(R.startSubtitle(L, { id: "7", number: 7 })).toBe("claude · lead-7 · new tab, this Space");
   expect(R.launchArgs({ id: "7", number: 7 }, "/r/sandbox")).toEqual(["launch", "7", "--focus", "--cwd", "/r/sandbox"]);
+  expect(R.launchArgs({ id: "7", number: 7 }, "/r/sandbox", "s2")).toEqual(["launch", "7", "--focus", "--cwd", "/r/sandbox", "--space", "s2"]);
 });
 test("runsShared has my matched claims only, keyed by address, in stable order", () => {
   const out = R.runsShared([{ issue: iss({ id: "31", number: 31 }), agent: { address: "t9" } }, { issue: iss(), agent: { address: "t11", status: "blocked" } }, { issue: iss({ claim: { ...iss().claim, owner: "jma" } }), agent: { address: "t5" } }], "tiago");
@@ -141,14 +142,19 @@ test("startAllowed refuses a second Start while starting or once claimed", () =>
   expect(R.startAllowed(ready, 1000, 1000 + R.STARTING_MS)).toBe(true);
   expect(R.startAllowed({ ...ready, claim: { owner: "x" } }, undefined, 0)).toBe(false);
 });
-test("startFolder: the focused pane's folder, else a terminal in the focused Space, else that Space's folder, else null", () => {
-  const spaces = [{ id: "s1", folder: "/home/a", tabs: [{ id: "t1" }, { id: "t2" }] }, { id: "s2", folder: "", tabs: [{ id: "t3" }] }];
-  const panes = [{ pane: "p1", terminal: "x", tab: "t3", cwd: "/other", focused: false }, { pane: "p2", terminal: "y", tab: "t2", cwd: "/repo", focused: false }, { pane: "p3", terminal: null, mod: "m", tab: "t1", cwd: null, focused: true }];
-  expect(R.startFolder({ space: "s1", tab: "t1", cwd: "/f" }, panes, spaces)).toBe("/f");
-  expect(R.startFolder({ space: "s1", tab: "t1", cwd: null }, panes, spaces)).toBe("/repo");
-  expect(R.startFolder({ space: "s1", tab: "t1", cwd: null }, panes.slice(0, 1).concat(panes.slice(2)), spaces)).toBe("/home/a");
-  expect(R.startFolder({ space: "s2", tab: "t3", cwd: null }, [panes[2]], spaces)).toBeNull();
-  expect(R.startFolder(null, panes, spaces)).toBeNull();
+test("startCandidates: the focused Space's folders first, then every other Space's, each folder once", () => {
+  const spaces = [{ id: "s1", folder: "/home/a", tabs: [{ id: "t1" }, { id: "t2" }] }, { id: "s2", folder: "/sandbox", tabs: [{ id: "t3" }] }];
+  const panes = [{ pane: "p1", terminal: "x", tab: "t3", cwd: "/sandbox/sub", focused: false }, { pane: "p2", terminal: "y", tab: "t2", cwd: "/repo", focused: false }, { pane: "p3", terminal: null, mod: "m", tab: "t1", cwd: null, focused: true }];
+  expect(R.startCandidates({ space: "s1", tab: "t1", cwd: "/f" }, panes, spaces)).toEqual([
+    { folder: "/f", space: "s1" }, { folder: "/repo", space: "s1" }, { folder: "/home/a", space: "s1" }, { folder: "/sandbox/sub", space: "s2" }, { folder: "/sandbox", space: "s2" }]);
+  expect(R.startCandidates({ space: "s2", tab: "t3", cwd: "/sandbox/sub" }, panes, spaces).map((c) => c.folder)).toEqual(["/sandbox/sub", "/sandbox", "/repo", "/home/a"]);
+  expect(R.startCandidates(null, panes, spaces).map((c) => c.space)).toEqual(["s1", "s1", "s2", "s2"]);
+});
+test("isCheckoutOf matches a GitHub remote to the hub's repo, any URL form, any case", () => {
+  expect(R.isCheckoutOf("https://github.com/Tiago-0liveira/herdr-gh-sync-sandbox.git\n", "Tiago-0liveira/herdr-gh-sync-sandbox")).toBe(true);
+  expect(R.isCheckoutOf("git@github.com:o/Sandbox.git", "O/sandbox")).toBe(true);
+  expect(R.isCheckoutOf("https://github.com/o/other.git", "o/sandbox")).toBe(false);
+  expect(R.isCheckoutOf("", "o/sandbox")).toBe(false);
 });
 test("chipAction: a live reviewer is peeked, a finished one is read, a chip without an address does nothing", () => {
   expect(R.chipAction({ live: true, address: "t20", state: "reviewing" })).toEqual({ kind: "peek", address: "t20" });

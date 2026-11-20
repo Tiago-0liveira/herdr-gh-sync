@@ -188,7 +188,7 @@ export const COMMANDS: Record<string, (ctx: Ctx, a: Args) => Promise<number>> = 
     const c = ctx.client();
     const issue = await c.show(need(a.pos[1], "<id>"));
     const repo = String((await c.meta()).repo ?? "");
-    const r = await launch({ issue, repo, cfg: ctx.config.load().launch ?? {}, cwd: one(a, "--cwd") ?? ctx.env.cwd, terminal: ctx.env.terminal, focus: a.bools.has("--focus"), run: ctx.run, excludeLocally: (f, l) => ctx.appendLine(f, l) });
+    const r = await launch({ issue, repo, cfg: ctx.config.load().launch ?? {}, cwd: one(a, "--cwd") ?? ctx.env.cwd, terminal: ctx.env.terminal, focus: a.bools.has("--focus"), run: ctx.run, space: one(a, "--space"), excludeLocally: (f, l) => ctx.appendLine(f, l) });
     show(ctx, r, () => `${r.excluded ? "added worktrees/ to .git/info/exclude\n" : ""}${r.reused ? "reused" : "created"} ${r.worktree} (${r.branch}), tab ${r.tab}`);
     return 0;
   },
@@ -270,7 +270,7 @@ export const USAGE = `usage: hgs <command> [--json]
   show <id>                      new --title <t> [--body --status --priority --size --estimate --label --assignee]
   edit <id> [--title --body --status --priority --size --estimate --state --reason --label+ --label- --assignee+ --assignee- --version]
   comment <id> <text>            link <id> --blocked-by|--relates-to|--parent|--sub <id> [--remove]
-  start <id> [--agent <name>] [--force]   launch <id> [--focus] [--cwd <path>]   stop <id> [--clean]
+  start <id> [--agent <name>] [--force]   launch <id> [--focus] [--cwd <path>] [--space <id>]   stop <id> [--clean]
   review <id> --pr <n>
   step <id> <step> [--round <n>]
   events [--since <seq>]         sync status | sync run [--dry-run] [--force]

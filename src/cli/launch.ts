@@ -1,7 +1,7 @@
 // hgs launch: a git worktree per issue and a Herdr tab running the configured agent. Every external command goes through the injected Runner.
 import { dirname, join } from "node:path";
 import type { HubIssue } from "../shared/types.ts";
-import { DEFAULT_ARGV, DEFAULT_BASE, DEFAULT_CLAIM_NAME, DEFAULT_START_PROMPT, branchName, claimName, fill, reviewTerminalName, nextReviewRound, type LaunchConfig, type Reviewer } from "../shared/agent-runs.ts";
+import { repoFromRemote, DEFAULT_ARGV, DEFAULT_BASE, DEFAULT_CLAIM_NAME, DEFAULT_START_PROMPT, branchName, claimName, fill, reviewTerminalName, nextReviewRound, type LaunchConfig, type Reviewer } from "../shared/agent-runs.ts";
 
 export type Runner = (cmd: string, args: string[], opts?: { cwd?: string }) => Promise<{ code: number; stdout: string; stderr: string }>;
 
@@ -10,7 +10,7 @@ export function issueUrl(repo: string, i: HubIssue): string {
 }
 
 /** excludeLocally appends a line to a git exclude file (the CLI's main.ts does the file write). */
-export interface LaunchOpts { issue: HubIssue; repo: string; cfg: LaunchConfig; cwd: string; terminal: string | null; focus: boolean; run: Runner; excludeLocally?: (file: string, line: string) => Promise<void> }
+export interface LaunchOpts { issue: HubIssue; repo: string; cfg: LaunchConfig; cwd: string; terminal: string | null; focus: boolean; run: Runner; space?: string; excludeLocally?: (file: string, line: string) => Promise<void> }
 
 export async function launch(o: LaunchOpts): Promise<{ tab: string; worktree: string; branch: string; reused: boolean; excluded: boolean }> {
   const { issue, cfg, run } = o;
@@ -27,6 +27,13 @@ export async function launch(o: LaunchOpts): Promise<{ tab: string; worktree: st
 
   const common = (await ok("git", ["-C", o.cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"])).stdout.trim();
   const main = dirname(common);
+  // The folder must be a checkout of the hub's repo, or the agent would work in the wrong project.
+  const remote = await run("git", ["-C", main, "remote", "get-url", "origin"]);
+  const hint = `start from a Space in a ${o.repo} checkout`;
+  if (remote.code !== 0) throw new Error(`${main} has no origin remote, so it isn't a checkout of ${o.repo}; ${hint}`);
+  const found = repoFromRemote(remote.stdout);
+  if (found?.toLowerCase() !== o.repo.toLowerCase()) throw new Error(`${main} is a checkout of ${found ?? remote.stdout.trim()}, not ${o.repo}; ${hint}`);
+
   // Worktrees must stay out of the repo. When the repo doesn't ignore worktrees/, add it to the local exclude
   // file (.git/info/exclude): never committed, so the repo itself doesn't change.
   let excluded = false;
@@ -46,8 +53,8 @@ export async function launch(o: LaunchOpts): Promise<{ tab: string; worktree: st
     await ok("git", ["-C", main, "worktree", "add", rel, ...(exists ? [branch] : ["-b", branch, cfg.base ?? DEFAULT_BASE])]);
   }
 
-  let space: string | undefined;
-  if (o.terminal) {
+  let space: string | undefined = o.space;
+  if (!space && o.terminal) {
     const labels = (JSON.parse((await ok("hc", ["get", o.terminal])).stdout) as { labels?: Record<string, string> }).labels ?? {};
     space = labels["herdr.space"];
   }

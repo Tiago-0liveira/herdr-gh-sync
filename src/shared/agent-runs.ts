@@ -83,3 +83,9 @@ export function branchName(issue: { id: string; number: number | null; fields: {
   const title = typeof issue.fields.title === "string" ? issue.fields.title : "";
   return `${issue.number ?? issue.id.toLowerCase()}-${slugify(title)}`;
 }
+
+/** "owner/name" from a GitHub remote URL (https, ssh:// or scp form), or null when it isn't one. */
+export function repoFromRemote(url: string): string | null {
+  const m = /github\.com[:/]+([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i.exec(url.trim());
+  return m ? `${m[1]}/${m[2]}` : null;
+}

@@ -5,7 +5,7 @@ import { openOverlay, notify, exec, run, focused, panes, spaces } from "herdr";
 import { StaleError, UnreachableError, HubError } from "./lib/api.js";
 import { pickerSpec, pickPatch, resolveStale, staleNote, rowMenuSpec, linkKinds, issueSearchSpec, workerAction, openAction } from "./lib/nav.js";
 import { issueId } from "./lib/format.js";
-import { startAllowed, startFolder, launchArgs, startSubtitle, parseLaunch, chipAction, outputTail } from "./lib/runs.js";
+import { startAllowed, startCandidates, isCheckoutOf, launchArgs, startSubtitle, parseLaunch, chipAction, outputTail } from "./lib/runs.js";
 import { popupHeight } from "./lib/view.js";
 import { titleEditor, bodyEditor, composer, commentEditor, staleBlock } from "./ui/editors.js";
 
@@ -70,12 +70,25 @@ export const actions = {
   /** `hgs launch <n> --focus --cwd <focused pane's folder>`; the row says "starting…" until the claim shows. */
   async startWithAgent(i, cx) {
     if (!i || !startAllowed(i, this.starting.get(i.id), Date.now())) return;
-    const cwd = startFolder(focused(), panes(), spaces());
-    if (!cwd) { this.toast(`${issueId(i)}: can't start`, "Open a terminal in this Space first", "warning"); return; }
-    this.starting.set(i.id, Date.now());
+    this.starting.set(i.id, Date.now()); // before the folder checks, so a second click can't start twice
     cx.notify();
+    // The agent must work in a checkout of the issue's repo: the focused Space first, then any other Space.
+    const repo = this.model.meta?.repo;
+    let pick = null;
+    for (const c of startCandidates(focused(), panes(), spaces())) {
+      try {
+        const r = await exec("git", ["-C", c.folder, "remote", "get-url", "origin"]);
+        if (r.code === 0 && isCheckoutOf(r.stdout, repo)) { pick = c; break; }
+      } catch { /* not a git folder */ }
+    }
+    if (!pick) {
+      this.starting.delete(i.id);
+      this.toast(`${issueId(i)}: can't start`, `No Space has a checkout of ${repo}. Open a terminal in one, then Start again.`, "warning");
+      cx.notify();
+      return;
+    }
     try {
-      const r = await exec("hgs", launchArgs(i, cwd));
+      const r = await exec("hgs", launchArgs(i, pick.folder, pick.space));
       if (r.code !== 0) { this.starting.delete(i.id); this.toast(`${issueId(i)}: couldn't start an agent`, r.stderr.trim() || r.stdout.trim() || `hgs exited ${r.code}`, "error"); }
     } catch (e) { this.starting.delete(i.id); this.toast("Couldn't run hgs", `${e.message}. Is it on your PATH?`, "error"); }
     cx.notify();

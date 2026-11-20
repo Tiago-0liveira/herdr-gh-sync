@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { DEFAULT_STEPS, nextProgress, slugify, fill, claimName, reviewTerminalName, branchName, DEFAULT_START_PROMPT } from "../../src/shared/agent-runs.ts";
+import { repoFromRemote, DEFAULT_STEPS, nextProgress, slugify, fill, claimName, reviewTerminalName, branchName, DEFAULT_START_PROMPT } from "../../src/shared/agent-runs.ts";
 import { ValidationError } from "../../src/shared/errors.ts";
 const at = "2026-11-20T10:00:00.000Z", by = "tiago/lead-24";
 
@@ -50,4 +50,12 @@ test("branchName is <number>-<slug>, or the lowercased local id", () => {
 });
 test("the default start prompt names hgs start, step, review and stop --clean", () => {
   for (const s of ["hgs start {n} --agent {name}", "hgs step {n}", "hgs review {n} --pr", "hgs stop {n} --clean", "factory-lead"]) expect(DEFAULT_START_PROMPT).toContain(s);
+});
+
+test("repoFromRemote reads owner/name from https and ssh GitHub remotes", () => {
+  expect(repoFromRemote("https://github.com/Tiago-0liveira/herdr-gh-sync-sandbox.git")).toBe("Tiago-0liveira/herdr-gh-sync-sandbox");
+  expect(repoFromRemote("git@github.com:o/sandbox.git")).toBe("o/sandbox");
+  expect(repoFromRemote("https://github.com/o/sandbox")).toBe("o/sandbox");
+  expect(repoFromRemote("ssh://git@github.com/o/sandbox.git")).toBe("o/sandbox");
+  expect(repoFromRemote("/some/local/path")).toBeNull();
 });

@@ -13,6 +13,7 @@ function fake(over: Record<string, { code?: number; stdout?: string; stderr?: st
     "git -C /r/sandbox/worktrees/24-add-slugify-text rev-parse --path-format=absolute --git-common-dir": { stdout: `${M}/.git\n` },
     "git -C /r/sandbox rev-parse --path-format=absolute --git-common-dir": { stdout: `${M}/.git\n` },
     "git -C /r/sandbox check-ignore -q worktrees/": { code: 0 },
+    "git -C /r/sandbox remote get-url origin": { stdout: "https://github.com/o/sandbox.git\n" },
     "git -C /r/sandbox worktree list --porcelain": { stdout: `worktree ${M}\nHEAD abc\nbranch refs/heads/main\n` },
     "git -C /r/sandbox fetch origin": { code: 0 },
     "git -C /r/sandbox rev-parse --verify --quiet refs/heads/24-add-slugify-text": { code: 1 },
@@ -159,4 +160,27 @@ test("hgs stop --clean --json prints one JSON document with clean.removed", asyn
 test("hgs review needs the lead's terminal", async () => {
   const ctx = { env: { terminal: null } } as unknown as Ctx;
   await expect(COMMANDS.review!(ctx, parseArgs(["review", "24", "--pr", "5"]))).rejects.toThrow("from the lead's terminal");
+});
+
+// 20 Nov bug: Start ran in the focused Space's repo (herdr-gh-sync), not a checkout of the issue's repo.
+test("launch refuses a folder that isn't a checkout of the hub's repo, before changing anything", async () => {
+  const f = fake({ "git -C /r/sandbox remote get-url origin": { stdout: "https://github.com/o/other.git\n" }, "git -C /r/sandbox check-ignore -q worktrees/": { code: 1 } });
+  const added: string[][] = [];
+  await expect(launch({ issue, repo: "o/sandbox", cfg, cwd: M, terminal: null, focus: false, run: f.run, excludeLocally: async (a, b) => { added.push([a, b]); } })).rejects.toThrow("/r/sandbox is a checkout of o/other, not o/sandbox");
+  expect(added).toEqual([]);
+  expect(f.calls.some((c) => c.includes("fetch") || c.includes("add") || c[0] === "herdr-app")).toBe(false);
+});
+test("launch refuses a repo with no origin remote", async () => {
+  const f = fake({ "git -C /r/sandbox remote get-url origin": { code: 2, stderr: "error: No such remote 'origin'" } });
+  await expect(launch({ issue, repo: "o/sandbox", cfg, cwd: M, terminal: null, focus: false, run: f.run })).rejects.toThrow("/r/sandbox has no origin remote, so it isn't a checkout of o/sandbox");
+});
+test("launch accepts the ssh remote form and ignores case", async () => {
+  const f = fake({ "git -C /r/sandbox remote get-url origin": { stdout: "git@github.com:O/Sandbox.git\n" } });
+  const r = await launch({ issue, repo: "o/sandbox", cfg, cwd: M, terminal: null, focus: false, run: f.run });
+  expect(r.branch).toBe("24-add-slugify-text");
+});
+test("launch opens the tab in the Space it is given, without asking hc", async () => {
+  const f = fake(); await launch({ issue, repo: "o/sandbox", cfg, cwd: M, terminal: "t11", space: "s9", focus: true, run: f.run });
+  expect(JSON.parse(f.calls.find((c) => c[0] === "herdr-app")![3]!).space).toBe("s9");
+  expect(f.calls.some((c) => c[0] === "hc")).toBe(false);
 });

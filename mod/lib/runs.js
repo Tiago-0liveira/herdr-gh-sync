@@ -136,8 +136,8 @@ export function startSubtitle(launch, issue) {
   return `${launch.program} · ${name} · new tab, this Space`;
 }
 
-export function launchArgs(issue, cwd) {
-  return ["launch", String(issue.number ?? issue.id), "--focus", "--cwd", cwd];
+export function launchArgs(issue, cwd, space = null) {
+  return ["launch", String(issue.number ?? issue.id), "--focus", "--cwd", cwd, ...(space ? ["--space", space] : [])];
 }
 
 export function startingText(startedAt, now) {
@@ -245,13 +245,31 @@ export function startAllowed(issue, startingAt, now) {
   return canStart(issue) && (startingAt == null || startingText(startingAt, now) == null);
 }
 
-/** Where Start launches: the focused pane's folder, else a terminal pane in the focused Space (the focused one first),
- *  else that Space's folder; null when there is none (never another Space's folder). */
-export function startFolder(foc, panes, spaces) {
-  if (!foc) return null;
-  if (foc.cwd) return foc.cwd;
-  const space = (spaces ?? []).find((s) => s.id === foc.space);
-  const tabs = new Set((space?.tabs ?? []).map((t) => t.id));
-  const here = (panes ?? []).filter((p) => p.terminal && p.cwd && tabs.has(p.tab));
-  return (here.find((p) => p.focused) ?? here[0])?.cwd ?? (space?.folder || null);
+/** Folders to try for Start, as [{ folder, space }]: the focused Space first (the focused pane's folder, its terminal
+ *  panes, the Space's own folder), then every other Space the same way; each folder once. */
+export function startCandidates(foc, panes, spaces) {
+  const out = [], seen = new Set();
+  const add = (folder, space) => { if (folder && !seen.has(folder)) { seen.add(folder); out.push({ folder, space }); } };
+  const list = spaces ?? [];
+  const order = foc ? [...list.filter((sp) => sp.id === foc.space), ...list.filter((sp) => sp.id !== foc.space)] : list;
+  for (const sp of order) {
+    if (foc && sp.id === foc.space) add(foc.cwd, sp.id);
+    const tabs = new Set((sp.tabs ?? []).map((t) => t.id));
+    const here = (panes ?? []).filter((p) => p.terminal && p.cwd && tabs.has(p.tab));
+    for (const p of [...here.filter((p) => p.focused), ...here.filter((p) => !p.focused)]) add(p.cwd, sp.id);
+    add(sp.folder, sp.id);
+  }
+  return out;
+}
+
+/** "owner/name" from a GitHub remote URL, or null (mirrors src/shared/agent-runs.ts repoFromRemote). */
+export function repoFromRemote(url) {
+  const m = /github\.com[:/]+([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/i.exec(String(url ?? "").trim());
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+
+/** True when a git remote URL points at the hub's repo ("owner/name"), whatever the URL form or case. */
+export function isCheckoutOf(url, repo) {
+  const found = repoFromRemote(url);
+  return !!found && !!repo && found.toLowerCase() === String(repo).toLowerCase();
 }
