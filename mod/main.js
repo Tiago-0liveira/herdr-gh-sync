@@ -10,7 +10,7 @@ import { createLive, wsUrl } from "./lib/live.js";
 import { createModel } from "./lib/model.js";
 import { createNav, createPicks, afterRender, boardRows, newStatus, moveSelection, headerKey, pushErrorToast, copyRole, commandAction } from "./lib/nav.js";
 import { keyAction } from "./lib/keys.js";
-import { blockedIds, needsYouFirst, runView, reviewChips, parseLaunch, startingText, runsShared, runsValue, publishNeeded, RUNS_HEARTBEAT_MS, reviewsPending, reviewRows, exitCodesToRead, exitCodeOf, settingsSaves, canStart, reviewTerms, RUNS_KEY, DEFAULT_CLAIM_NAME, DEFAULT_START_PROMPT, DEFAULT_REVIEW_PROMPT } from "./lib/runs.js";
+import { startAllowed, blockedIds, needsYouFirst, runView, reviewChips, parseLaunch, startingText, runsShared, runsValue, publishNeeded, RUNS_HEARTBEAT_MS, reviewsPending, reviewRows, exitCodesToRead, exitCodeOf, settingsSaves, canStart, reviewTerms, RUNS_KEY, DEFAULT_CLAIM_NAME, DEFAULT_START_PROMPT, DEFAULT_REVIEW_PROMPT } from "./lib/runs.js";
 import { matchAgent, agentTooltip, myAgentsView } from "./lib/agents.js";
 import { breakpoint, heightMode, logicalSize, columns as columnWidth, screenBreakpoint } from "./lib/layout.js";
 import { filterBarHeight, bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterButtons, filterMenu, filterMenuHeight, filterButtonText, menuLabels, FILTER_KINDS, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText, settingsView } from "./lib/view.js";
@@ -664,7 +664,7 @@ class Pane extends View {
       const i = r.issue;
       const agent = runs.agentFor(i);
       const parent = this.model.parent(i);
-      const rv = rowView(i, { bp: L.bp, width: L.w, me, agent, now: this.now, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), starting: this.startingOf(i), parent: parent ? { id: `#${parent.number ?? parent.id}`, title: parent.fields.title } : null, fresh: this.model.isFresh(i.id), selected: sel === i.id });
+      const rv = rowView(i, { bp: L.bp, width: L.w, me, agent, now: this.now, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), starting: this.startingOf(i), startable: startAllowed(i, this.starting?.get(i.id), Date.now()), hovered: this.hoveredRow === i.id, parent: parent ? { id: `#${parent.number ?? parent.id}`, title: parent.fields.title } : null, fresh: this.model.isFresh(i.id), selected: sel === i.id });
       return { kind: "issue", key: i.id, rv, tips: { sync: syncTooltip(i, this.now, this.model.sync?.nextCycleAt), worker: i.claim ? agentTooltip(i.claim, me, agent) : null } };
     });
   }
@@ -678,10 +678,18 @@ class Pane extends View {
       const cv = columnView(sec, { expanded: this.expanded.has(sec.status), sort });
       return { cv, cards: cv.issues.map((i) => {
         const agent = runs.agentFor(i);
-        return { cv: cardView(i, { bp: "board", sort, now: this.now, agent, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), starting: this.startingOf(i), fresh: this.model.isFresh(i.id), selected: sel === i.id }),
+        return { cv: cardView(i, { bp: "board", sort, now: this.now, agent, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), starting: this.startingOf(i), startable: startAllowed(i, this.starting?.get(i.id), Date.now()), hovered: this.hoveredRow === i.id, fresh: this.model.isFresh(i.id), selected: sel === i.id }),
           tips: { sync: syncTooltip(i, this.now, this.model.sync?.nextCycleAt), worker: i.claim ? agentTooltip(i.claim, me, agent) : null } };
       }) };
     });
+  }
+
+  /** Which row or card the pointer is over, for its ▶ Start button. Called from on_hover, never from render. */
+  hoverRow(id, on, cx) {
+    const next = on ? id : this.hoveredRow === id ? null : this.hoveredRow;
+    if (next === this.hoveredRow) return;
+    this.hoveredRow = next;
+    cx.notify();
   }
 
   fold(status, cx) {
@@ -915,6 +923,7 @@ class Pane extends View {
           widths: cw.widths, lead: cw.lead, width: L.w, scroll: cw.scroll, height: Math.max(80, L.h - o.used),
           onOpen: (id, e, cx) => this.open(id, cx, e?.modifiers?.shift), onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx),
           onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); }, onChip: (chip, e, cx) => this.openChip?.(chip, cx),
+          onHoverState: (id, on, cx) => this.hoverRow(id, on, cx), onStart: (id, e, cx) => this.startAgent?.(id, e, cx), 
           onNew: (status, cx) => this.newIssue?.(status, cx), onMore: (status, cx) => { this.expanded.add(status); cx.notify(); },
         });
       }
@@ -922,7 +931,7 @@ class Pane extends View {
         height: Math.max(60, L.h - o.used),
         onFold: (sv, cx) => this.fold(sv.status, cx), onOpen: (id, e, cx) => this.open(id, cx, e?.modifiers?.shift),
         onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx), onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); },
-        onChip: (chip, e, cx) => this.openChip?.(chip, cx),
+        onChip: (chip, e, cx) => this.openChip?.(chip, cx), onHoverState: (id, on, cx) => this.hoverRow(id, on, cx), onStart: (id, e, cx) => this.startAgent?.(id, e, cx), 
       });
       case "issue": return this.issueEl(s, L, cx);
       default: return this.settingsEl(s, L, cx);

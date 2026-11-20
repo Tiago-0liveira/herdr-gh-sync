@@ -360,3 +360,20 @@ test("filterBarHeight: the Needs you first row adds 34 only while someone needs 
   expect(filterBarHeight(340, 0)).toBe(102);
   expect(filterBarHeight(340, 2)).toBe(136);
 });
+
+// Start on hover (20 Nov): a ▶ shows on a Ready, unclaimed row or card while it is hovered or selected.
+test("rowView shows the Start button only on a startable row that is hovered or selected", () => {
+  const ready = hubIssue(7, { fields: { title: "slugify: transliterate", Status: "Ready" } });
+  const ctx = { bp: "default", width: 368, now: 0 };
+  expect(rowView(ready, { ...ctx, startable: true, hovered: true }).showStart).toBe(true);
+  expect(rowView(ready, { ...ctx, startable: true, selected: true }).showStart).toBe(true);
+  expect(rowView(ready, { ...ctx, startable: true }).showStart).toBe(false);
+  expect(rowView(ready, { ...ctx, startable: false, hovered: true }).showStart).toBe(false);
+  expect(rowView(ready, { ...ctx, bp: "narrow", startable: true, hovered: true }).showStart).toBe(true);
+});
+test("cardView shows the Start button only on a startable card that is hovered or selected", () => {
+  const ready = hubIssue(7, { fields: { title: "slugify: transliterate", Status: "Ready" } });
+  expect(cardView(ready, { bp: "board", now: 0, startable: true, hovered: true }).showStart).toBe(true);
+  expect(cardView(ready, { bp: "board", now: 0, startable: true }).showStart).toBe(false);
+  expect(cardView(ready, { bp: "board", now: 0, hovered: true }).showStart).toBe(false);
+});

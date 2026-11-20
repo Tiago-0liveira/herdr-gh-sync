@@ -27,12 +27,14 @@ function workerPart(i, agent) {
 const runOf = (ctx) => ctx.run ?? null;
 const runBits = (ctx) => { const r = runOf(ctx); return { run: r ? { segs: r.segs, blocked: r.blocked } : null, needsYou: !!r?.blocked }; };
 const stepText = (ctx) => runOf(ctx)?.text ?? ctx.starting ?? null;
+/** The ▶ Start button on a Ready, unclaimed row or card: shown while it is hovered or selected (ctx.startable from startAllowed). */
+const showStart = (ctx) => !!ctx.startable && (!!ctx.hovered || !!ctx.selected);
 
 /** One row of the stacked board. ctx: { bp, width, agent, now, progress?, parent?, fresh?, selected? } */
 export function rowView(issue, ctx) {
   const { bp, width, agent = null, now } = ctx;
   const f = issue.fields, id = issueId(issue), wide = bp === "wide" || bp === "board";
-  const base = { id: issue.id, idText: id, title: f.title ?? "", closed: f.state === "CLOSED", ...syncOf(issue), fresh: !!ctx.fresh, selected: !!ctx.selected };
+  const base = { id: issue.id, idText: id, title: f.title ?? "", closed: f.state === "CLOSED", ...syncOf(issue), fresh: !!ctx.fresh, selected: !!ctx.selected , showStart: showStart(ctx) };
   const claimed = !!workerOf(issue);
   if (bp === "narrow") {
     return { ...base, lines: 1, line1: ["id", ...(claimed ? ["workerDot"] : []), "title", "sync"], line2: [], ...runBits(ctx), workerDot: claimed, avatar: null, dropped: [], age: null };
@@ -82,7 +84,7 @@ export function cardView(issue, ctx) {
   if (ctx.progress?.total) bottom.push({ key: "progress", text: `${ctx.progress.done}/${ctx.progress.total}`, ...ctx.progress });
   if (f.labels?.length) bottom.push({ key: "label", text: f.labels[0] });
   const r = runOf(ctx);
-  return { id: issue.id, idText: issueId(issue), title: f.title ?? "", closed: f.state === "CLOSED", meta, bottom, progress: r ? { segs: r.segs, text: r.text } : null, reviews: ctx.reviews ?? [], needsYou: !!r?.blocked, ...syncOf(issue), fresh: !!ctx.fresh, selected: !!ctx.selected, note: hubBorn(issue) ? "not on GitHub yet" : null };
+  return { id: issue.id, idText: issueId(issue), title: f.title ?? "", closed: f.state === "CLOSED", meta, bottom, progress: r ? { segs: r.segs, text: r.text } : null, reviews: ctx.reviews ?? [], needsYou: !!r?.blocked, ...syncOf(issue), fresh: !!ctx.fresh, selected: !!ctx.selected, showStart: showStart(ctx), note: hubBorn(issue) ? "not on GitHub yet" : null };
 }
 
 export function sectionView(section, { folded, doneBadge = 0 }) {

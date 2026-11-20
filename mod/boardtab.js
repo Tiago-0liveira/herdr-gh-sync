@@ -184,6 +184,7 @@ export const boardTab = {
       widths: cw.widths, lead: cw.lead, scroll: cw.scroll, width: M.w, height: Math.max(80, M.h),
       onOpen: (id, e, cx) => this.openFromTab(id, e, cx), onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx),
       onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); }, onChip: (chip, e, cx) => this.openChip?.(chip, cx),
+      onHoverState: (id, on, cx) => this.hoverRow(id, on, cx), onStart: (id, e, cx) => this.startAgent?.(id, e, cx), 
       onNew: (status, cx) => this.newIssue?.(status, cx), onMore: (status, cx) => { this.expanded.add(status); cx.notify(); },
     });
   },

@@ -1,6 +1,6 @@
 // One issue row of the stacked board (pane-design.md §5, §6): one line under 300 px, two lines above.
 import { alpha } from "../lib/tokens.js";
-import { div, h_flex, v_flex, avatar, dot, idText, pill, priority, progress, pulse, reviewChip, segments, sizeTag, syncGlyph, workerChip } from "./kit.js";
+import { div, h_flex, v_flex, avatar, dot, idText, pill, priority, progress, pulse, reviewChip, segments, sizeTag, startButton, syncGlyph, workerChip } from "./kit.js";
 import { label } from "./label.js";
 
 export const ROW_H = { 1: 30, 2: 52 };
@@ -23,7 +23,7 @@ function part(s, rv, p, tips, onChip) {
 
 export const needsPill = (s) => pill(s, "Needs you", alpha(s.t.blocked, 15), s.t.blocked);
 
-/** rv from rowView; o: { tips: { sync, worker }, onOpen, onMenu, onHover, onChip(chip, e, cx) } */
+/** rv from rowView; o: { tips: { sync, worker }, onOpen, onMenu, onHover, onHoverState(on, cx), onStart(e, cx), onChip(chip, e, cx) } */
 export function row(s, rv, o) {
   const sel = rv.selected;
   const fg = sel && s.win98 ? s.r.selectedFg : rv.closed ? s.r.textMuted : s.r.text; // closed issues stay, muted (v2 State filter)
@@ -31,12 +31,14 @@ export function row(s, rv, o) {
   let el = h_flex().id(`row-${rv.id}`).relative().w_full().flex_none().px(8).rounded(s.rad(8)).cursor_pointer()
     .when(sel, (x) => x.bg(s.r.selectedBg)).hover((x) => x.bg(sel ? s.r.selectedBg : s.r.rowHover))
     .on_click((e, cx) => o.onOpen(e, cx)).on_mouse_down("right", (e, cx) => { cx.stop_propagation(); o.onMenu(e, cx); })
-    .on_hover((on, cx) => { if (on) o.onHover?.(cx); });
+    .on_hover((on, cx) => { if (on) o.onHover?.(cx); o.onHoverState?.(on, cx); });
+  const start = rv.showStart ? startButton(s, `st-${rv.id}`, o.onStart) : null;
   if (rv.lines === 1) {
     el = el.h(ROW_H[1]).gap(8).items_center()
       .child(idText(s, rv.idText, sel && s.win98 ? fg : undefined))
       .when(rv.workerDot, (x) => x.child(dot(s.t.working, 5)))
       .child(div().flex_1().min_w(0).truncate().text_color(fg).child(rv.title))
+      .when(Boolean(start), (x) => x.child(start))
       .child(glyph);
   } else {
     const wide = rv.line1[0] === "id";
@@ -48,6 +50,7 @@ export function row(s, rv, o) {
           .child(div().flex_1().min_w(0).truncate().text_color(fg).child(rv.title))
           .when(wide && Boolean(rv.age), (x) => x.child(div().flex_none().text_size(s.ts(11)).text_color(s.r.sec).child(rv.age)))
           .when(rv.needsYou, (x) => x.child(needsPill(s)))
+          .when(Boolean(start), (x) => x.child(start))
           .child(glyph))
         .child(h_flex().h(16).gap(6).items_center().min_w(0).overflow_hidden().text_size(s.ts(11)).text_color(s.r.textMuted)
           .when(rv.workerDot, (x) => x.child(dot(s.t.working, 5)))

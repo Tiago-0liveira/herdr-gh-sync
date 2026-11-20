@@ -41,6 +41,14 @@ export function iconButton(s, id, name, onClick, o = {}) {
   return b;
 }
 
+/** The ▶ Start with agent button on a hovered or selected Ready row or card. Its click never opens the issue. */
+export function startButton(s, id, onClick, px = 20) {
+  return div().id(id).size(px).flex().flex_none().items_center().justify_center().rounded(s.rad(5)).cursor_pointer()
+    .text_color(s.t.working).hover((x) => x.bg(s.r.rowHover)).tooltip("Start with agent")
+    .child(svg(iconPath("play")).size(px <= 16 ? 11 : 12))
+    .on_click((e, cx) => { cx.stop_propagation(); onClick?.(e, cx); });
+}
+
 export const kicker = (s, text) => div().text_size(s.ts(11.5)).font_medium().text_color(s.r.sec).child(text);
 export const dot = (color, size = 8) => div().size(size).flex_none().rounded(size).bg(color);
 export const sep = (s) => div().text_color(s.r.sec).child("·");
