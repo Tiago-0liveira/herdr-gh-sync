@@ -90,7 +90,7 @@ export const boardTab = {
       onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx), onNew: (e, cx) => this.newIssue?.(null, cx),
       reviews: (id) => { const i = this.model.issue(id); return i ? runs.reviewsOf(i) : []; },
       rowHot: this.rowHot ?? null, onRowHot: (id, cx) => { if (this.rowHot !== id) { this.rowHot = id; cx.notify(); } },
-      onStart: (id, e, cx) => this.startAgent?.(id, e, cx), // Task 11
+      onStart: (id, e, cx) => this.startAgent?.(id, e, cx), onChip: (chip, e, cx) => this.openChip?.(chip, cx),
       syncTip: (r) => { const i = this.model.issue(r.key); return i ? syncTooltip(i, this.now, this.model.sync?.nextCycleAt) : ""; },
     });
   },
@@ -183,7 +183,7 @@ export const boardTab = {
     return columns(s, cols, {
       widths: cw.widths, lead: cw.lead, scroll: cw.scroll, width: M.w, height: Math.max(80, M.h),
       onOpen: (id, e, cx) => this.openFromTab(id, e, cx), onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx),
-      onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); },
+      onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); }, onChip: (chip, e, cx) => this.openChip?.(chip, cx),
       onNew: (status, cx) => this.newIssue?.(status, cx), onMore: (status, cx) => { this.expanded.add(status); cx.notify(); },
     });
   },

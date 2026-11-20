@@ -1,11 +1,11 @@
 // The main copy's writes (the one writer): field pickers, editors, comments, links, new issues,
 // 409s and toasts. Mixed into the Pane class in main.js; the decisions are in ./lib/nav.js.
 import { InputState, TextareaState } from "gpui-base";
-import { openOverlay, notify, exec, focused, panes, spaces } from "herdr";
+import { openOverlay, notify, exec, run, focused, panes, spaces } from "herdr";
 import { StaleError, UnreachableError, HubError } from "./lib/api.js";
 import { pickerSpec, pickPatch, resolveStale, staleNote, rowMenuSpec, linkKinds, issueSearchSpec, workerAction, openAction } from "./lib/nav.js";
 import { issueId } from "./lib/format.js";
-import { startAllowed, startFolder, launchArgs, startSubtitle } from "./lib/runs.js";
+import { startAllowed, startFolder, launchArgs, startSubtitle, chipAction, outputTail } from "./lib/runs.js";
 import { popupHeight } from "./lib/view.js";
 import { titleEditor, bodyEditor, composer, commentEditor, staleBlock } from "./ui/editors.js";
 
@@ -80,6 +80,20 @@ export const actions = {
       if (r.code !== 0) { this.starting.delete(i.id); this.toast(`${issueId(i)}: couldn't start an agent`, r.stderr.trim() || r.stdout.trim() || `hgs exited ${r.code}`, "error"); }
     } catch (e) { this.starting.delete(i.id); this.toast("Couldn't run hgs", `${e.message}. Is it on your PATH?`, "error"); }
     cx.notify();
+  },
+
+  /** A click on a review chip (handlers only, never render): a live reviewer opens in a peek over the tab;
+   *  a finished one's `hc read` output opens in a read-only popup. */
+  async openChip(chip, cx) {
+    const a = chipAction(chip);
+    if (!a) return;
+    if (a.kind === "peek") { run("terminal.peek", { terminal: a.address }); return; }
+    try {
+      const r = await exec("hc", ["read", a.address]);
+      if (r.code !== 0) { this.toast(`${chip.reviewer} review: couldn't read its output`, r.stderr.trim() || `hc exited ${r.code}`, "error"); return; }
+      openOverlay({ mod: "herdr-gh-sync", kind: "dialog", modal: false, width: 620, height: 420,
+        props: { menu: "output", title: `${chip.reviewer} review · ${chip.text}`, text: outputTail(r.stdout, 400) } });
+    } catch (e) { this.toast("Couldn't run hc", `${e.message}. Is it on your PATH?`, "error"); }
   },
 
   commentMenu(i, cv, cx) {

@@ -369,8 +369,9 @@ matched to a claim.
     `scripts/install-layout.ts`, with a restore option like `--restore-header`;
   - Herdr's code unchanged except the row's name column and the tooltip.
 - **Data through shared state.** The copy can't import from `mod/`, so the pane
-  publishes `setShared("herdr-gh-sync.runs", { "<agent address>": { issue, title, step,
-  label, index, total, round } })` for its own claims that match a live agent.
+  publishes `setShared("herdr-gh-sync.runs", { at: <ISO publish time>, runs: { "<agent address>": { issue, title, step,
+  label, index, total, round } } })` for its own claims that match a live agent, again at least every 30 s
+  while it has runs. Readers ignore a value without `at` or older than 90 s (no pane running).
   It publishes outside render (after a live event or a claim change, from a
   `cx.spawn` that first does `await sleep(0)`), because a write during render caused the picker bug.
   `test/mod-agents` checks the key name and shape against `mod/lib`, the way

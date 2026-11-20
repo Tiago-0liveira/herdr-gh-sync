@@ -54,3 +54,11 @@ test("kit.js pulse uses loop(\"opacity\") with period 1200 and no cx.notify", ()
   expect(body).toMatch(/\.loop\(\s*"opacity"\s*,\s*\{[^}]*period:\s*1200/);
   expect(body).not.toContain("notify");
 });
+
+// Review chips were drawn with a null click handler (final review, 20 Nov): a chip must always be wired.
+test("reviewChip is never given a null click handler", () => {
+  const root = join(import.meta.dir, "../../mod");
+  const bad = files(root).flatMap((f) => readFileSync(f, "utf8").split("\n")
+    .map((line, i) => (/reviewChip\(\s*s\s*,\s*\w+\s*,\s*null\b/.test(line) ? `${f.slice(root.length + 1)}:${i + 1}` : null)).filter(Boolean));
+  expect(bad).toEqual([]);
+});

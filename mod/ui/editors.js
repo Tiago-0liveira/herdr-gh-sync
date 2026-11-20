@@ -70,6 +70,22 @@ export class TextPopup {
   }
 }
 
+/** A finished reviewer's `hc read` output (props.menu === "output"): read-only, scrollable, monospace. The text arrives
+ *  in the props, read by the copy that was clicked; nothing here runs a command. */
+export class OutputPopup {
+  constructor(handle, p = props() ?? {}) { this.p = p; this.handle = handle; }
+  render(s) {
+    return v_flex().id("output-popup").track_focus(this.handle).size_full().p(10).gap(8).bg(s.r.popoverBg).text_size(s.ts(12))
+      .on_key_down((e, cx) => { if ((e.keystroke ?? e.key) === "escape") closeOverlay(this.p.overlay); })
+      .child(h_flex().items_center().gap(8)
+        .child(div().flex_1().min_w(0).truncate().text_size(s.ts(11.5)).text_color(s.r.sec).child(this.p.title ?? ""))
+        .child(button(s, "op-close", "Close", () => closeOverlay(this.p.overlay), { kind: "plain" })))
+      .child(div().id("output-body").flex_1().min_h(0).p(8).rounded(s.rad(7)).bg(s.r.rowHover).overflow_y_scrollbar()
+        .child(v_flex().text_size(s.ts(11.5)).line_height("17px").text_color(s.r.text)
+          .children(String(this.p.text ?? "").split("\n").map((l) => div().whitespace_normal().when(Boolean(s.mono), (x) => x.font_family(s.mono)).child(l || " ")))));
+  }
+}
+
 /** The new-issue dialog copy (560×560): title, description, Status chips; ⌘↵ creates. */
 export class NewIssueDialog {
   constructor(handle, p = props() ?? {}) {

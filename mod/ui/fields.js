@@ -55,7 +55,7 @@ function projectBox(s, p, o) {
 }
 
 /** Read-only Progress and Reviews rows (an agent run). a: { run (runView), set, reviews (chips), reviewMeta } */
-function agentBox(s, a) {
+function agentBox(s, a, onChip) {
   const row = (id, name, body) => h_flex().id(id).min_h(26).gap(8).items_center().mx(-4).px(4).text_size(s.ts(12.5))
     .child(div().w(72).flex_none().text_size(s.ts(12)).text_color(s.r.textMuted).child(name)).child(h_flex().flex_1().min_w(0).gap(8).items_center().flex_wrap().child(body));
   const kids = [];
@@ -68,7 +68,7 @@ function agentBox(s, a) {
       .when(Boolean(a.set) && !stopped, (x) => x.child(div().min_w(0).truncate().text_size(s.ts(11.5)).text_color(s.r.sec).child(a.set)))));
   }
   if (a.reviews?.length) {
-    kids.push(row("prop-reviews", "Reviews", h_flex().gap(6).items_center().flex_wrap().children(a.reviews.map((c) => reviewChip(s, c, null, `prop-rc-${c.name}`)))
+    kids.push(row("prop-reviews", "Reviews", h_flex().gap(6).items_center().flex_wrap().children(a.reviews.map((c) => reviewChip(s, c, onChip, `prop-rc-${c.name}`)))
       .when(Boolean(a.reviewMeta), (x) => x.child(div().text_size(s.ts(11.5)).text_color(s.r.sec).child(a.reviewMeta)))));
   }
   return kids.length ? v_flex().gap(2).children(kids) : null;
@@ -108,7 +108,7 @@ export function propertiesBlock(s, sections, o) {
         ? withMark(s, h_flex().flex_wrap().gap(4).items_center().children(sec.items.map((l) => label(s, l))), sec.mark)
         : withMark(s, h_flex().gap(6).items_center().child(none(s, sec.empty)), sec.mark), o, "labels")); break;
       case "type": kids.push(section(s, "type", "Type", withMark(s, h_flex().gap(6).items_center().text_size(s.ts(12.5)).text_color(s.r.text).child(sec.value), sec.mark), o, "issueType")); break;
-      case "project": kids.push(projectBox(s, sec, o)); { const ab = o.agent ? agentBox(s, o.agent) : null; if (ab) kids.push(ab); } break;
+      case "project": kids.push(projectBox(s, sec, o)); { const ab = o.agent ? agentBox(s, o.agent, o.onChip) : null; if (ab) kids.push(ab); } break;
       case "milestone": kids.push(section(s, "milestone", "Milestone", withMark(s, h_flex().gap(6).items_center().text_size(s.ts(12.5)).text_color(s.r.text).child(sec.value), sec.mark), o, "milestone")); break;
       case "relationships": kids.push(section(s, "rel", "Relationships", v_flex().children((o.relations ?? []).map((it) => relRow(s, `rel-${it.kind}-${it.id}`, it, o))), o, null)); break;
       case "development": kids.push(section(s, "dev", "Development", v_flex().children(sec.prs.map((pr) => prRow(s, pr))), o, null)); break;

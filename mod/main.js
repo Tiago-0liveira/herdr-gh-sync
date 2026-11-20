@@ -30,7 +30,7 @@ import { PopupCopy, FilterPopup, SortPopup, PICK_KEY } from "./ui/popup.js";
 import { issueBody } from "./ui/issue.js";
 import { commentEl } from "./ui/comments.js";
 import { setLabelColors } from "./ui/label.js";
-import { TextPopup, NewIssueDialog } from "./ui/editors.js";
+import { TextPopup, OutputPopup, NewIssueDialog } from "./ui/editors.js";
 import { actions } from "./actions.js";
 import { myAgents, myAgentsHeight } from "./ui/agents.js";
 import { settingsPane } from "./ui/settings.js";
@@ -51,7 +51,7 @@ class Pane extends View {
     ({ role: this.role, props: this.props } = copyRole(p, props));
     this.handle = cx.focus_handle();
     this.size = { width: 340, height: 800 };
-    if (this.role === "menu") { this.popup = this.props.kind === "text" ? new TextPopup(this.handle) : this.props.menu === "filter" ? new FilterPopup(this.handle) : this.props.menu === "sort" ? new SortPopup(this.handle) : new PopupCopy(cx, this.handle); return; }
+    if (this.role === "menu") { this.popup = this.props.menu === "output" ? new OutputPopup(this.handle) : this.props.kind === "text" ? new TextPopup(this.handle) : this.props.menu === "filter" ? new FilterPopup(this.handle) : this.props.menu === "sort" ? new SortPopup(this.handle) : new PopupCopy(cx, this.handle); return; }
     if (this.role === "dialog") { this.popup = new NewIssueDialog(this.handle); return; }
     if (this.role === "button") { this.button = new ButtonCopy(cx); return; }
     this.owner = `${this.role}-${Math.random().toString(36).slice(2, 10)}`;
@@ -867,7 +867,7 @@ class Pane extends View {
     const { el, commentIndex } = issueBody(s, this.issueData(i, L, s), {
       scroll: this.ivScroll,
       onOpen: (oid, e, cx) => { if (e?.modifiers?.shift) this.open(oid, cx, true); else { this.nav.push({ kind: "issue", id: oid }); cx.notify(); } },
-      onField: (key, e, cx) => this.editField?.(i, key, false, cx), onStart: (e, cx) => this.startWithAgent(i, cx),
+      onField: (key, e, cx) => this.editField?.(i, key, false, cx), onStart: (e, cx) => this.startWithAgent(i, cx), onChip: (chip, e, cx) => this.openChip?.(chip, cx),
       onEditTitle: (e, cx) => this.startEdit?.(i, "title", cx), onEditBody: (e, cx) => this.startEdit?.(i, "body", cx),
       onMoreFields: (e, cx) => { this.ivState.expanded = true; cx.notify(); }, onFieldsOpen: (e, cx) => { this.ivState.fieldsOpen = true; cx.notify(); },
       onFold: (key, cx) => { const f = (this.ivState.folds ??= new Set()); if (f.has(key)) f.delete(key); else f.add(key); cx.notify(); },
@@ -914,7 +914,7 @@ class Pane extends View {
         return columns(s, cols, {
           widths: cw.widths, lead: cw.lead, width: L.w, scroll: cw.scroll, height: Math.max(80, L.h - o.used),
           onOpen: (id, e, cx) => this.open(id, cx, e?.modifiers?.shift), onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx),
-          onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); },
+          onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); }, onChip: (chip, e, cx) => this.openChip?.(chip, cx),
           onNew: (status, cx) => this.newIssue?.(status, cx), onMore: (status, cx) => { this.expanded.add(status); cx.notify(); },
         });
       }
@@ -922,6 +922,7 @@ class Pane extends View {
         height: Math.max(60, L.h - o.used),
         onFold: (sv, cx) => this.fold(sv.status, cx), onOpen: (id, e, cx) => this.open(id, cx, e?.modifiers?.shift),
         onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx), onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); },
+        onChip: (chip, e, cx) => this.openChip?.(chip, cx),
       });
       case "issue": return this.issueEl(s, L, cx);
       default: return this.settingsEl(s, L, cx);

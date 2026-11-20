@@ -91,6 +91,25 @@ export function reviewChips(issue, terms) {
   });
 }
 
+/** What a click on a review chip does: peek a live reviewer (terminal.peek), read a finished one's output (hc read). */
+export function chipAction(chip) {
+  if (!chip || typeof chip.address !== "string" || !chip.address) return null;
+  return { kind: chip.live ? "peek" : "read", address: chip.address };
+}
+
+/** The chip a click on a whole cell (the Table's Agent cell) stands for: the live one first. */
+export function chipFor(chips) {
+  return (chips ?? []).find((c) => c.live) ?? (chips ?? [])[0] ?? null;
+}
+
+/** The last `max` lines of a reviewer's output for the read-only popup. */
+export function outputTail(text, max) {
+  const t = String(text ?? "").replace(/\s+$/, "");
+  if (!t) return "(no output)";
+  const lines = t.split("\n");
+  return lines.length <= max ? t : `… ${lines.length - max} earlier lines not shown\n${lines.slice(-max).join("\n")}`;
+}
+
 export function canStart(issue) {
   return issue.fields?.Status === "Ready" && !issue.claim && issue.fields?.state !== "CLOSED";
 }

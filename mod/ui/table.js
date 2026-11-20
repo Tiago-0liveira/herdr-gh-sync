@@ -1,6 +1,7 @@
 // The Board tab's Table view (pane-design.md §6a, #artboard-V2Table): draws tableView() one to one.
 import { Scrollbar, v_virtual_list } from "gpui-base";
 import { alpha } from "../lib/tokens.js";
+import { chipFor } from "../lib/runs.js";
 import { div, h_flex, v_flex, icon, svg, iconPath, avatar, idText, segments, syncGlyph, workerChip } from "./kit.js";
 
 const HEAD_H = 32, ROW_H = 36, FOOT_H = 36; // the footer is a virtual-list item, so it shares the row height
@@ -188,6 +189,7 @@ export function table(s, tv, o) {
       if (c.id === "agent" && r.agent) {
         const rv = o.reviews?.(r.key) ?? [];
         el = el.id(`tb-agent-${r.key}`).tooltip([r.agent.tooltip, ...rv.map((c) => `${c.reviewer} ${c.text}`)].join("\n"));
+        if (rv.length && o.onChip) el = el.cursor_pointer().on_click((e, cx) => { cx.stop_propagation(); o.onChip(chipFor(rv), e, cx); });
       }
       if (c.id === "status" || c.id === "assignees") {
         const field = c.id === "status" ? "Status" : "assignees";

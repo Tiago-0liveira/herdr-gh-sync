@@ -31,7 +31,7 @@ export function board(s, items, o) {
   const draw = (it) => {
     if (it.kind === "header") return sectionHeader(s, it.sv, { selected: it.selected, onFold: (e, cx) => o.onFold(it.sv, cx) });
     if (it.kind === "empty") return line(s, it.key, "No issues");
-    return row(s, it.rv, { tips: it.tips, onOpen: (e, cx) => o.onOpen(it.rv.id, e, cx), onMenu: (e, cx) => o.onMenu(it.rv.id, e, cx), onHover: (cx) => o.onHover(it.rv.id, cx) });
+    return row(s, it.rv, { tips: it.tips, onOpen: (e, cx) => o.onOpen(it.rv.id, e, cx), onMenu: (e, cx) => o.onMenu(it.rv.id, e, cx), onHover: (cx) => o.onHover(it.rv.id, cx), onChip: o.onChip });
   };
   let inner;
   if (items.length > VIRTUAL_OVER) {

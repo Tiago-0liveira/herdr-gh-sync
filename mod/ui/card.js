@@ -21,7 +21,7 @@ export function card(s, cv, o) {
       .when(cv.progress.segs.length > 0, (x) => x.child(segments(s, cv.progress.segs, 3).flex_1().min_w(0)))
       .child(div().flex_none().text_size(s.ts(11.5)).text_color(s.r.textMuted).child(cv.progress.text)));
   }
-  if (cv.reviews.length) el = el.child(h_flex().gap(4).flex_wrap().children(cv.reviews.map((c) => reviewChip(s, c, null, `crc-${cv.id}-${c.name}`))));
+  if (cv.reviews.length) el = el.child(h_flex().gap(4).flex_wrap().children(cv.reviews.map((c) => reviewChip(s, c, o.onChip, `crc-${cv.id}-${c.name}`))));
   if (cv.needsYou) el = el.child(pulse(s, 8));
   if (cv.fresh) el = el.child(div().absolute().top(0).left(0).size_full().rounded(s.rad(8)).bg(alpha(s.t.accent, 14)).loop("opacity", { from: 0.25, to: 1, period: 1400 }));
   return el;

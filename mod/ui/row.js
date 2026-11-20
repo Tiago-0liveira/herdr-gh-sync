@@ -5,12 +5,12 @@ import { label } from "./label.js";
 
 export const ROW_H = { 1: 30, 2: 52 };
 
-function part(s, rv, p, tips) {
+function part(s, rv, p, tips, onChip) {
   switch (p.key) {
     case "id": return idText(s, rv.idText);
     case "worker": return workerChip(s, `wk-${rv.id}`, p, tips.worker);
     case "step": return div().flex_none().text_size(s.ts(11.5)).text_color(s.r.textMuted).child(p.text);
-    case "review": return h_flex().flex_none().gap(4).children(p.chips.map((c) => reviewChip(s, c, null, `rc-${rv.id}-${c.name}`)));
+    case "review": return h_flex().flex_none().gap(4).children(p.chips.map((c) => reviewChip(s, c, onChip, `rc-${rv.id}-${c.name}`)));
     case "priority": return priority(s, p.text);
     case "progress": return progress(s, p);
     case "size": return sizeTag(s, p.text);
@@ -23,7 +23,7 @@ function part(s, rv, p, tips) {
 
 export const needsPill = (s) => pill(s, "Needs you", alpha(s.t.blocked, 15), s.t.blocked);
 
-/** rv from rowView; o: { tips: { sync, worker }, onOpen, onMenu, onHover } */
+/** rv from rowView; o: { tips: { sync, worker }, onOpen, onMenu, onHover, onChip(chip, e, cx) } */
 export function row(s, rv, o) {
   const sel = rv.selected;
   const fg = sel && s.win98 ? s.r.selectedFg : rv.closed ? s.r.textMuted : s.r.text; // closed issues stay, muted (v2 State filter)
@@ -51,7 +51,7 @@ export function row(s, rv, o) {
           .child(glyph))
         .child(h_flex().h(16).gap(6).items_center().min_w(0).overflow_hidden().text_size(s.ts(11)).text_color(s.r.textMuted)
           .when(rv.workerDot, (x) => x.child(dot(s.t.working, 5)))
-          .children(rv.line2.map((p) => part(s, rv, p, o.tips)))));
+          .children(rv.line2.map((p) => part(s, rv, p, o.tips, o.onChip)))));
   }
   if (rv.run?.segs.length) el = el.child(segments(s, rv.run.segs, 2).absolute().left(34).right(8).bottom(3));
   if (rv.needsYou) el = el.child(pulse(s, 8));

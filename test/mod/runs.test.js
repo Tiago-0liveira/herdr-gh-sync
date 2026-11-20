@@ -147,3 +147,22 @@ test("startFolder: the focused pane's folder, else a terminal in the focused Spa
   expect(R.startFolder({ space: "s2", tab: "t3", cwd: null }, [panes[2]], spaces)).toBeNull();
   expect(R.startFolder(null, panes, spaces)).toBeNull();
 });
+test("chipAction: a live reviewer is peeked, a finished one is read, a chip without an address does nothing", () => {
+  expect(R.chipAction({ live: true, address: "t20", state: "reviewing" })).toEqual({ kind: "peek", address: "t20" });
+  expect(R.chipAction({ live: false, address: "t21", state: "done" })).toEqual({ kind: "read", address: "t21" });
+  expect(R.chipAction({ live: false, address: "t22", state: "failed" })).toEqual({ kind: "read", address: "t22" });
+  expect(R.chipAction({ live: true })).toBeNull();
+  expect(R.chipAction(null)).toBeNull();
+});
+test("chipFor picks the live chip first, else the first, for a click on a whole cell", () => {
+  const a = { live: false, address: "t1" }, b = { live: true, address: "t2" };
+  expect(R.chipFor([a, b])).toBe(b);
+  expect(R.chipFor([a])).toBe(a);
+  expect(R.chipFor([])).toBeNull();
+});
+test("outputTail keeps the last lines of a long review and says so", () => {
+  const text = Array.from({ length: 10 }, (_, i) => `l${i}`).join("\n");
+  expect(R.outputTail(text, 20)).toBe(text);
+  expect(R.outputTail(text, 3)).toBe("… 7 earlier lines not shown\nl7\nl8\nl9");
+  expect(R.outputTail("", 3)).toBe("(no output)");
+});

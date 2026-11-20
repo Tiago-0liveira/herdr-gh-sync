@@ -70,7 +70,7 @@ export function issueBody(s, d, o) {
 
   const props = () => {
     if (!wide && iv.fieldsCollapsed && !d.fieldsOpen) return div().id("iv-fields-fold").h(28).flex().items_center().text_size(s.ts(12)).text_color(s.r.textMuted).cursor_pointer().on_click((e, cx) => o.onFieldsOpen(e, cx)).child("Fields ▸");
-    return propertiesBlock(s, iv.sections, { sidebar: wide, editable: iv.editable, statusColor: d.statusColor, workerState: d.workerState, agent: d.agent, relations: d.relations, onEdit: o.onField, onOpen: o.onOpen, onShowAll: o.onMoreFields });
+    return propertiesBlock(s, iv.sections, { sidebar: wide, editable: iv.editable, statusColor: d.statusColor, workerState: d.workerState, agent: d.agent, relations: d.relations, onEdit: o.onField, onOpen: o.onOpen, onShowAll: o.onMoreFields, onChip: o.onChip });
   };
 
   // Scroll area, in iv.order.scroll order.
