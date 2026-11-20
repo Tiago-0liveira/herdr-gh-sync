@@ -60,7 +60,12 @@ test("launch refuses a non-Ready or claimed issue before running anything", asyn
   expect(f.calls).toEqual([]);
 });
 test("launch refuses when worktrees/ isn't ignored, or no agent is set", async () => {
-  await expect(launch({ issue, repo: "o/sandbox", cfg, cwd: M, terminal: null, focus: false, run: fake({ "git -C /r/sandbox check-ignore -q worktrees/": { code: 1 } }).run })).rejects.toThrow("add worktrees/ to .gitignore");
+  // worktrees/ not ignored: launch adds it to the repo's local exclude file (never committed) and carries on
+  const f2 = fake({ "git -C /r/sandbox check-ignore -q worktrees/": { code: 1 } }); const added: string[][] = [];
+  const r2 = await launch({ issue, repo: "o/sandbox", cfg, cwd: M, terminal: null, focus: false, run: f2.run, excludeLocally: async (file, line) => { added.push([file, line]); } });
+  expect(added).toEqual([[`${M}/.git/info/exclude`, "worktrees/"]]);
+  expect(r2.excluded).toBe(true);
+  expect(f2.calls.some((c) => c.join(" ").startsWith(`git -C ${M} worktree add`))).toBe(true);
   const f = fake(); await launch({ issue, repo: "o/sandbox", cfg: {}, cwd: M, terminal: null, focus: false, run: f.run }); // no agent configured: Claude
   expect(JSON.parse(f.calls.find((c) => c[0] === "herdr-app")![3]!).argv).toEqual(["claude"]);
 });

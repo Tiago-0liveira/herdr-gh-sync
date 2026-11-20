@@ -1,6 +1,8 @@
 // hgs: argument parsing, --json, exit codes. The only CLI code that reads the environment and files.
 // Exit codes: 0 ok, 1 error, 2 usage, 3 stale version (prints the current issue).
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
+import { dirname } from "node:path";
 import { configPaths, loadClientConfig, saveClientConfig } from "../shared/config.ts";
 import { HttpError, UsageError } from "../shared/errors.ts";
 import { HubClient } from "./client.ts";
@@ -25,6 +27,12 @@ async function main(argv: string[]): Promise<number> {
         return new HubClient(c.hubUrl, c.token);
       },
       env: { agent: process.env.HGS_AGENT || null, host: hostname() || null, terminal: process.env.HC_TERMINAL_ID || null, cwd: process.cwd() },
+      appendLine: async (file, line) => {
+        mkdirSync(dirname(file), { recursive: true });
+        const cur = existsSync(file) ? readFileSync(file, "utf8") : "";
+        if (cur.split("\n").includes(line)) return;
+        appendFileSync(file, `${cur && !cur.endsWith("\n") ? "\n" : ""}${line}\n`);
+      },
       run: async (cmd, args, opts) => {
         const p = Bun.spawn([cmd, ...args], { cwd: opts?.cwd, stdout: "pipe", stderr: "pipe" });
         const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);

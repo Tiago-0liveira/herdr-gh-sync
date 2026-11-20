@@ -1,5 +1,5 @@
 // hgs launch: a git worktree per issue and a Herdr tab running the configured agent. Every external command goes through the injected Runner.
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import type { HubIssue } from "../shared/types.ts";
 import { DEFAULT_ARGV, DEFAULT_BASE, DEFAULT_CLAIM_NAME, DEFAULT_START_PROMPT, branchName, claimName, fill, reviewTerminalName, nextReviewRound, type LaunchConfig, type Reviewer } from "../shared/agent-runs.ts";
 
@@ -9,9 +9,10 @@ export function issueUrl(repo: string, i: HubIssue): string {
   return i.number ? `https://github.com/${repo}/issues/${i.number}` : "not on GitHub yet";
 }
 
-export interface LaunchOpts { issue: HubIssue; repo: string; cfg: LaunchConfig; cwd: string; terminal: string | null; focus: boolean; run: Runner }
+/** excludeLocally appends a line to a git exclude file (the CLI's main.ts does the file write). */
+export interface LaunchOpts { issue: HubIssue; repo: string; cfg: LaunchConfig; cwd: string; terminal: string | null; focus: boolean; run: Runner; excludeLocally?: (file: string, line: string) => Promise<void> }
 
-export async function launch(o: LaunchOpts): Promise<{ tab: string; worktree: string; branch: string; reused: boolean }> {
+export async function launch(o: LaunchOpts): Promise<{ tab: string; worktree: string; branch: string; reused: boolean; excluded: boolean }> {
   const { issue, cfg, run } = o;
   const label = issue.number ? `#${issue.number}` : issue.id;
   const status = String(issue.fields.Status ?? "");
@@ -26,7 +27,14 @@ export async function launch(o: LaunchOpts): Promise<{ tab: string; worktree: st
 
   const common = (await ok("git", ["-C", o.cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"])).stdout.trim();
   const main = dirname(common);
-  if ((await run("git", ["-C", main, "check-ignore", "-q", "worktrees/"])).code !== 0) throw new Error("add worktrees/ to .gitignore first, so worktrees stay out of the repo");
+  // Worktrees must stay out of the repo. When the repo doesn't ignore worktrees/, add it to the local exclude
+  // file (.git/info/exclude): never committed, so the repo itself doesn't change.
+  let excluded = false;
+  if ((await run("git", ["-C", main, "check-ignore", "-q", "worktrees/"])).code !== 0) {
+    if (!o.excludeLocally) throw new Error("add worktrees/ to .gitignore first, so worktrees stay out of the repo");
+    await o.excludeLocally(join(common, "info", "exclude"), "worktrees/");
+    excluded = true;
+  }
 
   const branch = branchName(issue);
   const rel = `worktrees/${branch}`, worktree = `${main}/${rel}`;
@@ -51,7 +59,7 @@ export async function launch(o: LaunchOpts): Promise<{ tab: string; worktree: st
   const name = full.length > 40 ? `${full.slice(0, 39)}…` : full;
   const payload = { name, folder: worktree, argv: cfg.argv?.length ? cfg.argv : DEFAULT_ARGV, task, focus: o.focus, ...(space ? { space } : {}) };
   const tab = (await ok("herdr-app", ["do", "tab.new", JSON.stringify(payload)])).stdout.trim();
-  return { tab, worktree, branch, reused };
+  return { tab, worktree, branch, reused, excluded };
 }
 
 async function ok(run: Runner, cmd: string, args: string[]) {
