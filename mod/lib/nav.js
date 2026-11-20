@@ -68,6 +68,13 @@ export function afterRender(cx, work) {
 
 export const headerKey = (status) => `§${status ?? ""}`;
 
+/** The Status a New issue (n) starts in for a selected row: the issue's own, none for the synthetic Needs you section. */
+export function newStatus(row) {
+  if (!row) return null;
+  if (row.kind === "issue") return row.issue?.fields?.Status ?? null;
+  return row.section?.needsYou ? null : row.status ?? null;
+}
+
 /** Flat rows in display order: a header per section, then its issues (or "No issues"); folded → header only. */
 export function boardRows(sections, folds) {
   const rows = [];

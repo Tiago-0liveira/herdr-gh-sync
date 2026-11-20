@@ -8,7 +8,7 @@ import { WebSocket } from "websocket";
 import { createApi, parseConfig, AuthError, UnreachableError, configAction } from "./lib/api.js";
 import { createLive, wsUrl } from "./lib/live.js";
 import { createModel } from "./lib/model.js";
-import { createNav, createPicks, afterRender, boardRows, moveSelection, headerKey, pushErrorToast, copyRole, commandAction } from "./lib/nav.js";
+import { createNav, createPicks, afterRender, boardRows, newStatus, moveSelection, headerKey, pushErrorToast, copyRole, commandAction } from "./lib/nav.js";
 import { keyAction } from "./lib/keys.js";
 import { blockedIds, needsYouFirst, runView, reviewChips } from "./lib/runs.js";
 import { matchAgent, agentTooltip, myAgentsView } from "./lib/agents.js";
@@ -607,7 +607,7 @@ class Pane extends View {
     if (a === "search") { this.searchOpen = true; this.search.focus(); return true; }
     if (a === "filters") { this.openFilters(true); return true; }
     if (a === "sortMenu") { this.openSortMenu(true); return true; }
-    if (a === "new") { const r = (this.rows ?? []).find((x) => x.key === b.selection); this.newIssue(r?.status ?? null, cx); return true; }
+    if (a === "new") { const r = (this.rows ?? []).find((x) => x.key === b.selection); this.newIssue(newStatus(r), cx); return true; }
     if (a.startsWith("pick:")) {
       const i = b.selection && this.model.issue(b.selection);
       if (i) this.editField(i, { status: "Status", assignees: "assignees", labels: "labels", priority: "Priority" }[a.slice(5)], true, cx);

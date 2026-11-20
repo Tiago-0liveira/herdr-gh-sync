@@ -354,9 +354,9 @@ test("cardView adds a progress line and review chips", () => {
   expect(cardView(hubIssue(3), ctx({ bp: "board" }))).toMatchObject({ progress: null, reviews: [], needsYou: false });
 });
 
-test("filterBarHeight: the Needs you first row adds 30 only while someone needs you", () => {
+test("filterBarHeight: the Needs you first row adds 34 only while someone needs you", () => {
   expect(filterBarHeight(500, 0)).toBe(72);
-  expect(filterBarHeight(500, 1)).toBe(102);
+  expect(filterBarHeight(500, 1)).toBe(106);
   expect(filterBarHeight(340, 0)).toBe(102);
-  expect(filterBarHeight(340, 2)).toBe(132);
+  expect(filterBarHeight(340, 2)).toBe(136);
 });

@@ -104,7 +104,7 @@ test("afterRender runs the work out of the render phase, so it can notify, then 
   expect(h.notified).toBe(2); // the work's own notify, then afterRender's redraw
 });
 
-import { boardRows, moveSelection, headerKey } from "../../mod/lib/nav.js";
+import { boardRows, moveSelection, headerKey, newStatus } from "../../mod/lib/nav.js";
 
 const secs = [
   { status: "Backlog", count: 2, issues: [{ id: "1" }, { id: "2" }] },
@@ -201,4 +201,13 @@ test("navigation follows sorted rows", () => {
   for (let i = 0; i < 3; i++) { walk.push(sel); sel = moveSelection(rows, sel, "down"); }
   expect(walk).toEqual(["2", "1", "3"]);
   expect(moveSelection(rows, "3", "up")).toBe("1");
+});
+
+test("newStatus: an issue row gives its real Status, the synthetic Needs you header gives none, other headers their status", () => {
+  const issue = { id: "5", fields: { Status: "In progress" } };
+  const rows = boardRows([{ status: "Needs you", needsYou: true, count: 1, issues: [issue] }, { status: "Ready", count: 0, issues: [] }], new Set());
+  expect(newStatus(rows[0])).toBeNull();
+  expect(newStatus(rows[1])).toBe("In progress");
+  expect(newStatus(rows[2])).toBe("Ready");
+  expect(newStatus(undefined)).toBeNull();
 });
