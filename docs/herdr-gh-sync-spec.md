@@ -235,7 +235,7 @@ No question blocks the test. Four are left for later; the rest were settled on 1
 - [ ] **1. Cheaper polling.** A cycle already reads only what changed: about 3 points, against about 1,050 an hour to re-read the whole board each cycle. Can it go lower? Candidates: REST `issues?since=<time>` with an ETag, where a 304 "nothing changed" reply doesn't count against the rate limit and the time is exact to the second; a longer interval while no pane is open. `#PLAN_UNCERTAINTY` Measure the cost per cycle in the sandbox before choosing.
 - [ ] **2. Webhooks.** Polling only for now. For the real server, should repo and org webhooks trigger an immediate pull, with polling as the backup? Project field webhooks exist only for organization Projects.
 - [ ] **3. Private network.** Tailscale or similar for the real server. Decided when the real server is built.
-- [ ] **5. One board per Space (later).** The author wants each Herdr Space to show its own project's board, so several projects work at once. One hub per project, plus a Space → hub map in the client config; see `docs/pane-design.md` "Later".
+- [ ] **5. One board per Space (later).** The author wants each Herdr Space to show its own project's board, so several projects work at once. One hub per project, plus a Space → hub map in the client config; see `docs/pane-design.md` "Later". Start with agent would then use the Space's own repo; today it searches the open Spaces for a checkout of the hub's repo (author, 20 Nov: "maybe each space has its own repo, for later").
 - [ ] **4. Bot account.** Which account takes over GitHub writes. Chosen with the real server; until then, the author's own login.
 
 ## Sources

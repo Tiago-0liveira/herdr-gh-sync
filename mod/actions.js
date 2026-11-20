@@ -83,7 +83,8 @@ export const actions = {
     }
     if (!pick) {
       this.starting.delete(i.id);
-      this.toast(`${issueId(i)}: can't start`, `No Space has a checkout of ${repo}. Open a terminal in one, then Start again.`, "warning");
+      const name = String(repo ?? "").split("/").pop() || "the project";
+      this.toast(`Open ${name} in Herdr to start ${issueId(i)}`, `The agent works in your ${name} checkout, and no Space has it open yet. Open a terminal in it, then click Start again.`, "info");
       cx.notify();
       return;
     }
