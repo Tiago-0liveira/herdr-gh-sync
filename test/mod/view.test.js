@@ -316,3 +316,40 @@ test("a card with no updatedAt doesn't show NaN under the Updated sort", async (
     expect(age.sorted).toBeFalsy();
   }
 });
+
+// ---- agent runs ----
+import { runView, reviewChips } from "../../mod/lib/runs.js";
+const prog24 = { step: "implement", label: "Implement", index: 6, total: 11, round: 1, at: "2026-11-20T10:00:00Z", by: "tiago/lead-24" };
+const issue24 = () => hubIssue(24, { fields: { title: "Add slugify(text)", Worker: "tiago/lead-24", Status: "In progress" }, claim: { worker: "tiago/lead-24", owner: "tiago", since: "2026-11-20T10:00:00Z", host: "mbp", terminal: "t11" }, progress: prog24 });
+const doneChips = (i) => reviewChips(i, [{ name: "review-codex-24", state: "exited", exitCode: 0, address: "t5" }]);
+
+test("rowView puts the step after the worker chip and carries the bar", () => {
+  const i = issue24();
+  const rv = rowView(i, ctx({ width: 368, agent: { status: "working" }, run: runView(i, { status: "working" }, "tiago") }));
+  const k = keys(rv.line2); expect(k.indexOf("step")).toBe(k.indexOf("worker") + 1);
+  expect(rv.line2.find((p) => p.key === "step").text).toBe("6/11 Implement");
+  expect(rv.run.segs.length).toBe(11); expect(rv.needsYou).toBe(false);
+});
+test("rowView for a blocked run is needsYou", () => {
+  const i = issue24();
+  const rv = rowView(i, ctx({ width: 368, agent: { status: "blocked" }, run: runView(i, { status: "blocked" }, "tiago") }));
+  expect(rv.needsYou).toBe(true); expect(rv.run.blocked).toBe(true);
+});
+test("rowView shows starting… before the claim arrives", () => {
+  const i = hubIssue(7, { fields: { Status: "Ready", Worker: "tiago/lead-7" } });
+  const rv = rowView(i, ctx({ width: 368, starting: "starting…", run: null }));
+  expect(rv.line2.find((p) => p.key === "step").text).toBe("starting…"); expect(rv.run).toBeNull(); expect(rv.needsYou).toBe(false);
+});
+test("rowView adds a review part after the step, and fitRow drops it before the step", () => {
+  const i = issue24(), chips = doneChips(i);
+  const wide = rowView(i, ctx({ width: 368, run: runView(i, { status: "working" }, "tiago"), reviews: chips }));
+  const k = keys(wide.line2); expect(k.indexOf("review")).toBe(k.indexOf("step") + 1); expect(wide.line2[k.indexOf("review")].chips[0].text).toBe("✓ done");
+  const tight = rowView(i, ctx({ width: 200, run: runView(i, { status: "working" }, "tiago"), reviews: chips }));
+  expect(keys(tight.line2)).toContain("step"); expect(keys(tight.line2)).not.toContain("review");
+});
+test("cardView adds a progress line and review chips", () => {
+  const i = issue24();
+  const cv = cardView(i, ctx({ bp: "board", run: runView(i, { status: "working" }, "tiago"), reviews: doneChips(i) }));
+  expect(cv.progress.text).toBe("6/11 Implement"); expect(cv.progress.segs.length).toBe(11); expect(cv.reviews[0].text).toBe("✓ done"); expect(cv.needsYou).toBe(false);
+  expect(cardView(hubIssue(3), ctx({ bp: "board" }))).toMatchObject({ progress: null, reviews: [], needsYou: false });
+});

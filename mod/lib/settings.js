@@ -1,10 +1,11 @@
 // Settings v2 view model (pane-design.md §8 "Settings view (v2)"): hub hero, sync health,
 // GitHub budget, token, this pane's options. Plain data; mod/ui/settings.js draws it.
 import { clock } from "./format.js";
+import { DEFAULT_REVIEW_PROMPT, DEFAULT_START_PROMPT, parseLaunch } from "./runs.js";
 
 export const PREFS_KEY = "herdr-gh-sync.prefs";
 const BADGE = [["needsYou", "Needs you"], ["myOpen", "My open"], ["nothing", "Nothing"]];
-const DEFAULTS = { foldDone: true, highlight: true, badge: "needsYou" };
+const DEFAULTS = { foldDone: true, highlight: true, badge: "needsYou", needsFirst: true, sidebarProgress: true };
 /** The hub pauses GitHub sync below 10 % remaining (src/sync/cycle.ts BUDGET_FLOOR). */
 const PAUSE_AT = 0.9;
 const SPARK_MAX = 26, SPARK_N = 12;
@@ -20,6 +21,8 @@ export function parsePrefs(raw) {
     foldDone: typeof r.foldDone === "boolean" ? r.foldDone : DEFAULTS.foldDone,
     highlight: typeof r.highlight === "boolean" ? r.highlight : DEFAULTS.highlight,
     badge: BADGE.some(([v]) => v === r.badge) ? r.badge : DEFAULTS.badge,
+    needsFirst: typeof r.needsFirst === "boolean" ? r.needsFirst : DEFAULTS.needsFirst,
+    sidebarProgress: typeof r.sidebarProgress === "boolean" ? r.sidebarProgress : DEFAULTS.sidebarProgress,
   };
 }
 export const setPref = (prefs, key, value) => parsePrefs({ ...prefs, [key]: value });
@@ -121,9 +124,15 @@ export function settingsModel(ctx) {
   };
   const prefs = parsePrefs(ctx.prefs);
   const pane = {
-    switches: [{ key: "foldDone", text: "Fold Done by default", on: prefs.foldDone }, { key: "highlight", text: "Highlight live changes", on: prefs.highlight }],
+    switches: [{ key: "foldDone", text: "Fold Done by default", on: prefs.foldDone }, { key: "highlight", text: "Highlight live changes", on: prefs.highlight }, { key: "sidebarProgress", text: "Show issue progress in Herdr's Agents sidebar", on: prefs.sidebarProgress }],
     badge: { text: "Issues button shows", options: BADGE.map(([value, text]) => ({ value, text, on: prefs.badge === value })) },
     filters: (ctx.chips ?? []).map((c) => c.text).join(" · ") || "none",
+  };
+  const launch = ctx.launch ?? parseLaunch(null);
+  const start = {
+    agents: (ctx.knownAgents ?? []).map((name) => ({ key: name, name, on: launch.program === name })),
+    name: launch.name, prompt: launch.prompt, reviewPrompt: launch.reviewPrompt,
+    promptIsDefault: launch.prompt === DEFAULT_START_PROMPT, reviewIsDefault: launch.reviewPrompt === DEFAULT_REVIEW_PROMPT,
   };
   const footer = { config: ctx.configPath ?? "~/.config/herdr-gh-sync/config.json", versions: `pane ${ctx.version ?? "?"}` };
   const signedIn = !!cfg;
@@ -133,6 +142,6 @@ export function settingsModel(ctx) {
     sync: signedIn && sync ? syncHealth(sync, now) : null,
     budget: signedIn && sync?.budget ? { ...budgetMeter(sync.budget), spark: spark(sync.recent) } : null,
     token: signedIn && me ? { initials: initials(me.name), login: me.name, role: me.role, line: `Token ••••${(cfg.token ?? "").slice(-4)} · from hgs login` } : null,
-    pane, footer,
+    pane, start, footer,
   };
 }

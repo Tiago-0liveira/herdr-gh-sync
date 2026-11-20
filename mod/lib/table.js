@@ -4,6 +4,7 @@ import { matchesFilters } from "./model.js";
 import { issueId } from "./format.js";
 import { BOARD_SORT, compareIssues, withinStatus, sortValue } from "./sort.js";
 import { DEFAULT_LAYOUT, layoutColumns } from "./columns.js";
+import { canStart } from "./runs.js";
 
 const DONE = "Done";
 const initials = (login) => (login ? login.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase() : null);
@@ -38,7 +39,7 @@ export function toggleFold(folds, row) {
  * issues: every issue on the board (insertion order); meta: GET /meta.
  * o: { width (T), folds, filters, selected, extraColumns, isFresh? }
  */
-export function tableView(issues, meta, { width, folds = {}, filters = {}, selected = null, extraColumns = [], isFresh = () => false, sort = BOARD_SORT, now = Date.now(), layout = DEFAULT_LAYOUT }) {
+export function tableView(issues, meta, { width, folds = {}, filters = {}, selected = null, extraColumns = [], isFresh = () => false, sort = BOARD_SORT, now = Date.now(), layout = DEFAULT_LAYOUT, runOf = () => null }) {
   const opts = meta?.fields?.find((f) => f.name === "Status")?.options ?? [];
   const orderMeta = layout.statusDir === "desc" ? statusFlipped(meta) : meta; // order only; colors come from meta
   const rankOpts = orderMeta?.fields?.find((f) => f.name === "Status")?.options ?? [];
@@ -63,7 +64,7 @@ export function tableView(issues, meta, { width, folds = {}, filters = {}, selec
     const kids = kidsOf(i);
     const visibleKids = kids.filter((k) => shown.has(k.id)).sort(byBoard);
     const fold = kids.length ? (folded(folds, i.id, depth) ? "closed" : "open") : null;
-    rows.push(rowOf(i, { depth, parentKey, chevron: fold, kids, blocked: blocked(i), opts, selected, fresh: isFresh(i.id), sortValue: sortValue(i, sort, now) }));
+    rows.push(rowOf(i, { depth, parentKey, chevron: fold, kids, blocked: blocked(i), opts, selected, fresh: isFresh(i.id), sortValue: sortValue(i, sort, now), agent: runOf(i) ?? null }));
     if (fold === "open") for (const k of visibleKids) emit(k, depth + 1, i.id);
   };
   const roots = board.filter((i) => { const p = parentOf(i); return shown.has(i.id) && !(p && shown.has(p.id)); }) // else drawn under its parent
@@ -76,7 +77,7 @@ export function tableView(issues, meta, { width, folds = {}, filters = {}, selec
   return { columns: lc.columns, contentWidth: lc.contentWidth, rows };
 }
 
-function rowOf(i, { depth, parentKey, chevron, kids, blocked, opts, selected, fresh, sortValue }) {
+function rowOf(i, { depth, parentKey, chevron, kids, blocked, opts, selected, fresh, sortValue, agent }) {
   const f = i.fields, as = f.assignees ?? [], prs = i.prs ?? [];
   const opt = opts.find((o) => o.name === f.Status);
   const done = kids.filter((k) => k.fields.Status === DONE || isClosed(k)).length;
@@ -88,7 +89,7 @@ function rowOf(i, { depth, parentKey, chevron, kids, blocked, opts, selected, fr
     status: { name: f.Status ?? "No Status", color: opt?.color ?? "GRAY" },
     prs: prs.length ? { first: { number: prs[0].number, state: String(prs[0].state).toLowerCase() }, more: prs.length - 1 } : null,
     progress: kids.length ? { done, total: kids.length, pct: Math.round((done / kids.length) * 100), segmented: kids.length <= 10 } : null,
-    fresh, selected: selected === i.id, extra: {}, sortValue,
+    fresh, selected: selected === i.id, extra: {}, sortValue, agent, startable: canStart(i),
   };
 }
 

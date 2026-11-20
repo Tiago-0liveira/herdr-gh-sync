@@ -6,7 +6,7 @@ import { settings, layout, theme } from "herdr";
 import { alpha, isWin98, roles, statusColor, syncStyle, agentStateColor } from "../lib/tokens.js";
 import { wellIn, raised } from "./win98.js";
 
-const OWN = new Set(["filter", "git-pull-request", "link", "ban", "more", "key", "unplug", "corner-down-right", "pause-circle", "issues", "board", "table", "circle-slash", "arrow-up-down", "arrow-up", "arrow-down", "grip"]);
+const OWN = new Set(["filter", "git-pull-request", "link", "ban", "more", "key", "unplug", "corner-down-right", "pause-circle", "issues", "board", "table", "circle-slash", "arrow-up-down", "arrow-up", "arrow-down", "grip", "play"]);
 export const iconPath = (name) => (OWN.has(name) ? `mods/herdr-gh-sync/icons/${name}.svg` : name === "agent" ? "icons/agent.svg" : `mods/workspace-chrome/${name}.svg`);
 
 /** over: { win98 } forces the win98 look (the check's gallery draws it in any theme). */

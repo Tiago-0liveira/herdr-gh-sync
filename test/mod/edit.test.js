@@ -100,3 +100,13 @@ test("a push error toasts only for my own write and only when the issue isn't on
   expect(pushErrorToast(after, after, { mine: true, onScreen: false })).toBeNull(); // already known
   expect(pushErrorToast(null, after, { mine: true, onScreen: false })).not.toBeNull();
 });
+
+test("rowMenuSpec puts Start with agent first for a startable issue", () => {
+  const readyIssue = hubIssue(7, { fields: { Status: "Ready" } }), inProgressIssue = hubIssue(8, { fields: { Status: "In progress" } });
+  const s = rowMenuSpec(readyIssue, "o/r", { subtitle: "claude · lead-7 · new tab, this Space" });
+  expect(s.groups[0].options[0]).toMatchObject({ value: "start", text: "Start with agent", icon: "play", key: "s", sub: "claude · lead-7 · new tab, this Space" });
+  expect(s.groups[1].options[0].value).toBe("open");
+  expect(rowMenuSpec(readyIssue, "o/r", { setup: true }).groups[0].options[0]).toMatchObject({ value: "setupStart", text: "Set up Start with agent…" });
+  expect(rowMenuSpec(inProgressIssue, "o/r", { subtitle: "x" }).groups[0].options[0].value).toBe("open");
+  expect(rowMenuSpec(readyIssue, "o/r").groups[0].options[0].value).toBe("open");
+});

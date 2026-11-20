@@ -24,6 +24,10 @@ function workerPart(i, agent) {
   return { key: "worker", text: w, state: agent?.status ?? "claim", w: textW(w) + 19 };
 }
 
+const runOf = (ctx) => ctx.run ?? null;
+const runBits = (ctx) => { const r = runOf(ctx); return { run: r ? { segs: r.segs, blocked: r.blocked } : null, needsYou: !!r?.blocked }; };
+const stepText = (ctx) => runOf(ctx)?.text ?? ctx.starting ?? null;
+
 /** One row of the stacked board. ctx: { bp, width, agent, now, progress?, parent?, fresh?, selected? } */
 export function rowView(issue, ctx) {
   const { bp, width, agent = null, now } = ctx;
@@ -31,12 +35,16 @@ export function rowView(issue, ctx) {
   const base = { id: issue.id, idText: id, title: f.title ?? "", closed: f.state === "CLOSED", ...syncOf(issue), fresh: !!ctx.fresh, selected: !!ctx.selected };
   const claimed = !!workerOf(issue);
   if (bp === "narrow") {
-    return { ...base, lines: 1, line1: ["id", ...(claimed ? ["workerDot"] : []), "title", "sync"], line2: [], workerDot: claimed, avatar: null, dropped: [], age: null };
+    return { ...base, lines: 1, line1: ["id", ...(claimed ? ["workerDot"] : []), "title", "sync"], line2: [], ...runBits(ctx), workerDot: claimed, avatar: null, dropped: [], age: null };
   }
   const parts = [];
   if (!wide) parts.push({ key: "id", text: id, w: textW(id) });
   const wp = workerPart(issue, agent);
   if (wp) parts.push(wp);
+  const step = stepText(ctx);
+  if (step) parts.push({ key: "step", text: step, w: textW(step) + 8 });
+  const chips = ctx.reviews ?? [];
+  if (chips.length) parts.push({ key: "review", chips, w: chips.reduce((n, c) => n + textW(c.text) + 14, 0) });
   if (f.Priority) parts.push({ key: "priority", text: f.Priority, p0: f.Priority === "P0", w: textW(f.Priority) });
   if (ctx.progress?.total) parts.push({ key: "progress", text: `${ctx.progress.done}/${ctx.progress.total}`, ...ctx.progress, w: 26 + textW("0/0") });
   if (f.Size) parts.push({ key: "size", text: f.Size, w: textW(f.Size) + 10 });
@@ -51,7 +59,7 @@ export function rowView(issue, ctx) {
   if (hubBorn(issue)) line2.push({ key: "note", text: "not on GitHub yet" });
   const as = f.assignees ?? [];
   return {
-    ...base, lines: 2, line1: wide ? ["id", "title", "age", "sync"] : ["title", "sync"], line2,
+    ...base, ...runBits(ctx), lines: 2, line1: wide ? ["id", "title", "age", "sync"] : ["title", "sync"], line2,
     workerDot: fit.shown.includes("workerDot"), avatar: { initials: initials(as[0]) }, dropped: fit.dropped, age: wide ? ageOf(issue, now) : null,
   };
 }
@@ -73,7 +81,8 @@ export function cardView(issue, ctx) {
   if (wp) { const { w, ...p } = wp; bottom.push(p); }
   if (ctx.progress?.total) bottom.push({ key: "progress", text: `${ctx.progress.done}/${ctx.progress.total}`, ...ctx.progress });
   if (f.labels?.length) bottom.push({ key: "label", text: f.labels[0] });
-  return { id: issue.id, idText: issueId(issue), title: f.title ?? "", closed: f.state === "CLOSED", meta, bottom, ...syncOf(issue), fresh: !!ctx.fresh, selected: !!ctx.selected, note: hubBorn(issue) ? "not on GitHub yet" : null };
+  const r = runOf(ctx);
+  return { id: issue.id, idText: issueId(issue), title: f.title ?? "", closed: f.state === "CLOSED", meta, bottom, progress: r ? { segs: r.segs, text: r.text } : null, reviews: ctx.reviews ?? [], needsYou: !!r?.blocked, ...syncOf(issue), fresh: !!ctx.fresh, selected: !!ctx.selected, note: hubBorn(issue) ? "not on GitHub yet" : null };
 }
 
 export function sectionView(section, { folded, doneBadge = 0 }) {

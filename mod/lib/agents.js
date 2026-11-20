@@ -1,6 +1,7 @@
 // A claim → the live Herdr agent working on it (author decision 1, 19 Nov).
 // `hgs start` records the claim's host (hostname) and terminal ($HC_TERMINAL_ID on that machine).
 import { clock, issueId, short } from "./format.js";
+import { runView } from "./runs.js";
 
 const norm = (h) => (h ? String(h).toLowerCase().replace(/\.local$/, "").split(".")[0] : null);
 
@@ -37,11 +38,12 @@ export function myAgentsView(claims, herdrAgents, hostnames, { now, bp, hm }) {
   const rows = claims.map((i) => {
     const agent = matchAgent(i.claim, herdrAgents, hostnames);
     const chip = agentChip(i.claim, agent);
-    return { issue: i.id, worker: i.claim.worker, idText: issueId(i), title: i.fields.title ?? "", age: short(i.claim.since, now), state: chip.state, label: chip.label, program: agent?.program ?? null };
+    const run = runView(i, agent, i.claim.owner);
+    return { issue: i.id, worker: i.claim.worker, idText: issueId(i), title: i.fields.title ?? "", age: short(i.claim.since, now), state: chip.state, label: chip.label, program: agent?.program ?? null, step: run?.total ? run.text : null, count: run?.total ? `${run.index}/${run.total}` : null };
   });
   if (!rows.length) return { mode: "none", rows };
   const mode = bp === "board" ? "header" : hm === "full" ? "dock" : "line";
-  const line = `My agents ${rows.length} · ${rows.map((r) => `${r.worker.split("/").pop()} on ${r.idText}`).join(" · ")}`;
+  const line = `My agents ${rows.length} · ${rows.map((r) => `${r.worker.split("/").pop()} on ${r.idText}${r.count ? ` · ${r.count}` : ""}`).join(" · ")}`;
   return { mode, rows, line };
 }
 

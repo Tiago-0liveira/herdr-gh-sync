@@ -71,3 +71,10 @@ test("parseCommand reads the open command with or without an issue", () => {
   expect(parseCommand('open {"issue":"L-3"}')).toEqual({ name: "open", issue: "L-3" });
   expect(parseCommand("herdr-gh-sync.open")).toEqual({ name: "open", issue: null });
 });
+
+test("myAgentsView rows carry the step, and the one-line form shows it", () => {
+  const i = hubIssue(24, { fields: { title: "Slugify", Worker: "mbp/lead-24" }, claim: { worker: "mbp/lead-24", owner: "tiago", since: "2026-11-19T12:01:00Z", host: "x", terminal: "t1" }, progress: { step: "implement", label: "Implement", index: 6, total: 11, round: 1 } });
+  const v = myAgentsView([i, claimed(12, "mbp/codex", "2026-11-19T12:30:00Z", "t99")], [], new Map(), { now: NOW, bp: "default", hm: "short" });
+  expect(v.rows[0].step).toBe("6/11 Implement"); expect(v.rows[1].step).toBeNull();
+  expect(v.line).toContain("lead-24 on #24 · 6/11"); expect(v.line).toContain("codex on #12");
+});

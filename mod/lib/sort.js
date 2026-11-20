@@ -17,6 +17,7 @@ export const SORT_KEYS = [
   { id: "target", text: "Target date", dir: "asc", labels: { asc: "Soonest first", desc: "Latest first" } },
   { id: "prs", text: "Linked PRs", dir: "asc", labels: { asc: "Lowest first", desc: "Highest first" } },
   { id: "progress", text: "Sub-issues", dir: "desc", labels: { asc: "Least done first", desc: "Most done first" } },
+  { id: "agent", text: "Agent step", dir: "desc", labels: { asc: "Earliest step first", desc: "Furthest step first" } },
 ];
 
 export const BOARD_SORT = { key: "board", dir: null };
@@ -63,6 +64,7 @@ function valueOf(key, issue, meta, ctx) {
       const p = ctx?.progress?.(issue);
       return p && p.total ? p.done / p.total : null;
     }
+    case "agent": return issue.claim && issue.progress ? issue.progress.index + (issue.progress.round ?? 1) / 100 : null;
     default: return null;
   }
 }
@@ -137,10 +139,10 @@ export function sortChoice(current, row) {
   return { value: formatSort({ key: def.id, dir: def.dir }), close: def.id === "board" };
 }
 
-const OWN_COLUMN = { title: "title", number: "num", assignee: "assignees", prs: "prs", progress: "progress" };
+const OWN_COLUMN = { title: "title", number: "num", assignee: "assignees", prs: "prs", progress: "progress", agent: "agent" };
 
 /** Which sort a click on a header starts. */
-export const HEADER_KEY = { num: "number", title: "title", assignees: "assignee", prs: "prs", progress: "progress" };
+export const HEADER_KEY = { num: "number", title: "title", assignees: "assignee", prs: "prs", progress: "progress", agent: "agent" };
 
 export function sortColumn(sort) {
   if (sort.key === "board" || OWN_COLUMN[sort.key]) return null;

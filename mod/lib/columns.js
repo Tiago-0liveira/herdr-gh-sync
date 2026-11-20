@@ -3,12 +3,12 @@
 // state machine. Pure: mod/ui/table.js only draws what this returns.
 import { HEADER_KEY, SORT_KEYS, sortColumn, sortedHeader } from "./sort.js";
 
-export const MOVABLE = ["sort", "assignees", "status", "prs", "progress"];
+export const MOVABLE = ["sort", "assignees", "status", "agent", "prs", "progress"];
 export const DEFAULT_LAYOUT = { v: 1, order: [...MOVABLE], widths: {}, titleMin: 280, statusDir: "asc" };
 export const CLICK_PX = 4;
 
-const W = { num: 40, sort: 104, assignees: 168, status: 132, prs: 120, progress: 156, add: 36 };
-const LABEL = { assignees: "Assignees", status: "Status", prs: "Linked PRs", progress: "Sub-issues", title: "Title" };
+const W = { num: 40, sort: 104, assignees: 168, status: 132, prs: 120, agent: 200, progress: 156, add: 36 };
+const LABEL = { assignees: "Assignees", status: "Status", agent: "Agent", prs: "Linked PRs", progress: "Sub-issues", title: "Title" };
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : null);
 
@@ -35,6 +35,7 @@ export function layoutColumns(T, layout, sort) {
     const w = layout.widths[id];
     if (id === "sort") { if (sc && T >= 1040) movable.push({ id, label: sc.label, width: w ?? W.sort, dir: sc.dir }); }
     else if (id === "assignees") movable.push(wide ? { id, label: LABEL[id], width: w ?? W.assignees, mode: "full" } : { id, label: "Who", width: 48, mode: "avatar" });
+    else if (id === "agent") movable.push(T >= 800 ? { id, label: LABEL[id], width: w ?? W.agent, mode: "full" } : { id, label: LABEL[id], width: 96, mode: "compact" });
     else if (id === "prs") { if (T >= 940) movable.push({ id, label: LABEL[id], width: w ?? W.prs }); }
     else if (id === "progress") movable.push(T >= 800 ? { id, label: LABEL[id], width: w ?? W.progress, mode: "full" } : { id, label: LABEL[id], width: 96, mode: "compact" });
     else if (id === "status") movable.push({ id, label: LABEL[id], width: w ?? W.status, ...(layout.statusDir === "desc" ? { sorted: "desc" } : {}) });

@@ -69,15 +69,15 @@ test("cells: status with its board color, assignees, no PRs", () => {
 
 test("the column set follows the table's own width", () => {
   const ids = (w) => view({ width: w }).columns.map((c) => c.id);
-  expect(ids(1004)).toEqual(["num", "title", "assignees", "status", "prs", "progress", "add"]);
-  expect(ids(930)).toEqual(["num", "title", "assignees", "status", "progress", "add"]);
+  expect(ids(1004)).toEqual(["num", "title", "assignees", "status", "agent", "prs", "progress", "add"]);
+  expect(ids(930)).toEqual(["num", "title", "assignees", "status", "agent", "progress", "add"]);
   const c790 = view({ width: 790 }).columns;
   expect(c790.find((c) => c.id === "progress")).toMatchObject({ width: 96, mode: "compact" });
-  expect(c790.map((c) => c.id)).toEqual(["num", "title", "assignees", "status", "progress", "add"]);
+  expect(c790.map((c) => c.id)).toEqual(["num", "title", "assignees", "status", "agent", "progress", "add"]);
   const c670 = view({ width: 670 }).columns;
-  expect(c670.map((c) => c.id)).toEqual(["title", "assignees", "status", "progress", "add"]);
+  expect(c670.map((c) => c.id)).toEqual(["title", "assignees", "status", "agent", "progress", "add"]);
   expect(c670.find((c) => c.id === "assignees")).toMatchObject({ width: 48, mode: "avatar", label: "Who" });
-  expect(view().columns.find((c) => c.id === "title")).toMatchObject({ width: 548, resizable: true });
+  expect(view().columns.find((c) => c.id === "title")).toMatchObject({ width: 348, resizable: true });
   expect(view().columns.find((c) => c.id === "progress")).toMatchObject({ width: 156, mode: "full" });
 });
 
@@ -149,9 +149,9 @@ test("tableView sorts within status and per level", () => {
 
 test("sort column", () => {
   const cols = (T, s) => tableColumns(T, [], parseSort(s)).map((c) => c.id);
-  expect(cols(1200, "priority:asc")).toEqual(["num", "title", "sort", "assignees", "status", "prs", "progress", "add"]);
-  expect(cols(1000, "priority:asc")).toEqual(["num", "title", "assignees", "status", "prs", "progress", "add"]);
-  expect(cols(1200, "title:asc")).toEqual(["num", "title", "assignees", "status", "prs", "progress", "add"]);
+  expect(cols(1200, "priority:asc")).toEqual(["num", "title", "sort", "assignees", "status", "agent", "prs", "progress", "add"]);
+  expect(cols(1000, "priority:asc")).toEqual(["num", "title", "assignees", "status", "agent", "prs", "progress", "add"]);
+  expect(cols(1200, "title:asc")).toEqual(["num", "title", "assignees", "status", "agent", "prs", "progress", "add"]);
   expect(tableColumns(1200, [], parseSort("title:desc")).find((c) => c.id === "title").sorted).toBe("desc");
   expect(cols(1200, "board")).not.toContain("sort");
 });
@@ -182,8 +182,8 @@ test("status order flips in the table only", () => {
 
 test("the table takes its columns and content width from the layout", () => {
   const v = view({ width: 900, layout: parseLayout({ ...DEFAULT_LAYOUT, widths: { progress: 260, assignees: 220 } }) });
-  expect(v.contentWidth).toBe(40 + 280 + 220 + 132 + 260 + 36);
-  expect(v.columns.map((c) => c.id)).toEqual(["num", "title", "assignees", "status", "progress", "add"]);
+  expect(v.contentWidth).toBe(40 + 280 + 220 + 132 + 200 + 260 + 36);
+  expect(v.columns.map((c) => c.id)).toEqual(["num", "title", "assignees", "status", "agent", "progress", "add"]);
 });
 
 test("sorting by progress uses the table's own sub-issue counts", async () => {
@@ -195,4 +195,17 @@ test("sorting by progress uses the table's own sub-issue counts", async () => {
   const roots = (s) => tableView(all, META, { width: 1200, sort: parseSort(s) }).rows.filter((r) => r.depth === 0).map((r) => r.key);
   expect(roots("progress:desc")).toEqual(["20", "10", "30"]);
   expect(roots("progress:asc")).toEqual(["10", "20", "30"]);
+});
+
+import { hubIssue } from "./fixtures.js";
+test("tableView rows carry agent and startable", () => {
+  const p = { step: "implement", label: "Implement", index: 6, total: 11, round: 1 };
+  const issues = [
+    hubIssue(24, { fields: { title: "A", Status: "In progress" }, claim: { worker: "tiago/lead-24", owner: "tiago" }, progress: p }),
+    hubIssue(25, { fields: { title: "B", Status: "Ready" } }),
+  ];
+  const v = tableView(issues, SANDBOX_META, { width: 1200, runOf: (i) => (i.id === "24" ? { text: "6/11 Implement" } : null) });
+  expect(v.rows.find((r) => r.key === "24")).toMatchObject({ agent: { text: "6/11 Implement" }, startable: false });
+  expect(v.rows.find((r) => r.key === "25")).toMatchObject({ agent: null, startable: true });
+  expect(tableView(issues, SANDBOX_META, { width: 1200 }).rows[0].agent).toBeNull();
 });

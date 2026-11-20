@@ -28,7 +28,7 @@ export function columns(A, n, { min = 220, max = 480, gap = 8, pad = 8 } = {}) {
   return { widths, width: each, scroll: false, lead: 0 };
 }
 
-export const DROP_ORDER = ["labels", "parent", "age", "size", "progress", "priority", "worker", "avatar"];
+export const DROP_ORDER = ["review", "labels", "parent", "age", "size", "progress", "priority", "worker", "step", "avatar"];
 export const NEVER_DROP = ["id", "sync", "errorPill"];
 const GAP = 6, DOT = 5;
 

@@ -1,6 +1,7 @@
 // The in-pane view stack, drafts, popup picks and edit decisions (pane-design.md §7, §9, §10).
 import { clock, fieldLabel, issueId } from "./format.js";
 import { parseCommand } from "./agents.js";
+import { canStart } from "./runs.js";
 
 /** Views: { kind: "board" } | { kind: "issue", id } | { kind: "settings" }. The board is the floor. */
 export function createNav() {
@@ -157,11 +158,16 @@ export function staleNote(field, before, current) {
   };
 }
 
-export function rowMenuSpec(issue, repo) {
+export function rowMenuSpec(issue, repo, start = null) {
   const o = [["open", "Open", "chevron-right"], ["openBeside", "Open beside", "panel-right"], ["pick:Status", "Status…"], ["pick:assignees", "Assignees…"], ["pick:labels", "Labels…"], ["pick:Priority", "Priority…"], ["copyLink", "Copy link", "link"]];
   if (issue.number != null) o.push(["github", "Open on github.com", "git-pull-request"]);
   o.push(["close", "Close issue", "x"]);
-  return { kind: "row", groups: [{ options: o.map(([value, text, icon]) => ({ value, text, ...(icon ? { icon } : {}), ...(value === "close" ? { danger: true } : {}) })) }] };
+  const groups = [{ options: o.map(([value, text, icon]) => ({ value, text, ...(icon ? { icon } : {}), ...(value === "close" ? { danger: true } : {}) })) }];
+  if (start && canStart(issue)) {
+    const first = start.setup ? { value: "setupStart", text: "Set up Start with agent…" } : { value: "start", text: "Start with agent", icon: "play", key: "s", sub: start.subtitle };
+    groups.unshift({ options: [first] });
+  }
+  return { kind: "row", groups };
 }
 
 export function linkKinds() {
