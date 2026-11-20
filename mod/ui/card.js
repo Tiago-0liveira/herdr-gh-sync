@@ -10,7 +10,7 @@ export function card(s, cv, o) {
     .on_click((e, cx) => o.onOpen(e, cx)).on_mouse_down("right", (e, cx) => { cx.stop_propagation(); o.onMenu(e, cx); })
     .on_hover((on, cx) => { if (on) o.onHover?.(cx); })
     .child(h_flex().h(16).gap(6).items_center().text_size(s.ts(11)).text_color(s.r.sec)
-      .children(cv.meta.map((p) => p.key === "id" ? idText(s, p.text) : p.key === "priority" ? priority(s, p.text) : p.key === "size" ? sizeTag(s, p.text) : div().flex_none().child(p.text)))
+      .children(cv.meta.map((p) => p.key === "id" ? idText(s, p.text) : p.key === "priority" ? priority(s, p.text) : p.key === "size" ? sizeTag(s, p.text) : div().flex_none().when(Boolean(p.sorted), (x) => x.text_color(s.r.text)).child(p.text)))
       .child(div().flex_1()).child(glyph))
     .child(div().whitespace_normal().max_h(36).overflow_hidden().text_size(s.ts(13)).text_color(cv.closed ? s.r.textMuted : s.r.text).child(cv.title))
     .child(h_flex().h(16).gap(6).items_center().min_w(0).overflow_hidden()

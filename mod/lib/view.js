@@ -1,5 +1,6 @@
 // View models: plain data that mod/ui draws one to one (pane-design.md §5, §6, §8).
 // Nothing here knows the theme; colors are picked in mod/ui from tokens.js.
+import { BOARD_SORT } from "./sort.js";
 import { fitRow } from "./layout.js";
 import { settingsModel } from "./settings.js";
 import { ago, clock, errorRetry, fieldLabel, issueId, pausedBanner, short, syncMeta } from "./format.js";
@@ -61,7 +62,10 @@ export function cardView(issue, ctx) {
   const meta = [{ key: "id", text: issueId(issue) }];
   if (f.Priority) meta.push({ key: "priority", text: f.Priority, p0: f.Priority === "P0" });
   if (f.Size) meta.push({ key: "size", text: f.Size });
-  meta.push({ key: "age", text: `⟶ ${ageOf(issue, ctx.now)}` });
+  const sk = (ctx.sort ?? BOARD_SORT).key;
+  if (sk === "updated") meta.push({ key: "age", text: `updated ${short(issue.updatedAt, ctx.now)}`, sorted: true });
+  else if (sk === "created") meta.push({ key: "age", text: `created ${short(issue.createdAt, ctx.now)}`, sorted: true });
+  else meta.push({ key: "age", text: `⟶ ${ageOf(issue, ctx.now)}` });
   const bottom = [{ key: "avatar", initials: initials((f.assignees ?? [])[0]) }];
   const wp = workerPart(issue, ctx.agent);
   if (wp) { const { w, ...p } = wp; bottom.push(p); }
@@ -124,13 +128,14 @@ export function screenFor({ connection, hasSnapshot, view }) {
 }
 
 /** A board column: Done shows its newest 5 (by statusChangedAt) until expanded. */
-export function columnView(section, { expanded = false } = {}) {
+export function columnView(section, { expanded = false, sort = BOARD_SORT } = {}) {
   const done = section.status === "Done";
   let issues = section.issues;
   if (done) issues = [...issues].sort((a, b) => Date.parse(b.statusChangedAt ?? b.updatedAt) - Date.parse(a.statusChangedAt ?? a.updatedAt));
   const cut = done && !expanded && issues.length > 5;
   return {
     key: section.status ?? "__none", label: section.status ?? "No Status", status: section.status, color: section.color, count: section.count,
+    keep: done && sort.key !== "board" ? "newest finished" : null,
     issues: cut ? issues.slice(0, 5) : issues, more: cut ? `Show ${issues.length - 5} more` : null,
     empty: section.count === 0 ? "No issues" : null, newLabel: `+ New in ${section.status ?? "No Status"}`,
   };

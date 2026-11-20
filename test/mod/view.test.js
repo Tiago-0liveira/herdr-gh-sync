@@ -284,3 +284,25 @@ test("a row's id is the issue's key, never its display text, at every width (ope
 test("a card's id is the issue's key too", () => {
   expect(cardView(claimed(), ctx({ bp: "board", progress: null })).id).toBe("108");
 });
+
+import { parseSort, BOARD_SORT } from "../../mod/lib/sort.js";
+
+test("columnView Done ignores sort", () => {
+  const issues = [1, 2, 3, 4, 5, 6, 7].map((n) => hubIssue(n, { fields: { Status: "Done", Priority: n % 2 ? "P2" : "P0" }, statusChangedAt: `2026-11-19T10:0${n}:00Z` }));
+  const done = { status: "Done", color: "ORANGE", count: 7, issues };
+  const sort = parseSort("priority:asc");
+  const c = columnView(done, { sort });
+  expect(c.issues.map((i) => i.id)).toEqual(["7", "6", "5", "4", "3"]);
+  expect(c.more).toBe("Show 2 more");
+  expect(c.keep).toBe("newest finished");
+  expect(columnView(done, { sort: BOARD_SORT }).keep).toBeNull();
+  expect(columnView({ status: "Ready", color: "BLUE", count: 0, issues: [] }, { sort }).keep).toBeNull();
+});
+
+test("cardView labels the age by the time sort", () => {
+  const now = Date.parse("2026-11-19T08:04:00Z");
+  const age = (sort) => cardView(hubIssue(1), { now, sort: parseSort(sort) }).meta.find((p) => p.key === "age");
+  expect(age("updated:desc")).toMatchObject({ text: "updated 4m", sorted: true });
+  expect(age("created:asc")).toMatchObject({ text: "created 4m", sorted: true });
+  expect(age("priority:asc").text.startsWith("⟶ ")).toBe(true);
+});

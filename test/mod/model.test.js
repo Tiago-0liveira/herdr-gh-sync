@@ -197,3 +197,22 @@ test("parent and progress for every row of a 500-issue board take under 20 ms", 
   for (const i of m.all()) { m.parent(i); m.progress(i); }
   expect(performance.now() - t).toBeLessThan(20);
 });
+
+import { parseSort } from "../../mod/lib/sort.js";
+
+test("sections honour sort, Done keeps order", () => {
+  const { m } = model([
+    hubIssue(1, { fields: { Priority: "P2" } }), hubIssue(2, { fields: { Priority: "P0" } }), hubIssue(3),
+    hubIssue(4, { fields: { Status: "Done", Priority: "P2" } }), hubIssue(5, { fields: { Status: "Done", Priority: "P0" } }),
+  ]);
+  const s = m.sections({}, parseSort("priority:asc"));
+  expect(s[0].issues.map((i) => i.id)).toEqual(["2", "1", "3"]);
+  expect(s[4].issues.map((i) => i.id)).toEqual(["4", "5"]);
+  expect(m.sections({})[0].issues.map((i) => i.id)).toEqual(["1", "2", "3"]);
+});
+
+test("a live Priority change re-sorts", () => {
+  const { m } = model([hubIssue(1, { fields: { Priority: "P1" } }), hubIssue(2, { fields: { Priority: "P2" } })]);
+  m.applyEvent(ev(1, "issue.updated", hubIssue(2, { fields: { Priority: "P0" } }), "jma"));
+  expect(m.sections({}, parseSort("priority:asc"))[0].issues.map((i) => i.id)).toEqual(["2", "1"]);
+});

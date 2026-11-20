@@ -187,3 +187,18 @@ test("the open action carries the issue in the command name, because its args ne
   expect(commandAction(delivered, "main")).toEqual({ kind: "open", id: "21" });
   expect(commandAction("open", "main")).toBeNull(); // what the args-object form delivers
 });
+
+import { createModel } from "../../mod/lib/model.js";
+import { parseSort } from "../../mod/lib/sort.js";
+import { META } from "./fixtures.js";
+
+test("navigation follows sorted rows", () => {
+  const m = createModel({ me: "tiago" });
+  m.applySnapshot([hubIssue(1, { fields: { Priority: "P2" } }), hubIssue(2, { fields: { Priority: "P0" } }), hubIssue(3)], META);
+  const rows = boardRows(m.sections({}, parseSort("priority:asc")), new Set());
+  const walk = [];
+  let sel = moveSelection(rows, null, "down");
+  for (let i = 0; i < 3; i++) { walk.push(sel); sel = moveSelection(rows, sel, "down"); }
+  expect(walk).toEqual(["2", "1", "3"]);
+  expect(moveSelection(rows, "3", "up")).toBe("1");
+});

@@ -1,3 +1,5 @@
+import { BOARD_SORT, sortIssues } from "./sort.js";
+
 // The board as the pane holds it: snapshot + live events, filters, Status sections (pane-design.md §8, §13).
 
 export const EVENTS_HANDLED = ["issue.updated", "issue.created", "comment.created", "comment.updated", "comment.deleted", "cycle", "sync.state"];
@@ -73,7 +75,7 @@ export function createModel({ me = null, owner = me, now = () => Date.now() } = 
 
     matches: (issue, f) => matchesFilters(issue, f),
 
-    sections(f = {}) {
+    sections(f = {}, sort = BOARD_SORT) {
       const opts = m.statusOptions();
       const out = opts.map((o) => ({ status: o.name, color: o.color, count: 0, issues: [] }));
       const by = new Map(out.map((s) => [s.status, s]));
@@ -86,6 +88,7 @@ export function createModel({ me = null, owner = me, now = () => Date.now() } = 
         s.count++;
       }
       if (none) out.push(none);
+      for (const s of out) if (s.status !== DONE) s.issues = sortIssues(s.issues, sort, meta);
       return out;
     },
 

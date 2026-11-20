@@ -15,6 +15,7 @@ export function columns(s, cols, o) {
       .child(div().min_w(0).truncate().text_size(s.ts(12)).font_medium().text_color(s.r.text).child(c.cv.label))
       .child(div().text_size(s.ts(11)).text_color(s.r.sec).child(String(c.cv.count)))
       .child(div().flex_1())
+      .when(Boolean(c.cv.keep), (x) => x.child(div().flex_none().px(6).py(1).rounded(s.rad(5)).border_1().border_dashed().border_color(s.r.inputBorder).text_size(s.ts(10.5)).text_color(s.r.sec).child(c.cv.keep)))
       .child(iconButton(s, `col-new-${c.cv.key}`, "plus", (e, cx) => o.onNew(c.cv.status, cx), { tooltip: `New in ${c.cv.label}` })))
     .child(div().flex_1().min_h(0).rounded(s.rad(8)).bg(s.r.columnWell).child(well(s,
       v_flex().id(`col-list-${c.cv.key}`).size_full().p(6).gap(6).overflow_y_scrollbar()
