@@ -1,6 +1,7 @@
 import type { FieldMap, HubIssue } from "../shared/types.ts";
 import { UsageError } from "../shared/errors.ts";
 import type { ClientConfig } from "../shared/config.ts";
+import { DEFAULT_BASE, DEFAULT_CLAIM_NAME, DEFAULT_REVIEW_PROMPT, DEFAULT_START_PROMPT } from "../shared/agent-runs.ts";
 import { HubClient, type LinkKindArg } from "./client.ts";
 
 export interface Args { pos: string[]; flags: Map<string, string[]>; bools: Set<string> }
@@ -77,6 +78,11 @@ function fieldsFrom(a: Args): FieldMap {
   return f;
 }
 
+const CONFIG_KEYS = ["hubUrl", "token", "launch.program", "launch.argv", "launch.name", "launch.prompt", "launch.base", "reviewPrompt"];
+const CONFIG_DEFAULTS: Record<string, string> = {
+  "launch.name": DEFAULT_CLAIM_NAME, "launch.prompt": DEFAULT_START_PROMPT, "launch.base": DEFAULT_BASE, reviewPrompt: DEFAULT_REVIEW_PROMPT,
+};
+
 export const COMMANDS: Record<string, (ctx: Ctx, a: Args) => Promise<number>> = {
   async login(ctx, a) {
     const url = need(a.pos[1], "<url>"), token = need(a.pos[2], "<token>");
@@ -87,10 +93,33 @@ export const COMMANDS: Record<string, (ctx: Ctx, a: Args) => Promise<number>> = 
   },
   async config(ctx, a) {
     const op = a.pos[1], key = a.pos[2];
-    if (key !== "hubUrl" && key !== "token") throw new UsageError("config keys are hubUrl and token");
-    if (op === "get") { const v = ctx.config.load()[key] ?? ""; ctx.out(ctx.json ? JSON.stringify({ [key]: v }) : v); return 0; }
-    if (op === "set") { ctx.config.save({ [key]: need(a.pos[3], "<value>") }); if (ctx.json) ctx.out(JSON.stringify({ ok: true })); return 0; }
-    throw new UsageError("config get <key> | config set <key> <value>");
+    if (!["get", "set", "unset"].includes(op ?? "")) throw new UsageError("config get <key> | config set <key> <value> | config unset <key>");
+    if (!key || !CONFIG_KEYS.includes(key)) throw new UsageError(`config keys are ${CONFIG_KEYS.join(", ")}`);
+    const cur = ctx.config.load();
+    const [top, sub] = key.split(".") as [keyof ClientConfig, string | undefined];
+    if (op === "get") {
+      const raw = sub ? (cur.launch as Record<string, unknown> | undefined)?.[sub] : cur[top];
+      const v = raw ?? CONFIG_DEFAULTS[key] ?? "";
+      const text = typeof v === "string" ? v : JSON.stringify(v);
+      ctx.out(ctx.json ? JSON.stringify({ [key]: v }) : text);
+      return 0;
+    }
+    let patch: ClientConfig;
+    if (op === "set") {
+      let v: unknown = need(a.pos[3], "<value>");
+      if (key === "launch.argv") {
+        try { v = JSON.parse(v as string); } catch { v = null; }
+        if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) throw new UsageError("launch.argv is a JSON list of strings, e.g. '[\"claude\"]'");
+      }
+      patch = sub ? { launch: { ...cur.launch, [sub]: v } } : ({ [top]: v } as ClientConfig);
+    } else if (sub) {
+      const launch = { ...cur.launch } as Record<string, unknown>;
+      delete launch[sub];
+      patch = { launch: Object.keys(launch).length ? launch : undefined };
+    } else patch = { [top]: undefined } as ClientConfig;
+    ctx.config.save(patch);
+    if (ctx.json) ctx.out(JSON.stringify({ ok: true }));
+    return 0;
   },
   async list(ctx, a) {
     const f: Record<string, string> = {};
@@ -147,8 +176,16 @@ export const COMMANDS: Record<string, (ctx: Ctx, a: Args) => Promise<number>> = 
     return 0;
   },
   async start(ctx, a) {
-    const i = await ctx.client().start(need(a.pos[1], "<id>"), one(a, "--agent") ?? ctx.env.agent ?? "agent", ctx.env.host, ctx.env.terminal);
+    const i = await ctx.client().start(need(a.pos[1], "<id>"), one(a, "--agent") ?? ctx.env.agent ?? "agent", ctx.env.host, ctx.env.terminal, a.bools.has("--force"));
     show(ctx, i, () => `${i.fields.Worker} started ${i.number ? `#${i.number}` : i.id}`);
+    return 0;
+  },
+  async step(ctx, a) {
+    const r = one(a, "--round");
+    if (r !== undefined && !/^[1-9]\d*$/.test(r)) throw new UsageError("--round is a positive whole number");
+    const i = await ctx.client().step(need(a.pos[1], "<id>"), need(a.pos[2], "<step>"), r === undefined ? undefined : Number(r));
+    const p = i.progress;
+    show(ctx, i, () => `${i.number ? `#${i.number}` : i.id}${p ? ` → ${p.index}/${p.total} ${p.label}${p.round > 1 ? ` · round ${p.round}` : ""}` : ""}`);
     return 0;
   },
   async stop(ctx, a) {
@@ -189,12 +226,13 @@ export const COMMANDS: Record<string, (ctx: Ctx, a: Args) => Promise<number>> = 
 };
 
 export const USAGE = `usage: hgs <command> [--json]
-  login <url> <token>            config get|set <hubUrl|token> [value]
+  login <url> <token>            config get|set|unset <key> [value]
   list [--status --assignee --label --worker --q]
   show <id>                      new --title <t> [--body --status --priority --size --estimate --label --assignee]
   edit <id> [--title --body --status --priority --size --estimate --state --reason --label+ --label- --assignee+ --assignee- --version]
   comment <id> <text>            link <id> --blocked-by|--relates-to|--parent|--sub <id> [--remove]
-  start <id> [--agent <name>]    stop <id>
+  start <id> [--agent <name>] [--force]   stop <id>
+  step <id> <step> [--round <n>]
   events [--since <seq>]         sync status | sync run [--dry-run] [--force]
   user add <name> --role <role> [--owner <name>]`;
 

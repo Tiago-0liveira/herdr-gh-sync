@@ -87,6 +87,36 @@ test("hgs start takes the agent name from HGS_AGENT", async () => {
   expect(i.fields.Worker).toBe("mbp/codex-2");
 });
 
+test("hgs step 9 verify prints the step and --json returns the issue", async () => {
+  ready("9");
+  await hgs(["start", "9", "--agent", "lead-9"], { token: tokens.mbp, env: { HC_TERMINAL_ID: "t12" } });
+  const r = await hgs(["step", "9", "verify"], { token: tokens.mbp });
+  expect(r.code).toBe(0); expect(r.out.trim()).toBe("#9 → 8/11 Verify");
+  expect(JSON.parse((await hgs(["step", "9", "verify", "--json"], { token: tokens.mbp })).out).progress.round).toBe(2);
+});
+
+test("hgs step with an unknown step exits 1 and lists the steps", async () => {
+  const r = await hgs(["step", "9", "deploy"], { token: tokens.mbp });
+  expect(r.code).toBe(1); expect(r.err).toContain("allowed: intake, design");
+});
+
+test("hgs config set/get/unset launch.prompt; get falls back to the default", async () => {
+  const cfg = cfgFor(tokens.tiago!);
+  await hgs(["config", "set", "launch.prompt", "Hi {n}"], { config: cfg });
+  expect((await hgs(["config", "get", "launch.prompt"], { config: cfg })).out.trim()).toBe("Hi {n}");
+  await hgs(["config", "unset", "launch.prompt"], { config: cfg });
+  expect((await hgs(["config", "get", "launch.prompt"], { config: cfg })).out).toContain("factory-lead");
+  await hgs(["config", "set", "launch.argv", '["claude"]'], { config: cfg });
+  expect(JSON.parse(readFileSync(cfg, "utf8")).launch.argv).toEqual(["claude"]);
+});
+
+test("hgs config set launch.argv refuses anything but a JSON list of strings", async () => {
+  const cfg = cfgFor(tokens.tiago!);
+  expect((await hgs(["config", "set", "launch.argv", '"claude"'], { config: cfg })).code).toBe(2);
+  expect((await hgs(["config", "set", "launch.argv", "[1]"], { config: cfg })).code).toBe(2);
+  expect((await hgs(["config", "set", "launch.nope", "x"], { config: cfg })).code).toBe(2);
+});
+
 test("hgs edit with a stale version exits 3 and prints the current issue", async () => {
   const r = await hgs(["edit", "9", "--title", "x", "--version", "0", "--json"]);
   expect(r.code).toBe(3);

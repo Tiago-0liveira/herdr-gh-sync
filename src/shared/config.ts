@@ -3,9 +3,10 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Step } from "./types.ts";
+import type { LaunchConfig, Reviewer } from "./agent-runs.ts";
 import { ScopeError, ValidationError } from "./errors.ts";
 
-export interface ClientConfig { hubUrl?: string; token?: string }
+export interface ClientConfig { hubUrl?: string; token?: string; launch?: LaunchConfig; reviewers?: Reviewer[]; reviewPrompt?: string }
 export interface HubConfig { repo: string; repoId: string; projectId: string; port: number; dbPath: string; intervalMs: number; assignees: string[] | null; steps: Step[] | null }
 
 export const DEFAULT_PORT = 7417;
@@ -23,8 +24,19 @@ export function loadClientConfig(path: string): ClientConfig {
   const out: ClientConfig = {};
   if (typeof raw.hubUrl === "string") out.hubUrl = raw.hubUrl;
   if (typeof raw.token === "string") out.token = raw.token;
+  if (raw.launch && typeof raw.launch === "object" && !Array.isArray(raw.launch)) {
+    const l = raw.launch as Record<string, unknown>, launch: LaunchConfig = {};
+    for (const k of ["program", "name", "prompt", "base"] as const) if (typeof l[k] === "string") launch[k] = l[k] as string;
+    if (isStrings(l.argv)) launch.argv = l.argv;
+    out.launch = launch;
+  }
+  if (Array.isArray(raw.reviewers) && raw.reviewers.every((r) => r && typeof r === "object" && typeof (r as Reviewer).name === "string" && isStrings((r as Reviewer).argv))) {
+    out.reviewers = (raw.reviewers as Reviewer[]).map((r) => ({ name: r.name, argv: r.argv }));
+  }
+  if (typeof raw.reviewPrompt === "string") out.reviewPrompt = raw.reviewPrompt;
   return out;
 }
+const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 
 /** Merges `patch` into the file and writes it with mode 600. */
 export function saveClientConfig(path: string, patch: ClientConfig): ClientConfig {

@@ -51,3 +51,14 @@ test("config paths honour HGS_CONFIG and HGS_HUB_CONFIG", () => {
   expect(configPaths({ HGS_CONFIG: "/t/c.json", HGS_HUB_CONFIG: "/t/h.json" }, "/home/x")).toEqual({ client: "/t/c.json", hub: "/t/h.json", ghToken: "/t/gh-token" });
   expect(configPaths({}, "/home/x")).toEqual({ client: "/home/x/.config/herdr-gh-sync/config.json", hub: "/home/x/.config/herdr-gh-sync/hub.json", ghToken: "/home/x/.config/herdr-gh-sync/gh-token" });
 });
+
+test("loadClientConfig keeps launch, reviewers and reviewPrompt and drops malformed ones", () => {
+  const p = join(tmp(), "c.json");
+  const load = (o: object) => { writeFileSync(p, JSON.stringify(o)); return loadClientConfig(p); };
+  const good = load({ launch: { program: "hc", argv: ["claude"], name: "n", prompt: "p", base: "main" }, reviewers: [{ name: "C", argv: ["claude"] }], reviewPrompt: "r" });
+  expect(good).toEqual({ launch: { program: "hc", argv: ["claude"], name: "n", prompt: "p", base: "main" }, reviewers: [{ name: "C", argv: ["claude"] }], reviewPrompt: "r" });
+  const bad = load({ launch: { argv: "claude", name: 3, program: "hc" }, reviewers: [{ name: "C" }, "x"], reviewPrompt: 4 });
+  expect(bad.launch).toEqual({ program: "hc" });
+  expect(bad.launch!.argv).toBeUndefined();
+  expect(bad.reviewers).toBeUndefined(); expect(bad.reviewPrompt).toBeUndefined();
+});

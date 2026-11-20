@@ -32,8 +32,11 @@ export class HubClient {
   link(id: string, kind: LinkKindArg, target: string, remove: boolean) {
     return this.req<HubIssue>(remove ? "DELETE" : "POST", `/issues/${encodeURIComponent(id)}/links`, { kind, target });
   }
-  start(id: string, agent: string, host: string | null, terminal: string | null) {
-    return this.req<HubIssue>("POST", `/issues/${encodeURIComponent(id)}/start`, { agent, host, terminal });
+  start(id: string, agent: string, host: string | null, terminal: string | null, force = false) {
+    return this.req<HubIssue>("POST", `/issues/${encodeURIComponent(id)}/start`, { agent, host, terminal, ...(force ? { force: true } : {}) });
+  }
+  step(id: string, step: string, round?: number) {
+    return this.req<HubIssue>("POST", `/issues/${encodeURIComponent(id)}/step`, round === undefined ? { step } : { step, round });
   }
   stop(id: string) { return this.req<HubIssue>("POST", `/issues/${encodeURIComponent(id)}/stop`, {}); }
   syncStatus() { return this.req<SyncStatus>("GET", "/sync"); }
