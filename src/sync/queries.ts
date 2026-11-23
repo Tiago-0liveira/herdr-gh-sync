@@ -4,7 +4,7 @@
 const RATE = "rateLimit { cost remaining limit resetAt }";
 
 /** What the hub reads per linked PR: state, draft, review and checks (checked against GitHub on 23 Nov). */
-export const PR_FIELDS = `id number url title state isDraft reviewDecision headRefName headRefOid
+export const PR_FIELDS = `id number url title author { login } state isDraft reviewDecision headRefName headRefOid
     reviews(last: 30) { nodes { state submittedAt author { login } commit { oid } } }
     commits(last: 1) { nodes { commit { oid committedDate statusCheckRollup { contexts(first: 50) { totalCount nodes { __typename ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } } } }`;
 

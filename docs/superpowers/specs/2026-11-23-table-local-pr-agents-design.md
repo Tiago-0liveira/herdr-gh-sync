@@ -107,8 +107,9 @@ Where the data comes from:
 | `id` | the PR's node id (for the refresh below) |
 | `draft` | boolean |
 | `review` | `"APPROVED"`, `"CHANGES_REQUESTED"`, `"REVIEW_REQUIRED"` or `null` (GitHub's `reviewDecision`) |
-| `reviewsOnHead` | how many submitted reviews are on the PR's newest commit |
-| `reviewers` | logins of those reviews' authors, newest first (for the tooltip) |
+| `reviewsOnHead` | how many submitted reviews are on the PR's newest commit, not counting the PR's author |
+| `deciders` | logins whose most recent approve / request-changes review matches the decision (across all reviews read), newest first. Replaces `reviewers` (review fix 7, 23 Nov) |
+| `decidedOnHead` | true when a non-author review **on the head commit** has the state that matches the decision |
 | `headOid`, `headAt` | the newest commit and its time |
 | `checks` | `{ passed, failed, running, total }`, or `null` when the commit has no checks |
 | `failedChecks` | up to 5 names of failed checks (for the tooltip and the detail pane) |
@@ -116,7 +117,7 @@ Where the data comes from:
 
 The `prs` column is JSON text, so the store needs no migration. A PR saved before this change has none of these fields; the pane then shows the state only, as today.
 
-**"Reviews since the last commit"** means reviews whose commit is the PR's head commit (`review.commit.oid === headRefOid`), in any submitted state. This is exact; comparing times is not.
+**"Reviews since the last commit"** means reviews whose commit is the PR's head commit (`review.commit.oid === headRefOid`), in any submitted state, by anyone but the PR's author (`author { login }` is selected; a reply to a review is a review on GitHub). This is exact; comparing times is not. (Review fix 7, 23 Nov: author reviews never count; `deciders` and `decidedOnHead` replace `reviewers`.)
 
 **PR state must refresh on its own.** Reviews and checks change without touching the issue, and the hub's incremental pull follows issue changes. So each cycle the hub also re-reads the status of **every open linked PR** in one batched query (by node id), and publishes `issue.updated` for an issue whose PR data changed. Merged and closed PRs are not re-read.
 
@@ -124,7 +125,7 @@ The `prs` column is JSON text, so the store needs no migration. A PR saved befor
 | Part | Shows |
 |---|---|
 | State word | "Draft" (`muted`, the draft icon), "Open" (`ansi2`), "Merged" (`ansi5`, the merge icon), "Closed" (`ansi1`, the closed icon). 11.5 medium |
-| Review | a 13 px person icon and the `reviewsOnHead` count. Approved: person-check in `ansi2`. Changes requested: person-x in `blocked`. No decision: plain person in `dim`. When the count is 0 the icon and the number are `dim`, whatever the decision: nobody has reviewed the newest commit |
+| Review | a 13 px person icon and the `reviewsOnHead` count. Approved: person-check in `ansi2`. Changes requested: person-x in `blocked`. No decision: plain person in `dim`. The icon is `dim` unless the decision was made on the newest commit (`decidedOnHead`); the number is `dim` only when it is 0. So "approved on an old commit, one comment since" is a grey person-check and a "1" |
 | Checks | a 13 px circle icon and a count. Failed: circle-x and the failed count in `blocked`, then "/5" in `sec`. Running: clock in `working`, finished/total. All passed: circle-check and the total, both `muted`. No checks: nothing |
 | More PRs | "+1" in `sec` |
 
@@ -189,7 +190,7 @@ Display order everywhere: needs you, working, idle, finished.
 
 ### 5. Detail pane and issue view
 - **Agents** section (only when there are agents), above Development: kicker "Agents" and the count; one row per agent, min h28: icon with dot, session name (mono 12), role tag, the status in words on the right, and a terminal button that goes to it (same rules as the popup).
-- **Development**, per PR: the existing row gains the state word and the open button, then one line each for review ("Changes requested by @jma · 1 review since the last commit") and checks ("2 of 5 checks failed · lint, test (bun)"). Lines without data are left out.
+- **Development**, per PR: the existing row gains the state word and the open button, then one line each for review ("Changes requested by @jma · 1 review since the last commit" when decided on the newest commit; "Approved by @jma before the last commit · 1 review since" when not; "No review yet" with no decision and no review) and checks ("2 of 5 checks failed · lint, test (bun)"). Lines without data are left out.
 - **Development**, local branch (only when one matches): the branch icon, the branch in mono, "on this Mac"; then "3 files changed +42 −7 · 1 ahead, 0 behind main".
 
 ### 6. Columns and widths

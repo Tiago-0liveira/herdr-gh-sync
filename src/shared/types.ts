@@ -41,7 +41,9 @@ export interface PrChecks { passed: number; failed: number; running: number; tot
 export interface GhPr {
   number: number; url: string; title: string; state: "OPEN" | "MERGED" | "CLOSED";
   id?: string; draft?: boolean; review?: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
-  reviewsOnHead?: number; reviewers?: string[]; headOid?: string | null; headAt?: string | null;
+  /** reviewsOnHead: submitted reviews on the head commit by anyone but the PR's author. deciders: logins whose latest
+   *  approve / request-changes review matches the decision, newest first. decidedOnHead: one of those is on the head. */
+  reviewsOnHead?: number; deciders?: string[]; decidedOnHead?: boolean; headOid?: string | null; headAt?: string | null;
   checks?: PrChecks | null; failedChecks?: string[]; branch?: string | null;
 }
 export interface GhIssue {

@@ -131,7 +131,7 @@ test("two events, another actor, a comment or a gap over 10 minutes break a run"
 // ------------------------------------------------------------------ agents and development (v2.6)
 
 test("an Agents section sits right before Development; Development carries the PR view, its lines and the local branch", () => {
-  const pr = { id: "PR_1", number: 33, url: "u", title: "t", state: "OPEN", draft: false, review: "CHANGES_REQUESTED", reviewsOnHead: 1, reviewers: ["jma"], checks: { passed: 3, failed: 2, running: 0, total: 5 }, failedChecks: ["lint"] };
+  const pr = { id: "PR_1", number: 33, url: "u", title: "t", state: "OPEN", draft: false, review: "CHANGES_REQUESTED", reviewsOnHead: 1, deciders: ["jma"], decidedOnHead: true, checks: { passed: 3, failed: 2, running: 0, total: 5 }, failedChecks: ["lint"] };
   const i = hubIssue(10, { prs: [pr] });
   const agents = [{ key: "lead:t1", name: "lead-10", role: "lead", status: "blocked" }];
   const local = { kind: "dirty", branch: "10-x", files: 3 };

@@ -147,16 +147,16 @@ test("pull request status parses", async () => {
   const { parsePr } = await import("../../src/sync/graphql.ts");
   const fixture = await Bun.file(`${dir}PullStatus.json`).json();
   const [a, b] = fixture.response.data.nodes.map(parsePr);
-  expect(a).toMatchObject({ id: "PR_kwDOV0Sneg33", number: 33, state: "OPEN", draft: false, review: "CHANGES_REQUESTED", reviewsOnHead: 1, reviewers: ["jma"], headOid: "aaa", headAt: "2026-11-23T09:46:00Z",
+  expect(a).toMatchObject({ id: "PR_kwDOV0Sneg33", number: 33, state: "OPEN", draft: false, review: "CHANGES_REQUESTED", reviewsOnHead: 1, deciders: ["jma"], decidedOnHead: true, headOid: "aaa", headAt: "2026-11-23T09:46:00Z",
     checks: { passed: 3, failed: 2, running: 0, total: 5 }, failedChecks: ["lint", "test (bun)"], branch: "10-cli-parse-arguments" });
-  expect(b).toMatchObject({ number: 35, draft: true, review: null, reviewsOnHead: 0, reviewers: [], checks: null, failedChecks: [] });
+  expect(b).toMatchObject({ number: 35, draft: true, review: null, reviewsOnHead: 0, deciders: [], decidedOnHead: false, checks: null, failedChecks: [] });
 });
 
 test("sparse pull request", async () => {
   const { parsePr } = await import("../../src/sync/graphql.ts");
   expect(parsePr({ number: 1, url: "u", title: "t", state: "MERGED" })).toEqual(expect.objectContaining({ number: 1, state: "MERGED", reviewsOnHead: 0, checks: null }));
   expect(() => parsePr({ number: 2, url: "u", title: "t", state: "OPEN", headRefOid: "x", reviews: { nodes: [{ state: "APPROVED", author: null, commit: null }] } })).not.toThrow();
-  expect(parsePr({ number: 3, url: "u", title: "t", state: "OPEN", headRefOid: "x", reviews: { nodes: [{ state: "COMMENTED", author: null, commit: { oid: "x" } }] } })).toMatchObject({ reviewsOnHead: 1, reviewers: [] });
+  expect(parsePr({ number: 3, url: "u", title: "t", state: "OPEN", headRefOid: "x", reviews: { nodes: [{ state: "COMMENTED", author: null, commit: { oid: "x" } }] } })).toMatchObject({ reviewsOnHead: 1, deciders: [], decidedOnHead: false });
 });
 
 test("the issue fragment selects the PR fields", async () => {
@@ -169,4 +169,30 @@ test("recorded details without the new PR fields still parse", async () => {
   const { gh } = client();
   const issues = await gh.issueDetails([node("epic")]);
   for (const i of issues) for (const p of i.prs) expect(p).toMatchObject({ number: expect.any(Number), state: expect.any(String) });
+});
+
+const rv = (state: string, login: string | null, oid: string, at: string) => ({ state, submittedAt: at, author: login ? { login } : null, commit: { oid } });
+const prWith = (decision: string | null, reviews: unknown[]) => ({ number: 9, url: "u", title: "t", state: "OPEN", author: { login: "tiago" }, reviewDecision: decision, headRefOid: "head", reviews: { nodes: reviews } });
+
+test("review credit: approved on an old commit, the PR's author commented on the head", async () => {
+  const { parsePr } = await import("../../src/sync/graphql.ts");
+  const p = parsePr(prWith("APPROVED", [rv("APPROVED", "jma", "old", "2026-11-23T09:00:00Z"), rv("COMMENTED", "tiago", "head", "2026-11-23T10:00:00Z")]));
+  expect(p).toMatchObject({ reviewsOnHead: 0, deciders: ["jma"], decidedOnHead: false });
+});
+
+test("review credit: a non-author comment on the head counts but does not decide; an approval on the head decides", async () => {
+  const { parsePr } = await import("../../src/sync/graphql.ts");
+  const old = rv("APPROVED", "jma", "old", "2026-11-23T09:00:00Z");
+  expect(parsePr(prWith("APPROVED", [old, rv("COMMENTED", "ana", "head", "2026-11-23T10:00:00Z")]))).toMatchObject({ reviewsOnHead: 1, deciders: ["jma"], decidedOnHead: false });
+  expect(parsePr(prWith("APPROVED", [old, rv("APPROVED", "ana", "head", "2026-11-23T10:00:00Z")]))).toMatchObject({ reviewsOnHead: 1, deciders: ["ana", "jma"], decidedOnHead: true });
+  // A reviewer's latest decision is what counts: jma approved, then asked for changes.
+  const flip = parsePr(prWith("CHANGES_REQUESTED", [old, rv("CHANGES_REQUESTED", "jma", "head", "2026-11-23T11:00:00Z"), rv("APPROVED", "ana", "old", "2026-11-23T08:00:00Z")]));
+  expect(flip).toMatchObject({ deciders: ["jma"], decidedOnHead: true, reviewsOnHead: 1 });
+  expect(parsePr(prWith(null, [old]))).toMatchObject({ deciders: [], decidedOnHead: false });
+  expect(parsePr(prWith("APPROVED", [rv("APPROVED", "tiago", "head", "2026-11-23T10:00:00Z")]))).toMatchObject({ reviewsOnHead: 0, deciders: [], decidedOnHead: false });
+});
+
+test("PR_FIELDS selects the PR's author", async () => {
+  const { PR_FIELDS } = await import("../../src/sync/queries.ts");
+  expect(PR_FIELDS).toMatch(/title author \{ login \} state/);
 });

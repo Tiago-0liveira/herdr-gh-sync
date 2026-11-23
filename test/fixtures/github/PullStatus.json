@@ -10,7 +10,7 @@
    "nodes": [
     {
      "id": "PR_kwDOV0Sneg33", "number": 33, "url": "https://github.com/Tiago-0liveira/herdr-gh-sync-sandbox/pull/33",
-     "title": "CLI: parse arguments (#10)", "state": "OPEN", "isDraft": false, "reviewDecision": "CHANGES_REQUESTED",
+     "title": "CLI: parse arguments (#10)", "author": { "login": "tiago" }, "state": "OPEN", "isDraft": false, "reviewDecision": "CHANGES_REQUESTED",
      "headRefName": "10-cli-parse-arguments", "headRefOid": "aaa",
      "reviews": { "nodes": [
       { "state": "APPROVED", "submittedAt": "2026-11-23T09:00:00Z", "author": { "login": "old-reviewer" }, "commit": { "oid": "old" } },
@@ -30,7 +30,7 @@
     },
     {
      "id": "PR_kwDOV0Sneg35", "number": 35, "url": "https://github.com/Tiago-0liveira/herdr-gh-sync-sandbox/pull/35",
-     "title": "slugify: trim dashes (#36)", "state": "OPEN", "isDraft": true, "reviewDecision": null,
+     "title": "slugify: trim dashes (#36)", "author": { "login": "tiago" }, "state": "OPEN", "isDraft": true, "reviewDecision": null,
      "headRefName": "36-slugify-trim", "headRefOid": "bbb",
      "reviews": { "nodes": [] },
      "commits": { "nodes": [ { "commit": { "oid": "bbb", "committedDate": "2026-11-23T08:00:00Z", "statusCheckRollup": null } } ] }

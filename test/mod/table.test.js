@@ -234,7 +234,7 @@ test("rows carry local, agents and the pr view", async () => {
   expect(r.local).toBe(loc);
   expect(r.agents).toBe(agents);
   expect(r.prUrl).toBe("https://x/pull/33");
-  expect(r.prs.first).toMatchObject({ number: 33, state: "draft", review: { kind: "none", count: 0, stale: true }, checks: null });
+  expect(r.prs.first).toMatchObject({ number: 33, state: "draft", review: { kind: "none", count: 0, decided: false }, checks: null });
   expect(r.prs.more).toBe(1);
   const s = v.rows.find((x) => x.key === "11");
   expect(s).toMatchObject({ local: null, agents: [], prUrl: null, prs: null });

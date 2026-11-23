@@ -269,11 +269,20 @@ const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 /** One PR node (PR_FIELDS) → GhPr. Tolerates every field missing: an old fixture or sparse data. */
 export function parsePr(p: any): GhPr {
   const head: string | null = p?.headRefOid ?? null;
-  const onHead = ((p?.reviews?.nodes ?? []) as any[])
-    .filter((r) => r && r.state !== "PENDING" && head !== null && r.commit?.oid === head)
-    .sort((a, b) => String(b.submittedAt ?? "").localeCompare(String(a.submittedAt ?? "")));
-  const reviewers: string[] = [];
-  for (const r of onHead) { const login = r.author?.login; if (login && !reviewers.includes(login)) reviewers.push(login); }
+  const prAuthor: string | null = p?.author?.login ?? null;
+  const byTime = (a: any, b: any) => String(b.submittedAt ?? "").localeCompare(String(a.submittedAt ?? ""));
+  // Reviews by the PR's own author never count (a reply to a review is a "COMMENTED" review on GitHub).
+  const submitted = ((p?.reviews?.nodes ?? []) as any[]).filter((r) => r && r.state !== "PENDING" && !(prAuthor && r.author?.login === prAuthor)).sort(byTime);
+  const onHead = submitted.filter((r) => head !== null && r.commit?.oid === head);
+  const decision: string | null = p?.reviewDecision ?? null;
+  const decisive = decision === "APPROVED" || decision === "CHANGES_REQUESTED";
+  const latest = new Map<string, any>(); // login → newest approve / request-changes review
+  for (const r of submitted) {
+    const login = r.author?.login;
+    if (login && (r.state === "APPROVED" || r.state === "CHANGES_REQUESTED") && !latest.has(login)) latest.set(login, r);
+  }
+  const deciders = decisive ? [...latest].filter(([, r]) => r.state === decision).map(([login]) => login) : [];
+  const decidedOnHead = decisive && onHead.some((r) => r.state === decision);
   const commit = p?.commits?.nodes?.[0]?.commit ?? null;
   const ctx = commit?.statusCheckRollup?.contexts ?? null;
   let checks: PrChecks | null = null;
@@ -290,7 +299,7 @@ export function parsePr(p: any): GhPr {
     }
   }
   const out: GhPr = { number: p.number, url: p.url, title: p.title, state: p.state,
-    draft: !!p.isDraft, review: p.reviewDecision ?? null, reviewsOnHead: onHead.length, reviewers,
+    draft: !!p.isDraft, review: p.reviewDecision ?? null, reviewsOnHead: onHead.length, deciders, decidedOnHead,
     headOid: head, headAt: commit?.committedDate ?? null, checks, failedChecks, branch: p.headRefName ?? null };
   if (p.id) out.id = p.id;
   return out;

@@ -439,7 +439,7 @@ test("labels saved without colors are refreshed once even by a cycle that pulled
 
 // ---------------------------------------------------------------- pr status refresh
 
-const PR: GhPr = { id: "PR_1", number: 57, url: "u", title: "t", state: "OPEN", draft: false, review: null, reviewsOnHead: 0, reviewers: [], headOid: "a", headAt: null, checks: null, failedChecks: [], branch: "8-x" };
+const PR: GhPr = { id: "PR_1", number: 57, url: "u", title: "t", state: "OPEN", draft: false, review: null, reviewsOnHead: 0, deciders: [], decidedOnHead: false, headOid: "a", headAt: null, checks: null, failedChecks: [], branch: "8-x" };
 const statusCalls = (t: Awaited<ReturnType<typeof setupCycle>>) => t.fake.calls.filter((c) => c.op === "pullStatus");
 /** The search window overlaps the last pull by 10 minutes, so a just-edited issue is detailed once more; this runs that cycle. */
 const drain = async (t: Awaited<ReturnType<typeof setupCycle>>) => { t.clock.advance(20 * 60_000); await t.run(); };
@@ -452,7 +452,7 @@ test("pr status refresh: a review on GitHub reaches the hub without the issue ch
   expect(t.store.getIssue("8")!.prs[0]).toMatchObject({ id: "PR_1", state: "OPEN" });
   await drain(t);
   t.got.length = 0; t.fake.calls = [];
-  t.fake.setPrOnGitHub(8, { ...PR, review: "APPROVED", reviewsOnHead: 1, reviewers: ["jma"] });
+  t.fake.setPrOnGitHub(8, { ...PR, review: "APPROVED", reviewsOnHead: 1, deciders: ["jma"], decidedOnHead: true });
   await t.run();
   expect(statusCalls(t)).toHaveLength(1);
   expect(statusCalls(t)[0]!.args).toEqual(["PR_1"]);

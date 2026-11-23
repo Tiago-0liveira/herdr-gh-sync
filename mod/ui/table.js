@@ -136,7 +136,7 @@ function prsCell(s, col, r, o) {
     mono(s, div().flex_none().text_size(s.ts(12)).text_color(s.r.text).child(v.number))];
   if (v.word) out.push(div().flex_none().text_size(s.ts(11.5)).font_medium().text_color(tone(s, v.tone)).child(v.word));
   if (v.review) out.push(h_flex().flex_none().gap(3).items_center().child(svg(iconPath(v.review.icon)).size(13).flex_none().text_color(tone(s, v.review.tone)))
-    .child(num(s, v.review.word ?? v.review.count, tone(s, v.review.tone))));
+    .child(num(s, v.review.word ?? v.review.count, tone(s, v.review.countTone ?? v.review.tone))));
   if (v.checks) out.push(h_flex().flex_none().gap(3).items_center().child(svg(iconPath(v.checks.icon)).size(13).flex_none().text_color(tone(s, v.checks.tone)))
     .child(num(s, v.checks.text, tone(s, v.checks.tone))).when(Boolean(v.checks.of), (x) => x.child(num(s, v.checks.of, s.r.sec))));
   if (r.prs.more) out.push(div().flex_none().text_size(s.ts(11.5)).text_color(s.r.sec).child(`+${r.prs.more}`));

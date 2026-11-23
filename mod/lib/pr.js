@@ -36,7 +36,9 @@ export function prView(pr) {
   if (live) {
     const count = Number(pr.reviewsOnHead) || 0;
     const kind = pr.review === "APPROVED" ? "approved" : pr.review === "CHANGES_REQUESTED" ? "changes" : "none";
-    review = { kind, count, stale: count === 0 };
+    // A row saved before decidedOnHead existed: a count on the head stood for a decision there.
+    const decided = kind !== "none" && (typeof pr.decidedOnHead === "boolean" ? pr.decidedOnHead : count > 0);
+    review = { kind, count, decided };
     const c = pr.checks;
     if (c && c.total > 0) {
       if (c.failed > 0) checks = { kind: "failed", n: c.failed, total: c.total };
@@ -55,7 +57,9 @@ export function prCell(view, mode) {
   let review = null;
   if (view.review) {
     const r = REVIEW[view.review.kind] ?? REVIEW.none;
-    review = { icon: r.icon, tone: view.review.stale ? "dim" : r.tone, count: String(view.review.count), word: words ? r.word : null };
+    // The icon carries the decision only when it was made on the newest commit; the number is dim only at 0.
+    const { decided, count } = view.review;
+    review = { icon: r.icon, tone: decided ? r.tone : "dim", count: String(count), countTone: count === 0 ? "dim" : decided ? r.tone : "text", word: words ? r.word : null };
   }
   let checks = null;
   if (view.checks) {
@@ -66,15 +70,17 @@ export function prCell(view, mode) {
   return { icon: st.icon, tone: st.tone, number: `#${view.number}`, word: compact ? null : st.word, review, checks };
 }
 
-const by = (pr) => ((pr.reviewers ?? []).length ? ` by ${(pr.reviewers ?? []).map((l) => `@${l}`).join(", ")}` : "");
+const who = (pr) => pr.deciders ?? pr.reviewers ?? []; // reviewers: rows saved by the first build of this branch
+const by = (pr) => (who(pr).length ? ` by ${who(pr).map((l) => `@${l}`).join(", ")}` : "");
 const reviewsSince = (n) => `${n} review${n === 1 ? "" : "s"} since the last commit`;
 
 function reviewLine(pr, v) {
   if (!v.review) return null;
-  const { kind, count } = v.review;
+  const { kind, count, decided } = v.review;
   const decision = kind === "approved" ? "Approved" : kind === "changes" ? "Changes requested" : null;
-  if (count === 0) return decision ? `${decision} · no review since the last commit` : "No review since the last commit";
-  return decision ? `${decision}${by(pr)} · ${reviewsSince(count)}` : `${reviewsSince(count)}${by(pr)}`.replace(/^./, (c) => c.toUpperCase());
+  if (!decision) return count === 0 ? "No review yet" : reviewsSince(count);
+  if (decided) return `${decision}${by(pr)} · ${reviewsSince(count)}`;
+  return `${decision}${by(pr)} before the last commit${count ? ` · ${count} review${count === 1 ? "" : "s"} since` : ""}`;
 }
 
 function checksLine(pr, v, sep) {
