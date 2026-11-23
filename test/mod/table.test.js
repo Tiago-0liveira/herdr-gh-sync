@@ -222,3 +222,31 @@ test("first puts the given ids at the top of their Status group and leaves other
   expect(keys(v).slice(8, 10)).toEqual(["22", "20"]);
   expect(keys(v).slice(10)).toEqual(base.slice(10));
 });
+
+test("rows carry local, agents and the pr view", async () => {
+  const { hubIssue, META } = await import("./fixtures.js");
+  const a = hubIssue(10, { prs: [{ number: 33, url: "https://x/pull/33", title: "t", state: "OPEN", draft: true, reviewsOnHead: 0, review: null, checks: null }, { number: 34, url: "u", title: "t", state: "CLOSED" }] });
+  const b = hubIssue(11);
+  const loc = { kind: "dirty", files: 3, ahead: 1 };
+  const agents = [{ key: "lead:t1", name: "lead-10", status: "blocked" }];
+  const v = tableView([a, b], META, { width: 1400, localOf: (i) => (i.id === "10" ? loc : null), agentsOf: (i) => (i.id === "10" ? agents : []) });
+  const r = v.rows.find((x) => x.key === "10");
+  expect(r.local).toBe(loc);
+  expect(r.agents).toBe(agents);
+  expect(r.prUrl).toBe("https://x/pull/33");
+  expect(r.prs.first).toMatchObject({ number: 33, state: "draft", review: { kind: "none", count: 0, stale: true }, checks: null });
+  expect(r.prs.more).toBe(1);
+  const s = v.rows.find((x) => x.key === "11");
+  expect(s).toMatchObject({ local: null, agents: [], prUrl: null, prs: null });
+  const plain = tableView([a], META, { width: 1400 }).rows[0];
+  expect(plain).toMatchObject({ local: null, agents: [] });
+});
+
+test("orders by local through the table", async () => {
+  const { hubIssue, META } = await import("./fixtures.js");
+  const { parseSort } = await import("../../mod/lib/sort.js");
+  const list = [hubIssue(1), hubIssue(2), hubIssue(3)];
+  const loc = { 1: { files: 0, ahead: 1 }, 2: { files: 5, ahead: 0 }, 3: null };
+  const v = tableView(list, META, { width: 1400, sort: parseSort("local:desc"), localOf: (i) => loc[i.id] });
+  expect(v.rows.map((r) => r.key)).toEqual(["2", "1", "3"]);
+});

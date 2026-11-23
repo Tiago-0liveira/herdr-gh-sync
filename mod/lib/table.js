@@ -5,6 +5,7 @@ import { issueId } from "./format.js";
 import { BOARD_SORT, compareIssues, withinStatus, sortValue } from "./sort.js";
 import { DEFAULT_LAYOUT, layoutColumns } from "./columns.js";
 import { canStart } from "./runs.js";
+import { prView } from "./pr.js";
 
 const DONE = "Done";
 const initials = (login) => (login ? login.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase() : null);
@@ -37,9 +38,9 @@ export function toggleFold(folds, row) {
 
 /**
  * issues: every issue on the board (insertion order); meta: GET /meta.
- * o: { width (T), folds, filters, selected, extraColumns, isFresh? }
+ * o: { width (T), folds, filters, selected, extraColumns, isFresh?, localOf? (issue → Local | null), agentsOf? (issue → AgentRow[]) }
  */
-export function tableView(issues, meta, { width, folds = {}, filters = {}, selected = null, extraColumns = [], isFresh = () => false, sort = BOARD_SORT, now = Date.now(), layout = DEFAULT_LAYOUT, runOf = () => null, first = null }) {
+export function tableView(issues, meta, { width, folds = {}, filters = {}, selected = null, extraColumns = [], isFresh = () => false, sort = BOARD_SORT, now = Date.now(), layout = DEFAULT_LAYOUT, runOf = () => null, first = null, localOf = () => null, agentsOf = () => [] }) {
   const opts = meta?.fields?.find((f) => f.name === "Status")?.options ?? [];
   const orderMeta = layout.statusDir === "desc" ? statusFlipped(meta) : meta; // order only; colors come from meta
   const rankOpts = orderMeta?.fields?.find((f) => f.name === "Status")?.options ?? [];
@@ -48,7 +49,7 @@ export function tableView(issues, meta, { width, folds = {}, filters = {}, selec
   const board = issues.map((i, n) => ({ i, n })).sort((a, b) => (rank.get(a.i.fields.Status) ?? rankOpts.length) - (rank.get(b.i.fields.Status) ?? rankOpts.length) || a.n - b.n).map((x) => x.i);
   const order = new Map(board.map((i, n) => [i.id, n]));
   const progress = (i) => { const k = kidsOf(i); return k.length ? { done: k.filter((x) => x.fields.Status === DONE || isClosed(x)).length, total: k.length } : null; };
-  const cmp = withinStatus(compareIssues(sort, orderMeta, { progress }), orderMeta); // children too: Status, then the sort
+  const cmp = withinStatus(compareIssues(sort, orderMeta, { progress, local: localOf }), orderMeta); // children too: Status, then the sort
   // first: ids to put at the top of their Status group (Needs you first), others keep the sort.
   const lead = (a, b) => (first && first.size && a.fields.Status === b.fields.Status ? (first.has(b.id) ? 1 : 0) - (first.has(a.id) ? 1 : 0) : 0);
   const byBoard = (a, b) => lead(a, b) || cmp(a, b) || order.get(a.id) - order.get(b.id);
@@ -66,7 +67,7 @@ export function tableView(issues, meta, { width, folds = {}, filters = {}, selec
     const kids = kidsOf(i);
     const visibleKids = kids.filter((k) => shown.has(k.id)).sort(byBoard);
     const fold = kids.length ? (folded(folds, i.id, depth) ? "closed" : "open") : null;
-    rows.push(rowOf(i, { depth, parentKey, chevron: fold, kids, blocked: blocked(i), opts, selected, fresh: isFresh(i.id), sortValue: sortValue(i, sort, now), agent: runOf(i) ?? null }));
+    rows.push(rowOf(i, { depth, parentKey, chevron: fold, kids, blocked: blocked(i), opts, selected, fresh: isFresh(i.id), sortValue: sortValue(i, sort, now), agent: runOf(i) ?? null, local: localOf(i) ?? null, agents: agentsOf(i) ?? [] }));
     if (fold === "open") for (const k of visibleKids) emit(k, depth + 1, i.id);
   };
   const roots = board.filter((i) => { const p = parentOf(i); return shown.has(i.id) && !(p && shown.has(p.id)); }) // else drawn under its parent
@@ -79,7 +80,7 @@ export function tableView(issues, meta, { width, folds = {}, filters = {}, selec
   return { columns: lc.columns, contentWidth: lc.contentWidth, rows };
 }
 
-function rowOf(i, { depth, parentKey, chevron, kids, blocked, opts, selected, fresh, sortValue, agent }) {
+function rowOf(i, { depth, parentKey, chevron, kids, blocked, opts, selected, fresh, sortValue, agent, local, agents }) {
   const f = i.fields, as = f.assignees ?? [], prs = i.prs ?? [];
   const opt = opts.find((o) => o.name === f.Status);
   const done = kids.filter((k) => k.fields.Status === DONE || isClosed(k)).length;
@@ -89,9 +90,9 @@ function rowOf(i, { depth, parentKey, chevron, kids, blocked, opts, selected, fr
     worker: i.claim?.worker ?? f.Worker ?? null, sync: i.sync.state === "synced" ? null : i.sync.state,
     assignees: { first: as.length ? { login: as[0], initials: initials(as[0]) } : null, more: Math.max(0, as.length - 1) },
     status: { name: f.Status ?? "No Status", color: opt?.color ?? "GRAY" },
-    prs: prs.length ? { first: { number: prs[0].number, state: String(prs[0].state).toLowerCase() }, more: prs.length - 1 } : null,
+    prs: prs.length ? { first: prView(prs[0]), more: prs.length - 1 } : null, prUrl: prs[0]?.url || null,
     progress: kids.length ? { done, total: kids.length, pct: Math.round((done / kids.length) * 100), segmented: kids.length <= 10 } : null,
-    fresh, selected: selected === i.id, extra: {}, sortValue, agent, startable: canStart(i),
+    fresh, selected: selected === i.id, extra: {}, sortValue, agent, startable: canStart(i), local, agents,
   };
 }
 
