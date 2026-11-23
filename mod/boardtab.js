@@ -93,7 +93,7 @@ export const boardTab = {
       onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx), onNew: (e, cx) => this.newIssue?.(null, cx),
       reviews: (id) => { const i = this.model.issue(id); return i ? runs.reviewsOf(i) : []; },
       rowHot: this.rowHot ?? null, onRowHot: (id, on, cx) => { const next = hotAfter(this.rowHot ?? null, id, on); if (next !== (this.rowHot ?? null)) { this.rowHot = next; cx.notify(); } },
-      onStart: (id, e, cx) => this.startAgent?.(id, e, cx), onChip: (chip, e, cx) => this.openChip?.(chip, cx),
+      onStart: (id, e, cx) => this.startAgent?.(id, e, cx),
       syncTip: (r) => { const i = this.model.issue(r.key); return i ? syncTooltip(i, this.now, this.model.sync?.nextCycleAt) : ""; },
       onGithub: (id, kind, cx) => { void this.openOnGithub?.(this.model.issue(id), kind); },
       onAgents: (id, e, cx) => this.openIssueAgents?.(this.model.issue(id)),

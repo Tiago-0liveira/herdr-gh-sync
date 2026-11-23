@@ -363,7 +363,7 @@ class Pane extends View {
     // Agent cells and, selected, both open buttons.
     this.layoutOverride = { v: 1, order: ["local", "status", "progress", "agent", "assignees", "prs", "sort"], widths: { progress: 260, assignees: 220, prs: 380 }, titleMin: 280, statusDir: "desc" };
     this.colDrag = { kind: "move", id: "progress", x0: 700, x: 560, start: 260, slot: 1, live: true };
-    this.filters = { q: "slug" }; // a few rows keep the check inside its time limit
+    this.filters = { q: "u" }; // four rows (#108 dirty, #12 clean, #13, L-3) keep the check inside its time limit
     panes.push(tab(1300, 500, null, null, "108"));
     this.filters = {}; this.layoutOverride = this.colDrag = this.colPreview = undefined;
     Object.assign(this, keep);

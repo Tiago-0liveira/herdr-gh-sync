@@ -100,11 +100,6 @@ export function chipAction(chip) {
   return { kind: chip.live ? "peek" : "read", address: chip.address };
 }
 
-/** The chip a click on a whole cell (the Table's Agent cell) stands for: the live one first. */
-export function chipFor(chips) {
-  return (chips ?? []).find((c) => c.live) ?? (chips ?? [])[0] ?? null;
-}
-
 /** The last `max` lines of a reviewer's output for the read-only popup. */
 export function outputTail(text, max) {
   const t = String(text ?? "").replace(/\s+$/, "");

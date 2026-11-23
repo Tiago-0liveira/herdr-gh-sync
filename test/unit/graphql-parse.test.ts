@@ -203,3 +203,19 @@ test("more checks than were read: the unread ones count as running", async () =>
   const p = parsePr({ number: 1, url: "u", title: "t", state: "OPEN", commits: { nodes: [{ commit: { oid: "a", statusCheckRollup: { contexts: { totalCount: 60, nodes } } } }] } });
   expect(p.checks).toEqual({ passed: 48, failed: 2, running: 10, total: 60 });
 });
+
+test("pull status is read in chunks of 50 ids; unknown ids are left out", async () => {
+  const sizes: number[] = [];
+  const f = (async (_u: unknown, init?: RequestInit) => {
+    const body = JSON.parse(String(init!.body));
+    sizes.push(body.variables.ids.length);
+    const nodes = body.variables.ids.map((id: string) => (id === "gone" ? null : { id, number: 1, url: "u", title: "t", state: "OPEN" }));
+    return new Response(JSON.stringify({ data: { rateLimit: { cost: 1, remaining: 4000, limit: 5000, resetAt: "x" }, nodes } }));
+  }) as unknown as typeof fetch;
+  const gh = new GraphQLGitHub({ token: "t", repo: "a/b", repoId: "R", projectId: "P", fetch: f });
+  const ids = [...Array.from({ length: 119 }, (_, i) => `PR_${i}`), "gone"];
+  const out = await gh.pullStatus(ids);
+  expect(sizes).toEqual([50, 50, 20]);
+  expect(out).toHaveLength(119);
+  expect(gh.pointsUsed()).toBe(3);
+});

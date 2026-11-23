@@ -46,11 +46,13 @@ export const SAMPLE_LOCAL = { at: Date.UTC(2026, 10, 19, 12, 44), base: "origin/
   108: [{ name: "108-slug-parser", path: "/r/worktrees/108-slug-parser", committedAt: Date.UTC(2026, 10, 19, 12, 30), ahead: 1, behind: 0, tree: { files: 3, untracked: 1, modified: 2, added: 42, removed: 7 } }],
   12: [{ name: "12-assignee-push", path: "/r/worktrees/12-assignee-push", committedAt: Date.UTC(2026, 10, 19, 11, 0), ahead: 2, behind: 1, tree: { files: 0, untracked: 0, modified: 0, added: 0, removed: 0 } }],
 } };
-/** Two agents in #108 (the lead needs you, a reviewer works) for the gallery's cells, stack, sections and popup. */
+/** Four agents in #108 (needs you, working, idle, finished) for the gallery's cells, stack, sections and popup. */
 const PROGRAM = { key: "claude", name: "Claude Code", icon: null, tint: true, tile: null, color: null, shell: false, agent: true };
 export const SAMPLE_AGENTS = {
   "108": [
     { key: "lead:t1", name: "lead-108", role: "lead", program: PROGRAM, status: "blocked", pane: "p1", terminal: "t1", address: "t1", step: "9/11 Review", round: null },
     { key: "review:t2", name: "review-claude-108", role: "reviewer", program: PROGRAM, status: "working", pane: null, terminal: "t2", address: "t2", step: null, round: 1, ended: null },
+    { key: "pane:t3", name: "fix-lint", role: null, program: PROGRAM, status: "idle", pane: "p3", terminal: "t3", address: "t3", step: null, round: null },
+    { key: "review:t4", name: "review-codex-108", role: "reviewer", program: PROGRAM, status: "finished", pane: null, terminal: "t4", address: "t4", step: null, round: 1, ended: "Finished" },
   ],
 };

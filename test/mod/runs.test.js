@@ -163,12 +163,6 @@ test("chipAction: a live reviewer is peeked, a finished one is read, a chip with
   expect(R.chipAction({ live: true })).toBeNull();
   expect(R.chipAction(null)).toBeNull();
 });
-test("chipFor picks the live chip first, else the first, for a click on a whole cell", () => {
-  const a = { live: false, address: "t1" }, b = { live: true, address: "t2" };
-  expect(R.chipFor([a, b])).toBe(b);
-  expect(R.chipFor([a])).toBe(a);
-  expect(R.chipFor([])).toBeNull();
-});
 test("outputTail keeps the last lines of a long review and says so", () => {
   const text = Array.from({ length: 10 }, (_, i) => `l${i}`).join("\n");
   expect(R.outputTail(text, 20)).toBe(text);
