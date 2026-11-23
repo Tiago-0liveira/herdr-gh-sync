@@ -69,3 +69,16 @@ test("⇧S opens the sort menu; s stays the Status picker", () => {
   expect(keyAction({ kind: "board" }, { keystroke: "shift-s" })).toBe("sortMenu");
   expect(keyAction({ kind: "board" }, { keystroke: "s" })).toBe("pick:status");
 });
+
+test("g, ⇧G and ⇧A open the issue, its PR and the Agents popup", () => {
+  for (const kind of ["board", "issue"]) {
+    expect(keyAction({ kind }, { keystroke: "g" })).toBe("github");
+    expect(keyAction({ kind }, { keystroke: "shift-g" })).toBe("githubPr");
+    expect(keyAction({ kind }, { keystroke: "G" })).toBe("githubPr");
+  }
+  expect(keyAction({ kind: "board" }, { keystroke: "shift-a" })).toBe("agents");
+  expect(keyAction({ kind: "board" }, { keystroke: "A" })).toBe("agents");
+  expect(keyAction({ kind: "issue" }, { keystroke: "A" })).toBeNull();
+  expect(keyAction({ kind: "issue" }, { keystroke: "shift-a" })).toBeNull();
+  expect(keyAction({ kind: "board" }, { keystroke: "a" })).toBe("pick:assignees");
+});

@@ -167,9 +167,12 @@ export function staleNote(field, before, current) {
 
 export function rowMenuSpec(issue, repo, start = null) {
   const o = [["open", "Open", "chevron-right"], ["openBeside", "Open beside", "panel-right"], ["pick:Status", "Status…"], ["pick:assignees", "Assignees…"], ["pick:labels", "Labels…"], ["pick:Priority", "Priority…"], ["copyLink", "Copy link", "link"]];
-  if (issue.number != null) o.push(["github", "Open on github.com", "git-pull-request"]);
+  if (issue.number != null) {
+    o.push(["github", "Open issue on github.com", "external-link", "g"]);
+    if (issue.prs?.length) o.push(["githubPr", `Open PR #${issue.prs[0].number} on github.com`, "git-pull-request", "⇧G"]);
+  }
   o.push(["close", "Close issue", "x"]);
-  const groups = [{ options: o.map(([value, text, icon]) => ({ value, text, ...(icon ? { icon } : {}), ...(value === "close" ? { danger: true } : {}) })) }];
+  const groups = [{ options: o.map(([value, text, icon, key]) => ({ value, text, ...(icon ? { icon } : {}), ...(key ? { key } : {}), ...(value === "close" ? { danger: true } : {}) })) }];
   if (start && canStart(issue)) {
     groups.unshift({ options: [{ value: "start", text: "Start with agent", icon: "play", key: "s", sub: start.subtitle }] });
   }

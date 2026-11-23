@@ -127,3 +127,26 @@ test("two events, another actor, a comment or a gap over 10 minutes break a run"
   const slow = [ev(0, "Status", "a", "b"), ev(6, "Priority", null, "P1"), ev(12, "Size", null, "S")];
   expect(timelineItems([], slow, { now: NOW }).map((x) => x.kind)).toEqual(["event", "event", "event"]);
 });
+
+// ------------------------------------------------------------------ agents and development (v2.6)
+
+test("an Agents section sits right before Development; Development carries the PR view, its lines and the local branch", () => {
+  const pr = { id: "PR_1", number: 33, url: "u", title: "t", state: "OPEN", draft: false, review: "CHANGES_REQUESTED", reviewsOnHead: 1, reviewers: ["jma"], checks: { passed: 3, failed: 2, running: 0, total: 5 }, failedChecks: ["lint"] };
+  const i = hubIssue(10, { prs: [pr] });
+  const agents = [{ key: "lead:t1", name: "lead-10", role: "lead", status: "blocked" }];
+  const local = { kind: "dirty", branch: "10-x", files: 3 };
+  const s = issueView(i, { bp: "default", h: 900, meta: META, agents, local }).sections;
+  const keys = s.map((x) => x.key);
+  expect(keys.slice(-2)).toEqual(["agents", "development"]);
+  expect(s.find((x) => x.key === "agents").rows).toBe(agents);
+  const dev = s.find((x) => x.key === "development");
+  expect(dev.local).toBe(local);
+  expect(dev.prs[0]).toMatchObject({ number: 33, view: { state: "open", review: { kind: "changes", count: 1 } }, lines: { review: "Changes requested by @jma · 1 review since the last commit", checks: "2 of 5 checks failed · lint" } });
+  const bare = issueView(hubIssue(11), { bp: "default", h: 900, meta: META, local }).sections;
+  expect(bare.map((x) => x.key)).toContain("development");
+  expect(bare.find((x) => x.key === "development")).toMatchObject({ prs: [], local });
+  expect(bare.map((x) => x.key)).not.toContain("agents");
+  const none = issueView(hubIssue(11), { bp: "default", h: 900, meta: META, agents: [] }).sections.map((x) => x.key);
+  expect(none).not.toContain("development");
+  expect(none).not.toContain("agents");
+});

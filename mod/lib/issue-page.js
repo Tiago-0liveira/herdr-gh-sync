@@ -1,6 +1,7 @@
 // The issue view model, as on GitHub (pane-design.md §8 "Issue view sections (v2)" and
 // "Issue view layout and timeline (v2.1)"): the properties in GitHub's sidebar order with no
 // "None" rows, and the page order head → scroll (→ side) → pinned composer.
+import { prLines, prView } from "./pr.js";
 import { errorRetry, fieldLabel, short } from "./format.js";
 
 const initials = (login) => (login ? login.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase() : null);
@@ -41,7 +42,9 @@ export function properties(issue, ctx = {}) {
   out.push(projectBox(issue, ctx));
   if (isSet(f.milestone)) out.push({ key: "milestone", value: String(f.milestone), mark: markOf(issue, "milestone") });
   if (ctx.parent || issue.links?.length) out.push({ key: "relationships" });
-  if (issue.prs?.length) out.push({ key: "development", prs: issue.prs });
+  if (ctx.agents?.length) out.push({ key: "agents", rows: ctx.agents });
+  const prs = (issue.prs ?? []).map((pr) => ({ ...pr, view: prView(pr), lines: prLines(pr) }));
+  if (prs.length || ctx.local) out.push({ key: "development", prs, local: ctx.local ?? null });
   return out;
 }
 

@@ -211,3 +211,17 @@ test("newStatus: an issue row gives its real Status, the synthetic Needs you hea
   expect(newStatus(rows[2])).toBe("Ready");
   expect(newStatus(undefined)).toBeNull();
 });
+
+test("the row menu opens the issue and its first PR on github.com", async () => {
+  const { rowMenuSpec } = await import("../../mod/lib/nav.js");
+  const opts = (i) => rowMenuSpec(i, "o/r").groups[0].options;
+  const withPr = hubIssue(12, { prs: [{ number: 57, url: "https://github.com/o/r/pull/57", title: "t", state: "OPEN" }] });
+  expect(opts(withPr).map((o) => o.value).slice(-4)).toEqual(["copyLink", "github", "githubPr", "close"]);
+  expect(opts(withPr).find((o) => o.value === "github")).toEqual({ value: "github", text: "Open issue on github.com", icon: "external-link", key: "g" });
+  expect(opts(withPr).find((o) => o.value === "githubPr")).toEqual({ value: "githubPr", text: "Open PR #57 on github.com", icon: "git-pull-request", key: "⇧G" });
+  expect(opts(hubIssue(12)).map((o) => o.value)).not.toContain("githubPr");
+  expect(opts(hubIssue(12)).map((o) => o.value)).toContain("github");
+  const local = opts(hubIssue("L-3", { number: null, prs: [{ number: 1, url: "u", title: "t", state: "OPEN" }] })).map((o) => o.value);
+  expect(local).not.toContain("github");
+  expect(local).not.toContain("githubPr");
+});

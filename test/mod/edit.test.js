@@ -67,7 +67,7 @@ test("an editor 409 keeps the draft and names what changed", () => {
   expect(n.version).toBe(5);
 });
 
-test("the row menu lists the design's actions; Open on github.com only for issues on GitHub", () => {
+test("the row menu lists the design's actions; Open issue on github.com only for issues on GitHub", () => {
   expect(rowMenuSpec(hubIssue(12), "o/r").groups[0].options.map((o) => o.value)).toEqual(["open", "openBeside", "pick:Status", "pick:assignees", "pick:labels", "pick:Priority", "copyLink", "github", "close"]);
   expect(rowMenuSpec(hubIssue("L-3", { number: null }), "o/r").groups[0].options.map((o) => o.value)).not.toContain("github");
 });

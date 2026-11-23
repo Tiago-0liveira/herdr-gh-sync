@@ -93,7 +93,7 @@ test("settings model: sync health pill, countdown, bar and stats", () => {
 test("settings model: token card, pane options and footer", () => {
   const m = settingsModel(CTX);
   expect(m.token).toEqual({ initials: "TI", login: "tiago", role: "write", line: "Token ••••3f9a · from hgs login" });
-  expect(m.pane.switches).toEqual([{ key: "foldDone", text: "Fold Done by default", on: true }, { key: "highlight", text: "Highlight live changes", on: true }, { key: "sidebarProgress", text: "Show issue progress in Herdr's Agents sidebar", on: true }]);
+  expect(m.pane.switches).toEqual([{ key: "foldDone", text: "Fold Done by default", on: true }, { key: "highlight", text: "Highlight live changes", on: true }, { key: "sidebarProgress", text: "Show issue progress in Herdr's Agents sidebar", on: true }, { key: "fetchBase", text: "Fetch the base branch every 5 minutes", on: true }]);
   expect(m.pane.badge).toEqual({ text: "Issues button shows", options: [{ value: "needsYou", text: "Needs you", on: true }, { value: "myOpen", text: "My open", on: false }, { value: "nothing", text: "Nothing", on: false }] });
   expect(m.pane.filters).toBe("@tiago · bug");
   expect(m.footer).toEqual({ config: "~/.config/herdr-gh-sync/config.json", versions: "pane 0.1.0" });
@@ -110,8 +110,8 @@ test("settings model signed out: hero and pane only", () => {
 
 test("prefs: defaults, unknown values ignored, set one", () => {
   expect(PREFS_KEY).toBe("herdr-gh-sync.prefs");
-  expect(parsePrefs(null)).toEqual({ foldDone: true, highlight: true, badge: "needsYou", needsFirst: true, sidebarProgress: true });
-  expect(parsePrefs({ foldDone: false, badge: "bogus", x: 1 })).toEqual({ foldDone: false, highlight: true, badge: "needsYou", needsFirst: true, sidebarProgress: true });
+  expect(parsePrefs(null)).toEqual({ foldDone: true, highlight: true, badge: "needsYou", needsFirst: true, sidebarProgress: true, fetchBase: true });
+  expect(parsePrefs({ foldDone: false, badge: "bogus", x: 1 })).toEqual({ foldDone: false, highlight: true, badge: "needsYou", needsFirst: true, sidebarProgress: true, fetchBase: true });
   expect(setPref(parsePrefs(null), "badge", "myOpen").badge).toBe("myOpen");
   expect(setPref(parsePrefs(null), "foldDone", false).foldDone).toBe(false);
 });
@@ -138,4 +138,10 @@ test("settingsModel lists the sidebar switch and the start block", () => {
   const custom = settingsModel({ ...CTX, launch: parseLaunch({ launch: { argv: ["codex"], prompt: "go" }, reviewPrompt: "look" }), knownAgents: ["claude", "codex"] });
   expect(custom.start).toMatchObject({ promptIsDefault: false, reviewIsDefault: false });
   expect(custom.start.agents[1].on).toBe(true);
+});
+
+test("the fetch switch is on by default and listed under This pane", () => {
+  expect(parsePrefs({}).fetchBase).toBe(true);
+  expect(parsePrefs({ fetchBase: false }).fetchBase).toBe(false);
+  expect(parsePrefs({ fetchBase: "no" }).fetchBase).toBe(true);
 });
