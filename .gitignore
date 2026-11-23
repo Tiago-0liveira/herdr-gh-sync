@@ -68,3 +68,6 @@ desktop.ini
 *.swo
 *~
 .history/
+
+# Session notes for Claude (local only)
+docs/HANDOFF.md
