@@ -107,11 +107,13 @@ export async function cleanWorktree(o: { issue: HubIssue; cwd: string; run: Runn
   const { run } = o;
   const common = (await ok(run, "git", ["-C", o.cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"])).stdout.trim();
   const main = dirname(common);
-  const prefix = `${o.issue.number ?? o.issue.id.toLowerCase()}-`;
+  // A hub-born issue keeps its L-<n> id after it gets a number, so its branch may carry either prefix.
+  const prefixes = [o.issue.number, o.issue.id.startsWith("L-") ? o.issue.id.toLowerCase() : null].filter((p) => p != null).map((p) => `${p}-`);
+  const root = `${main}/worktrees/`;
   let path: string | null = null, branch: string | null = null, cur: string | null = null;
   for (const l of (await ok(run, "git", ["-C", main, "worktree", "list", "--porcelain"])).stdout.split("\n")) {
     if (l.startsWith("worktree ")) cur = l.slice(9);
-    else if (l.startsWith("branch refs/heads/") && cur?.startsWith(`${main}/worktrees/`) && l.slice(18).startsWith(prefix)) { path = cur; branch = l.slice(18); break; }
+    else if (l.startsWith("branch refs/heads/") && cur?.startsWith(root) && !cur.slice(root.length).includes("/") && prefixes.some((p) => l.slice(18).startsWith(p))) { path = cur; branch = l.slice(18); break; }
   }
   if (!path || !branch) return { removed: null, branchDeleted: false };
   await ok(run, "git", ["-C", main, "worktree", "remove", path]);

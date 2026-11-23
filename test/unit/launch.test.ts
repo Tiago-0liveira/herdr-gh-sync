@@ -136,6 +136,16 @@ test("cleanWorktree finds the worktree by number even after a title change", asy
   const f = fake({ "git -C /r/sandbox worktree list --porcelain": { stdout: `worktree ${M}\n\nworktree ${old}\nbranch refs/heads/24-old-title\n` } });
   expect((await cleanWorktree({ issue, cwd: M, run: f.run })).removed).toBe(old);
 });
+test("cleanWorktree skips a worker worktree nested in the lead's and takes the direct child", async () => {
+  const nested = `${M}/worktrees/24-add-slugify-text/worktrees/24-worker`;
+  const f = fake({ "git -C /r/sandbox worktree list --porcelain": { stdout: `worktree ${M}\n\nworktree ${nested}\nbranch refs/heads/24-worker\n\nworktree ${wt}\nbranch refs/heads/24-add-slugify-text\n` } });
+  expect((await cleanWorktree({ issue, cwd: M, run: f.run })).removed).toBe(wt);
+});
+test("cleanWorktree finds a worktree launched as L-3 after the issue got number 45", async () => {
+  const l3 = `${M}/worktrees/l-3-local-idea`;
+  const f = fake({ "git -C /r/sandbox worktree list --porcelain": { stdout: `worktree ${M}\n\nworktree ${l3}\nbranch refs/heads/l-3-local-idea\n` } });
+  expect((await cleanWorktree({ issue: { ...issue, id: "L-3", number: 45 }, cwd: M, run: f.run })).removed).toBe(l3);
+});
 test("hgs stop --clean leaves the claim when cleanup fails", async () => {
   const f = fake({ "git -C /r/sandbox worktree list --porcelain": { stdout: `worktree ${wt}\nbranch refs/heads/24-add-slugify-text\n` }, [`git -C ${M} worktree remove`]: { code: 128, stderr: "contains modified" } });
   let stopped = false; const out: string[] = [];
