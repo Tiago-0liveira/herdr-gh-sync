@@ -14,7 +14,7 @@ import { startAllowed, blockedIds, needsYouFirst, runView, reviewChips, parseLau
 import { matchAgent, agentTooltip, myAgentsView } from "./lib/agents.js";
 import { breakpoint, heightMode, logicalSize, columns as columnWidth, screenBreakpoint } from "./lib/layout.js";
 import { filterBarHeight, bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterButtons, filterMenu, filterMenuHeight, filterButtonText, menuLabels, FILTER_KINDS, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText, settingsView } from "./lib/view.js";
-import { cycleStrip as cycleText, syncTooltip, syncBadge, issueId, clock, ago, fieldLabel, githubLink } from "./lib/format.js";
+import { cycleStrip as cycleText, syncTooltip, syncBadge, issueId, clock, ago, fieldLabel, githubLink, webLink } from "./lib/format.js";
 import { timelineItems } from "./lib/timeline.js";
 import { statusColor } from "./lib/tokens.js";
 import { SAMPLE_ISSUES, SAMPLE_META, SAMPLE_SYNC, SAMPLE_TIMELINE, SAMPLE_LOCAL, SAMPLE_AGENTS } from "./lib/sample.js";
@@ -863,8 +863,8 @@ class Pane extends View {
       refTitle: (n) => this.model.issue(String(n))?.fields.title ?? null,
       isOpen: (k) => this.mdOpen.has(k),
       toggle: (k, cx) => { if (this.mdOpen.has(k)) this.mdOpen.delete(k); else this.mdOpen.add(k); cx.notify(); },
-      onRef: (n, cx) => { if (this.model.issue(String(n))) this.open(String(n), cx); else if (repo) exec("open", [`https://github.com/${repo}/issues/${n}`]); },
-      onLink: (url) => exec("open", [url]),
+      onRef: (n, cx) => { if (this.model.issue(String(n))) this.open(String(n), cx); else if (repo) exec("open", [`https://github.com/${repo}/issues/${n}`]).catch(() => {}); },
+      onLink: (url) => { const u = webLink(url); if (u) exec("open", [u]).catch(() => {}); },
     };
   }
 
