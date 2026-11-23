@@ -74,6 +74,7 @@ export async function runCycle(deps: CycleDeps, opts: { force?: boolean; dryRun?
 
   // 2–4. Pull: items scan, search, details of the union
   const detailed = new Map<string, GhIssue>(); // hub id → snapshot
+  const read = new Set<string>(); // hub ids of every issue whose details came back, new ones included
   try {
     const lastItems = store.meta.get("lastItemsPull");
     const lastSearch = store.meta.get("lastSearchPull");
@@ -108,6 +109,8 @@ export async function runCycle(deps: CycleDeps, opts: { force?: boolean; dryRun?
         s.commentsEndCursor = more.endCursor;
       }
       const id = pullOne(deps, s, publish, log, report);
+      const known = id ?? store.findByNode(s.nodeId)?.id;
+      if (known) read.add(known);
       if (id) {
         detailed.set(id, s);
         const ts = seen.get(s.nodeId);
@@ -115,7 +118,7 @@ export async function runCycle(deps: CycleDeps, opts: { force?: boolean; dryRun?
       }
     }
     if (labelsStale(store, snaps)) saveRepoMeta(store, await gh.repoMeta());
-    try { await refreshOpenPrs(deps, detailed, publish, log, report); } catch (e) {
+    try { await refreshOpenPrs(deps, read, publish, log, report); } catch (e) {
       // A permanent answer about the refresh (an odd node, a schema change) must not stop the sync; transient ones pause.
       if (!(e instanceof GitHubError) || !e.permanent) throw e;
       log({ level: "error", msg: "pr refresh failed", error: e.message, permanent: true });
@@ -317,11 +320,11 @@ export function pullOne(deps: Pick<CycleDeps, "store" | "hubLogin">, s: GhIssue,
 
 /**
  * Reviews and checks change without touching the issue, so the incremental pull misses them: re-read every
- * open linked PR of the issues this cycle did not detail, in one batched call, and publish only on a change.
+ * open linked PR of the issues this cycle did not read details of, in one batched call, and publish only on a change.
  */
-async function refreshOpenPrs(deps: Pick<CycleDeps, "store" | "gh">, detailed: Map<string, GhIssue>, publish: (t: "issue.updated", id: string) => void, log: (l: Record<string, unknown>) => void, report: CycleReport) {
+async function refreshOpenPrs(deps: Pick<CycleDeps, "store" | "gh">, read: ReadonlySet<string>, publish: (t: "issue.updated", id: string) => void, log: (l: Record<string, unknown>) => void, report: CycleReport) {
   const { store, gh } = deps;
-  const open = store.openPrs().filter((o) => !detailed.has(o.issue));
+  const open = store.openPrs().filter((o) => !read.has(o.issue));
   const ids = [...new Set(open.flatMap((o) => o.prs.filter((p) => p.state === "OPEN" && p.id).map((p) => p.id!)))];
   if (!ids.length) return;
   const fresh = new Map((await gh.pullStatus(ids)).filter((p) => p.id).map((p) => [p.id!, p]));

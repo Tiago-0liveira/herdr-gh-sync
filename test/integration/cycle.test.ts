@@ -495,6 +495,15 @@ test("pr status refresh: a PR change seen by the issue pull itself is published"
   expect(updatedFor(t, "8")).toHaveLength(1);
 });
 
+test("pr status refresh: a new issue's open PR, just read by its details, is not re-read the same cycle", async () => {
+  const t = await setupCycle();
+  const gi = t.fake.createOnGitHub("Tiago-0liveira", "New with a PR", "");
+  t.fake.setPrOnGitHub(gi.number, { ...PR });
+  t.fake.calls = [];
+  await t.run();
+  expect(t.store.getIssue(String(gi.number))!.prs[0]).toMatchObject({ id: "PR_1", state: "OPEN" });
+  expect(statusCalls(t)).toHaveLength(0);
+});
 test("pr status refresh: an open PR saved before ids existed is re-read once, then left to the refresh", async () => {
   const t = await setupCycle();
   t.fake.setPrOnGitHub(8, { ...PR, review: "APPROVED", reviewsOnHead: 1 });
