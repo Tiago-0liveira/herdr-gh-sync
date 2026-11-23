@@ -54,6 +54,7 @@ async function main(argv: string[]): Promise<number> {
       return 1;
     }
     console.error(`hgs: ${(e as Error).message}`);
+    if (json) console.log(JSON.stringify({ error: (e as Error).message }));
     return 1;
   }
 }

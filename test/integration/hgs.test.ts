@@ -178,6 +178,12 @@ test("hgs login with a bad token exits 1 and writes nothing", async () => {
   expect(() => statSync(p)).toThrow();
 });
 
+test("a non-HTTP error with --json prints {error} to stdout and the text to stderr", async () => {
+  const r = await hgs(["show", "7", "--json"], { config: join(dir, "nobody", "config.json") });
+  expect(r.code).toBe(1);
+  expect(JSON.parse(r.out).error).toContain("not logged in");
+  expect(r.err).toContain("hgs: not logged in");
+});
 test("hgs config set and get", async () => {
   const p = join(dir, "cfg2", "config.json");
   expect((await hgs(["config", "set", "hubUrl", "http://127.0.0.1:9"], { config: p })).code).toBe(0);
