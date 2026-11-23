@@ -3,6 +3,11 @@
 
 const RATE = "rateLimit { cost remaining limit resetAt }";
 
+/** What the hub reads per linked PR: state, draft, review and checks (checked against GitHub on 23 Nov). */
+export const PR_FIELDS = `id number url title state isDraft reviewDecision headRefName headRefOid
+    reviews(last: 30) { nodes { state submittedAt author { login } commit { oid } } }
+    commits(last: 1) { nodes { commit { oid committedDate statusCheckRollup { contexts(first: 50) { totalCount nodes { __typename ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } } } }`;
+
 export const ISSUE_FRAGMENT = `
 fragment HubIssue on Issue {
   id number title body state stateReason(enableDuplicate: true) createdAt updatedAt
@@ -18,7 +23,7 @@ fragment HubIssue on Issue {
   blockedBy(first: 50) { nodes { id } }
   blocking(first: 50) { nodes { id } }
   relatesTo(first: 50) { nodes { id } }
-  closedByPullRequestsReferences(first: 10, includeClosedPrs: true) { nodes { number url title state } }
+  closedByPullRequestsReferences(first: 10, includeClosedPrs: true) { nodes { ${PR_FIELDS} } }
   comments(first: 100) { pageInfo { hasNextPage endCursor } nodes { databaseId id author { login } body createdAt updatedAt } }
   projectItems(first: 10, includeArchived: true) {
     nodes {

@@ -1,5 +1,5 @@
 import type { GitHubClient, ItemRef, RateLimit, RepoMeta } from "./github.ts";
-import type { FieldMap, FieldName, GhComment, GhIssue, GhPr, Json, Link, ProjectFieldDef } from "../shared/types.ts";
+import type { FieldMap, FieldName, GhComment, GhIssue, GhPr, Json, Link, PrChecks, ProjectFieldDef } from "../shared/types.ts";
 import { PROJECT_FIELDS } from "../shared/types.ts";
 import { GitHubError } from "../shared/errors.ts";
 import { M, Q, operationName } from "./queries.ts";
@@ -156,7 +156,7 @@ export class GraphQLGitHub implements GitHubClient {
       const val = v.name ?? v.text ?? v.number ?? v.date ?? v.title ?? null;
       if (val !== null) projectFields[fname as FieldName] = val;
     }
-    const prs: GhPr[] = (n.closedByPullRequestsReferences?.nodes ?? []).map((p: any) => ({ number: p.number, url: p.url, title: p.title, state: p.state }));
+    const prs: GhPr[] = (n.closedByPullRequestsReferences?.nodes ?? []).filter((p: any) => p).map(parsePr);
     return {
       nodeId: me, number: n.number, repo: n.repository?.nameWithOwner ?? "", title: n.title, body: n.body ?? "",
       state: n.state, stateReason: n.stateReason ?? null, duplicateOf: n.duplicateOf?.id ?? null,
@@ -252,6 +252,38 @@ export class GraphQLGitHub implements GitHubClient {
     const [doc, a, b] = l.kind === "parent" ? [M.RemoveSubIssue, l.from, l.to] : l.kind === "blocked_by" ? [M.RemoveBlockedBy, l.from, l.to] : [M.RemoveRelatesTo, l.from, l.to];
     await this.gql(doc, { a, b });
   }
+}
+
+const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
+
+/** One PR node (PR_FIELDS) → GhPr. Tolerates every field missing: an old fixture or sparse data. */
+export function parsePr(p: any): GhPr {
+  const head: string | null = p?.headRefOid ?? null;
+  const onHead = ((p?.reviews?.nodes ?? []) as any[])
+    .filter((r) => r && r.state !== "PENDING" && head !== null && r.commit?.oid === head)
+    .sort((a, b) => String(b.submittedAt ?? "").localeCompare(String(a.submittedAt ?? "")));
+  const reviewers: string[] = [];
+  for (const r of onHead) { const login = r.author?.login; if (login && !reviewers.includes(login)) reviewers.push(login); }
+  const commit = p?.commits?.nodes?.[0]?.commit ?? null;
+  const ctx = commit?.statusCheckRollup?.contexts ?? null;
+  let checks: PrChecks | null = null;
+  const failedChecks: string[] = [];
+  if (ctx && (ctx.totalCount ?? 0) > 0) {
+    checks = { passed: 0, failed: 0, running: 0, total: ctx.totalCount };
+    for (const c of (ctx.nodes ?? []) as any[]) {
+      if (!c) continue;
+      let kind: "passed" | "failed" | "running";
+      if (c.__typename === "StatusContext") kind = c.state === "SUCCESS" ? "passed" : c.state === "FAILURE" || c.state === "ERROR" ? "failed" : "running";
+      else kind = c.status !== "COMPLETED" ? "running" : PASSED.has(c.conclusion) ? "passed" : "failed";
+      checks[kind]++;
+      if (kind === "failed" && failedChecks.length < 5) failedChecks.push(String(c.name ?? c.context ?? "?"));
+    }
+  }
+  const out: GhPr = { number: p.number, url: p.url, title: p.title, state: p.state,
+    draft: !!p.isDraft, review: p.reviewDecision ?? null, reviewsOnHead: onHead.length, reviewers,
+    headOid: head, headAt: commit?.committedDate ?? null, checks, failedChecks, branch: p.headRefName ?? null };
+  if (p.id) out.id = p.id;
+  return out;
 }
 
 function parseComment(c: any): GhComment {

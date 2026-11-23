@@ -36,7 +36,14 @@ export function isProjectField(s: string): s is ProjectField {
 // ---- GitHub snapshot types (what a GitHubClient returns)
 
 export interface GhComment { id: number; nodeId: string; author: string; body: string; createdAt: string; updatedAt: string }
-export interface GhPr { number: number; url: string; title: string; state: "OPEN" | "MERGED" | "CLOSED" }
+export interface PrChecks { passed: number; failed: number; running: number; total: number }
+/** A linked PR. Fields after `state` are optional: a PR saved before 23 Nov has none of them. */
+export interface GhPr {
+  number: number; url: string; title: string; state: "OPEN" | "MERGED" | "CLOSED";
+  id?: string; draft?: boolean; review?: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
+  reviewsOnHead?: number; reviewers?: string[]; headOid?: string | null; headAt?: string | null;
+  checks?: PrChecks | null; failedChecks?: string[]; branch?: string | null;
+}
 export interface GhIssue {
   nodeId: string; number: number; repo: string; title: string; body: string;
   state: "OPEN" | "CLOSED"; stateReason: string | null; duplicateOf: string | null;

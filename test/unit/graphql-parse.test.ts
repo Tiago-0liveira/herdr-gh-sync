@@ -142,3 +142,31 @@ test("HTTP 502 is a transient error; a GraphQL NOT_FOUND is permanent", async ()
   const e3 = await mk(() => new Response(JSON.stringify({ errors: [{ type: "RATE_LIMITED", message: "slow down" }] }))).listItems({}).catch((e) => e);
   expect(e3.permanent).toBe(false); expect(e3.rateLimited).toBe(true);
 });
+
+test("pull request status parses", async () => {
+  const { parsePr } = await import("../../src/sync/graphql.ts");
+  const fixture = await Bun.file(`${dir}PullStatus.json`).json();
+  const [a, b] = fixture.response.data.nodes.map(parsePr);
+  expect(a).toMatchObject({ id: "PR_kwDOV0Sneg33", number: 33, state: "OPEN", draft: false, review: "CHANGES_REQUESTED", reviewsOnHead: 1, reviewers: ["jma"], headOid: "aaa", headAt: "2026-11-23T09:46:00Z",
+    checks: { passed: 3, failed: 2, running: 0, total: 5 }, failedChecks: ["lint", "test (bun)"], branch: "10-cli-parse-arguments" });
+  expect(b).toMatchObject({ number: 35, draft: true, review: null, reviewsOnHead: 0, reviewers: [], checks: null, failedChecks: [] });
+});
+
+test("sparse pull request", async () => {
+  const { parsePr } = await import("../../src/sync/graphql.ts");
+  expect(parsePr({ number: 1, url: "u", title: "t", state: "MERGED" })).toEqual(expect.objectContaining({ number: 1, state: "MERGED", reviewsOnHead: 0, checks: null }));
+  expect(() => parsePr({ number: 2, url: "u", title: "t", state: "OPEN", headRefOid: "x", reviews: { nodes: [{ state: "APPROVED", author: null, commit: null }] } })).not.toThrow();
+  expect(parsePr({ number: 3, url: "u", title: "t", state: "OPEN", headRefOid: "x", reviews: { nodes: [{ state: "COMMENTED", author: null, commit: { oid: "x" } }] } })).toMatchObject({ reviewsOnHead: 1, reviewers: [] });
+});
+
+test("the issue fragment selects the PR fields", async () => {
+  const { ISSUE_FRAGMENT, PR_FIELDS } = await import("../../src/sync/queries.ts");
+  expect(PR_FIELDS).toContain("reviewDecision");
+  expect(ISSUE_FRAGMENT).toContain(PR_FIELDS);
+});
+
+test("recorded details without the new PR fields still parse", async () => {
+  const { gh } = client();
+  const issues = await gh.issueDetails([node("epic")]);
+  for (const i of issues) for (const p of i.prs) expect(p).toMatchObject({ number: expect.any(Number), state: expect.any(String) });
+});
