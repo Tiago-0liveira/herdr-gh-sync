@@ -251,6 +251,21 @@ test("needsYou counts errors of a machine token the user owns, and skips closed 
   expect(s.needsYou("tiago")).toEqual(["12"]);
 });
 
+test("syncComments credits a machine token's comments without rebuilding the issue per comment", () => {
+  const s = seeded();
+  s.putUser({ name: "mbp", hash: "h", role: "write", owner: "tiago" });
+  s.claim("12", { worker: "mbp/claude-1", owner: "tiago", since: "2026-11-19T10:00:00Z", host: null, terminal: null });
+  const gh = [1, 2, 3].map((n) => {
+    const c = s.addComment("12", `note ${n}`, "mbp");
+    s.markCommentPosted(c.id, { id: 100 + n, nodeId: `IC_${n}` });
+    return { id: 100 + n, nodeId: `IC_${n}`, author: "tiago", body: s.hubCommentText("mbp", "12", `note ${n}`, c.id), createdAt: "2026-11-19T10:00:00Z", updatedAt: "2026-11-19T10:00:00Z" };
+  });
+  expect(gh[0]!.body).toContain("via hub (mbp/claude-1)");
+  s.markChanges(s.pendingChanges().map((c) => c.id), "pushed");
+  let builds = 0; const get = s.getIssue.bind(s); s.getIssue = (id) => { builds++; return get(id); };
+  expect(s.syncComments("12", gh, "tiago", { complete: true })).toEqual({ created: [], updated: [], deleted: [] });
+  expect(builds).toBe(0);
+});
 test("timeline lists hub and GitHub changes oldest first, with who, source, field, from and to", () => {
   let t = Date.parse("2026-11-19T10:00:00Z");
   const s = seeded(() => new Date(t));

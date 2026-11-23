@@ -202,12 +202,13 @@ export class Store {
       const seen = new Set<number>();
       // A comment with a hub edit or delete still queued keeps the hub's version (the hub wins).
       const queued = new Set(this.pendingChanges().filter((c) => c.field === "comment").map((c) => (c.value as { commentId: number }).commentId));
+      const worker = this.workerOf(issue);
       for (const c of gh) {
         seen.add(c.id);
         const ex = this.db.query("SELECT * FROM comments WHERE gh_id = ?").get(c.id) as CommentRow | null;
         if (ex) {
           if (queued.has(ex.id)) continue;
-          const expected = ex.via_hub && ex.hub_user ? this.hubCommentText(ex.hub_user, issue, ex.body, ex.id) : ex.body;
+          const expected = ex.via_hub && ex.hub_user ? this.hubCommentText(ex.hub_user, issue, ex.body, ex.id, worker) : ex.body;
           if (expected.replace(/\r\n/g, "\n") !== c.body.replace(/\r\n/g, "\n") && stripMarkers(c.body) !== ex.body) {
             const body = ex.via_hub ? stripHubPrefix(stripMarkers(c.body)) : stripMarkers(c.body);
             if (body !== ex.body) {
@@ -584,11 +585,14 @@ export class Store {
   }
   /** The GitHub text of a hub comment. A person is credited by their login; a machine token by its owner's
    *  login plus the claiming machine/agent on this issue (else the token name). */
-  hubCommentText(hubUser: string, issue: IssueId, body: string, commentId: number): string {
+  hubCommentText(hubUser: string, issue: IssueId, body: string, commentId: number, worker = this.workerOf(issue)): string {
     const u = this.db.query("SELECT owner FROM users WHERE name = ?").get(hubUser) as { owner: string } | null;
     if (!u || u.owner === hubUser) return hubComment(hubUser, body, commentId);
-    const worker = this.getIssue(issue)?.claim?.worker;
     return hubComment(u.owner, body, commentId, worker?.startsWith(`${hubUser}/`) ? worker : hubUser);
+  }
+  private workerOf(id: IssueId): string | null {
+    const raw = this.row(id)?.claim;
+    return raw ? (JSON.parse(raw) as Claim).worker : null;
   }
   userByHash(hash: string): { name: string; role: Role; owner: string } | null {
     return this.db.query("SELECT name, role, owner FROM users WHERE hash = ? AND revoked = 0").get(hash) as { name: string; role: Role; owner: string } | null;
