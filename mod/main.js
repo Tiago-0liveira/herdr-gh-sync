@@ -18,7 +18,7 @@ import { cycleStrip as cycleText, syncTooltip, syncBadge, issueId, clock, ago, f
 import { timelineItems } from "./lib/timeline.js";
 import { statusColor } from "./lib/tokens.js";
 import { SAMPLE_ISSUES, SAMPLE_META, SAMPLE_SYNC, SAMPLE_TIMELINE, SAMPLE_LOCAL, SAMPLE_AGENTS } from "./lib/sample.js";
-import { LOCAL_KEY, localFor, localFromShared } from "./lib/local.js";
+import { LOCAL_KEY, localFor, localFromShared, localRoots } from "./lib/local.js";
 import { issueAgents, agentsPopup } from "./lib/issue-agents.js";
 import { localReader } from "./local-reader.js";
 import { style, v_flex, div } from "./ui/kit.js";
@@ -650,11 +650,12 @@ class Pane extends View {
     const reviewsOf = (i) => (terms.length ? reviewChips(i, terms) : []);
     // Local (the shared git snapshot, fresh for 90 s) and the agents running in each issue, once per render.
     const local = checking() ? SAMPLE_LOCAL : localFromShared(shared(LOCAL_KEY), Date.now());
+    const roots = checking() ? [] : localRoots(shared(LOCAL_KEY)); // paths don't age: usable from a stale snapshot
     const livePanes = checking() ? [] : panes(), liveTerms = checking() ? [] : terminals();
     const crew = new Map();
     const agentsOf = (i) => {
       if (checking()) return SAMPLE_AGENTS[i.id] ?? [];
-      if (!crew.has(i.id)) crew.set(i.id, issueAgents(i, { lead: agentFor(i), run: runOf(i), panes: livePanes, terminals: liveTerms, chips: reviewsOf(i), agents: all }));
+      if (!crew.has(i.id)) crew.set(i.id, issueAgents(i, { lead: agentFor(i), run: runOf(i), panes: livePanes, terminals: liveTerms, chips: reviewsOf(i), agents: all, roots }));
       return crew.get(i.id);
     };
     return (this.runs = { prefs: parsePrefs(shared(PREFS_KEY)), agentFor, blocked: blockedIds(this.model.all(), agentFor, owner),

@@ -16,7 +16,7 @@ function three(leadStatus = "blocked", otherStatus = "idle") {
       pane({ pane: "p3", terminal: "t3", status: otherStatus, branch: "10-cli-parse-arguments" }),
       pane({ pane: "p4", terminal: "t4", status: "working", branch: "12-x" }),
       pane({ pane: "p5", terminal: "t5", status: null, branch: "10-cli-parse-arguments" })],
-    terminals: terms, chips: [chip()],
+    terminals: terms, chips: [chip()], roots: ["/r"],
   });
 }
 
@@ -97,4 +97,17 @@ test("popup", () => {
   expect(A.agentLine(fin({ state: "failed", text: "✕ failed (exit 1)" }))).toBe("Failed (exit 1) · round 1");
   expect(A.agentLine(fin({ state: "finished", text: "finished", round: 2 }))).toBe("Finished · round 2");
   expect(A.stackTooltip([fin({ state: "done" })])).toBe("review-claude-10 finished");
+});
+
+test("others count only inside this checkout (its roots)", () => {
+  const other = (cwd) => pane({ pane: "p9", terminal: "t9", status: "idle", branch: "10-elsewhere", cwd });
+  const run = (o) => A.issueAgents(issue, { panes: [o.pane], terminals: [], chips: [], roots: o.roots });
+  expect(run({ pane: other("/elsewhere/repo"), roots: ["/r", "/r/worktrees/10-cli"] })).toEqual([]);
+  expect(run({ pane: other("/r/worktrees/10-cli"), roots: ["/r", "/r/worktrees/10-cli"] })).toHaveLength(1);
+  expect(run({ pane: other("/r/worktrees/10-cli/src/deep"), roots: ["/r/worktrees/10-cli"] })).toHaveLength(1);
+  expect(run({ pane: other("/rx"), roots: ["/r"] })).toEqual([]); // a sibling folder is not inside /r
+  expect(run({ pane: other("/r"), roots: [] })).toEqual([]);
+  expect(run({ pane: other("/r"), roots: undefined })).toEqual([]);
+  // Leads and reviewers don't depend on roots.
+  expect(A.issueAgents(issue, { lead: lead("idle"), chips: [chip()], roots: [] }).map((r) => r.role)).toEqual(["reviewer", "lead"]);
 });

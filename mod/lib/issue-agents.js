@@ -7,6 +7,9 @@ export const STATUS_ORDER = ["blocked", "working", "idle", "finished"];
 
 const HERDR = { blocked: "blocked", working: "working", idle: "idle", done: "idle" };
 const WORD = { blocked: "needs you", working: "working", idle: "idle", finished: "finished" };
+const trim = (p) => String(p).replace(/\/+$/, "");
+/** A folder equal to one of the roots or inside one (a sibling like /rx is not inside /r). */
+const inside = (cwd, roots) => !!cwd && (roots ?? []).some((r) => { const a = trim(cwd), b = trim(r); return !!b && (a === b || a.startsWith(`${b}/`)); });
 const rank = (s) => { const i = STATUS_ORDER.indexOf(s); return i < 0 ? STATUS_ORDER.length : i; };
 
 /** How a finished reviewer ended, in the words of its chip: "Finished" or "Failed (exit 1)". */
@@ -19,9 +22,10 @@ function ended(chip) {
 /**
  * The agents in an issue, most urgent first (needs you, working, idle, finished; discovery order within one):
  * the lead matched to the claim, the reviewers (review chips, live or finished), and any other Herdr agent pane
- * whose git branch belongs to the issue. Nothing is listed twice.
+ * whose git branch belongs to the issue and whose folder is in this checkout (`roots`: the main worktree and the linked
+ * ones; none known, no others). Nothing is listed twice.
  */
-export function issueAgents(issue, { lead = null, run = null, panes = [], terminals = [], chips = [], agents = [] } = {}) {
+export function issueAgents(issue, { lead = null, run = null, panes = [], terminals = [], chips = [], agents = [], roots = [] } = {}) {
   const termOf = (address) => (terminals ?? []).find((t) => t?.address === address) ?? null;
   const paneOf = (terminal) => (panes ?? []).find((p) => p?.terminal === terminal) ?? null;
   const rows = [];
@@ -44,7 +48,7 @@ export function issueAgents(issue, { lead = null, run = null, panes = [], termin
   if (issue?.number != null) {
     for (const p of panes ?? []) {
       if (!p?.status || !p.terminal || taken.has(p.terminal) || (lead && p.pane === lead.pane)) continue;
-      if (branchIssue(p.branch) !== issue.number) continue;
+      if (branchIssue(p.branch) !== issue.number || !inside(p.cwd, roots)) continue;
       const t = termOf(p.terminal), a = (agents ?? []).find((x) => x?.pane === p.pane);
       rows.push({ key: `pane:${p.terminal}`, name: t?.name || a?.tab_name || p.title || p.terminal, role: null,
         program: p.program ?? t?.program ?? null, status: HERDR[p.status] ?? "idle", pane: p.pane, terminal: p.terminal,
