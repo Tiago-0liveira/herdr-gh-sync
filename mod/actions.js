@@ -7,7 +7,7 @@ import { pickerSpec, pickPatch, resolveStale, staleNote, rowMenuSpec, linkKinds,
 import { issueId, githubLink } from "./lib/format.js";
 import { startAllowed, startCandidates, isCheckoutOf, launchArgs, startSubtitle, parseLaunch, chipAction, outputTail } from "./lib/runs.js";
 import { popupHeight } from "./lib/view.js";
-import { agentsPopup, agentAction } from "./lib/issue-agents.js";
+import { agentsPopup, agentAction, doAgentAction } from "./lib/issue-agents.js";
 import { agentsPopupHeight } from "./ui/popup.js";
 import { titleEditor, bodyEditor, composer, commentEditor, staleBlock } from "./ui/editors.js";
 
@@ -120,10 +120,10 @@ export const actions = {
    *  Checked against the live panes first: a terminal that went away between the popup and the click is a toast, not a throw. */
   async agentGo(row, how, cx) {
     const a = agentAction(row, how, { panes: panes(), terminals: terminals() });
-    if (a.kind === "focus") run("pane.focus", { pane: a.pane });
-    else if (a.kind === "peek") run("terminal.peek", { terminal: a.terminal });
-    else if (a.kind === "read") await this.openChip({ reviewer: row.name, text: row.ended ?? "finished", address: a.address, live: false }, cx);
-    else this.toast("That terminal is gone", row?.name ? `${row.name} isn't running here any more.` : undefined, "info");
+    await doAgentAction(a, row, {
+      run, read: (x) => this.openChip({ reviewer: row.name, text: row.ended ?? "finished", address: x.address, live: false }, cx),
+      toast: (title) => this.toast(title, row?.name ? `${row.name} isn't running here any more.` : undefined, "info"),
+    });
   },
 
   /** A click on a review chip (handlers only, never render): a live reviewer opens in a peek over the tab;

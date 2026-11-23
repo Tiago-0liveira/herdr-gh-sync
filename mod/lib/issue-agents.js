@@ -113,3 +113,14 @@ export function agentsPopup(issue, rows) {
     rows: list.map((r, i) => ({ key: r.key, name: r.name, role: ROLE[r.role] ?? null, line: agentLine(r), status: r.status, program: r.program, selected: i === 0, agent: r })),
   };
 }
+
+/** Runs an agentAction with Herdr's `run` injected: a focus or a peek that throws (the pane went away just now)
+ *  says "That terminal is gone", like a target that was already missing. deps: { run(name, args), read(action), toast(title, row) } */
+export async function doAgentAction(a, row, { run, read, toast }) {
+  try {
+    if (a.kind === "focus") { run("pane.focus", { pane: a.pane }); return; }
+    if (a.kind === "peek") { run("terminal.peek", { terminal: a.terminal }); return; }
+    if (a.kind === "read") { await read(a); return; }
+  } catch { /* fall through to the toast */ }
+  toast("That terminal is gone", row);
+}

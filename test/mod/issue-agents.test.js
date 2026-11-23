@@ -111,3 +111,18 @@ test("others count only inside this checkout (its roots)", () => {
   // Leads and reviewers don't depend on roots.
   expect(A.issueAgents(issue, { lead: lead("idle"), chips: [chip()], roots: [] }).map((r) => r.role)).toEqual(["reviewer", "lead"]);
 });
+
+test("doing the action: a throw from Herdr becomes the gone toast", async () => {
+  const calls = [];
+  const deps = (throws) => ({ run: (n, a) => { calls.push([n, a]); if (throws) throw new Error("no such pane"); }, read: async (a) => calls.push(["read", a]), toast: (t) => calls.push(["toast", t]) });
+  await A.doAgentAction({ kind: "focus", pane: "p1" }, { name: "lead-10" }, deps(false));
+  expect(calls.pop()).toEqual(["pane.focus", { pane: "p1" }]);
+  await A.doAgentAction({ kind: "peek", terminal: "t2" }, { name: "r" }, deps(true));
+  expect(calls.pop()).toEqual(["toast", "That terminal is gone"]);
+  await A.doAgentAction({ kind: "focus", pane: "p1" }, { name: "lead-10" }, deps(true));
+  expect(calls.pop()).toEqual(["toast", "That terminal is gone"]);
+  await A.doAgentAction({ kind: "gone" }, { name: "x" }, deps(false));
+  expect(calls.pop()).toEqual(["toast", "That terminal is gone"]);
+  await A.doAgentAction({ kind: "read", address: "t7" }, { name: "x" }, deps(false));
+  expect(calls.pop()).toEqual(["read", { kind: "read", address: "t7" }]);
+});
