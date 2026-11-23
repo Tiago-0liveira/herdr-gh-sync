@@ -438,3 +438,34 @@
 - Session names from `terminals()` for a lead started by `hgs launch` and for a hand-started agent: **waits for the author's live check.**
 - Fetch flags: this Mac has git 2.54.0 (`git --version`), so `--no-auto-maintenance` (git 2.29+) is there. Whether a credential helper or the keychain can still prompt: **waits for the author's live check.**
 - `exec` cost every 15 s (one timed read on the sandbox with three worktrees): **waits for the author's live check.**
+
+### Review fixes (23 Nov)
+
+A whole-branch review came back "merge with fixes"; the author approved fixing all of it. Test-first, one commit per item except where noted.
+
+1. **Old PR rows backfilled.** `Store.prsWithoutIds()` lists node ids of live issues with an open PR saved without an id; the cycle adds them to `want` (as `labelsStale` forces a re-read). Converges: once detailed, the PRs carry ids. Issues without a node id are skipped.
+2. **Local sort in the panel and the Board columns.** `model.sections(f, sort, { local })`; `sectionsNow` passes the per-render `localOf`. (The review found this unrecorded: the first build sorted only the Table.)
+3. **Shown is Herdr's state.** `copyShown(role, { spaces, layout, boardTabId, boardTabs, panes })` in `mod/lib/board-tab.js`: board = its tab is the active tab of the active Space; main = right panel shown and `panel-body` on `issues`; split = one of this mod's non-board panes is in the active tab of the active Space (a split copy can't tell which pane is its own, so any of its splits shown counts). The loop re-checks it every pass. The 90 s render heuristic remains only where `copyShown` returns null: a Board tab copy that hasn't found its tab id yet, or no `layout()`. This replaces the Task 9 deviation "a copy counts as shown while it has rendered within the last 90 s".
+4. **Fetch single-flight across copies; no needless republish.** Pure `localNext` / `localValue` / `localPublishNeeded` in `mod/lib/local.js`. The try time is published before a fetch, and the published try time is the max of all known ones. An unchanged snapshot is republished only after 45 s. The 13 s read skip stays.
+5. **No `origin/HEAD`.** `readLocal` tries `origin/main`, then `origin/master`; none gives a `noBase` snapshot (empty `byIssue`, never fetched) and the header tooltip "Can't find the base branch (<base>). Set launch.base in Settings › Start." Only a base with `refs/remotes/<base>` is fetched (`ARGV.remoteRef`, `canFetch`).
+6. **Agents from other repositories.** `issueAgents` takes `roots` (main worktree and every live linked one, from the snapshot via `localRoots`, which ignores age); an "other" counts only when `pane.cwd` equals a root or is inside one (`/rx` is not inside `/r`). No roots, no others.
+7. **Review credit.** `PR_FIELDS` selects `author { login }`; the author's reviews never count. `reviewsOnHead` is non-author submitted reviews on the head; `deciders` (replaces `reviewers`) and `decidedOnHead` as ruled. Pane: the icon is dim unless decided on head, the number dim only at 0 (`countTone`); `prLines` per the new wording; a row saved by the first build (no `decidedOnHead`) treats a head count as decided, and `reviewers` is still read as a fallback. Spec §2 updated.
+8. **More than 50 checks:** the unread rest counts as running.
+9. **FETCH_HEAD per worktree:** the snapshot carries `main` (the first `worktree list` entry); the fetch runs there. `FETCH_HEAD` is stat'ed in `--git-common-dir`, which is the main worktree's git dir, so that part already held. Committed with 4, 5, 10 and 16 (one commit, same reader).
+10. **No cache of "none found":** `checkoutCache` / `cachedCheckout` keep only a found folder. (The review found this unrecorded.)
+11. **Permanent refresh errors** are logged (`msg: "pr refresh failed"`) and the cycle carries on; transient ones still pause. Each issue the refresh changes counts in `report.pulled`.
+12. **Words form** shows the word and the count ("Changes requested 1"; `review.text`). (The review found this unrecorded.)
+13. **The claim's worker in the stack tooltip:** "mbp/lead-10 · lead-10 needs you · …". Committed with 14.
+14. **All finished:** `dotTone` maps the 5 px dot: idle `muted`, finished `dim`, never `working`.
+15. **github.com only:** `githubLink(url)` gates the open buttons, `g` / `⇧G`, the menu items and the Development PR buttons. Markdown links in bodies are unchanged (not in the item).
+16. **Prunable worktrees:** `parseWorktrees` marks `prunable`; such a folder is no worktree for its branch (it shows "not checked out") and is not a root.
+17. **Compact Agent cell:** `agentBarWidth` gives the bar what 88 px leaves after padding, the 34 px count and the gap (28 px).
+18. **Hover:** `hotAfter` ignores a leave from a row that is no longer the hot one.
+19. **Fetch hardening:** `--no-recurse-submodules` and `GCM_INTERACTIVE=never`; exact-args test and spec updated.
+20. **`agentGo`:** `doAgentAction` (pure, run injected) turns a throwing `pane.focus` / `terminal.peek` into "That terminal is gone".
+21. **Dead code:** `chipFor` and its test removed (nothing else used it); the Table's unused `onChip` option removed from `boardtab.js`. Review chips on rows, cards and the issue view keep their handler.
+22. **`GraphQLGitHub.pullStatus` chunking:** a test with 120 ids (50, 50, 20; an unknown id left out). Written after the code existed, so it passed at once.
+23. **Gallery:** #108 now has four agents (needs you, working, idle, finished) and the customised-table shot filters `q: "u"` (four rows), so #12's clean Local cell draws too. The check stays green.
+24. **Docs:** `docs/pane-design.md` §6d (per-copy reads, the shown rule, the base fallback, fetch flags, review rules, roots), the spec (§1 when / fetch / base, §2 review fields and cell, §4 others), `docs/HANDOFF.md`, and this block.
+
+Not in scope, to watch: `PR_FIELDS` stays inside the issue fragment, so a permanent error on the Details query because of the PR selection would block issue pulls; check for it in the live run.

@@ -76,11 +76,12 @@ Where the data comes from:
 - **Only the base branch.** It updates `refs/remotes/<remote>/<branch>` and nothing else. Worktrees share the repository, so one fetch serves them all.
 - **It never prompts.** It runs with `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never` and `GIT_SSH_COMMAND="ssh -o BatchMode=yes"` (through `env`, because `exec` takes no environment), with a 20 s timeout.
 - **Failure is quiet.** No toast. The tooltip then says "couldn't fetch · last fetched 2 h ago", and the next try is at the next interval.
-- A base that is not a remote-tracking branch (a local `main`) is not fetched.
+- A base that is not a remote-tracking branch (a local `main`, a local `release/1.0`) is not fetched: the fetch runs only when `refs/remotes/<base>` exists.
+- **No `origin/HEAD`** (a clone made without it, like this repo): the reader tries `origin/main`, then `origin/master`. When no base resolves, the column is empty, nothing is fetched, and the Local header's tooltip says "Can't find the base branch (<base>). Set launch.base in Settings › Start." (review fix 5, 23 Nov).
 - **Settings › This pane** gets a switch "Fetch the base branch every 5 minutes", on by default.
 - This doesn't break principle 4 of pane-design.md ("the pane never starts a sync"): that rule is about the hub's GitHub cycle. A git fetch uses no GitHub API points.
 
-**When.** Every 15 s while the Board tab's Table is shown, or while a shown copy (panel or Board columns) is sorted by Local; once when either becomes true; and right after Start with agent returns. Never while hidden. One read at a time: a read that is still running when the next is due is not started twice.
+**When.** Every 15 s while the Board tab's Table is shown, or while a shown copy (panel or Board columns) is sorted by Local; once when either becomes true; and right after Start with agent returns. Never while hidden. One read at a time per copy: a read that is still running when the next is due is not started twice. "Shown" is decided from Herdr's state (the copy's tab is the active tab of the active Space; the panel is shown on Issues), not from renders (review fix 3, 23 Nov).
 
 **Cell** (states on the artboard, "Local cell"):
 | State | Shows |
@@ -147,7 +148,7 @@ The `prs` column is JSON text, so the store needs no migration. A PR saved befor
 **Which agents count**, in this order of discovery:
 1. **The lead:** the agent matched to the issue's claim (`matchAgent`, as today).
 2. **Reviewers:** terminals named `review-<who>-<id>[-r<n>]` (`reviewChips`, as today), live or finished.
-3. **Others:** any other Herdr agent pane (`panes()` with a status) whose git branch belongs to the issue by the rule of §1, such as one the author started by hand in the worktree.
+3. **Others:** any other Herdr agent pane (`panes()` with a status) whose git branch belongs to the issue by the rule of §1 **and whose folder is inside this checkout** (the main worktree or a linked one), such as one the author started by hand in the worktree. With no checkout known, none (review fix 6, 23 Nov).
 
 **Status** per agent:
 | Status | From | Dot |
