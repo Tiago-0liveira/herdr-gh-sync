@@ -13,7 +13,7 @@ import { diffIssue } from "./diff.ts";
 import { canonLink, linkKey, mergeLinks } from "./links.ts";
 import { coalesce, type Push } from "./coalesce.ts";
 import { applyGuard } from "./guard.ts";
-import { labelsStale, saveRepoMeta } from "./init.ts";
+import { labelsStale, noteUnlistedLabels, saveRepoMeta } from "./init.ts";
 import { conflictComment, findIssueMarker, withIssueMarker } from "./markers.ts";
 
 export interface Clock { now(): Date; sleep(ms: number): Promise<void> }
@@ -120,7 +120,7 @@ export async function runCycle(deps: CycleDeps, opts: { force?: boolean; dryRun?
         if (ts) store.setSeen(id, ts);
       }
     }
-    if (labelsStale(store, snaps)) saveRepoMeta(store, await gh.repoMeta());
+    if (labelsStale(store, snaps)) { saveRepoMeta(store, await gh.repoMeta()); noteUnlistedLabels(store, snaps); }
     try { await refreshOpenPrs(deps, read, publish, log, report); } catch (e) {
       // A permanent answer about the refresh (an odd node, a schema change) must not stop the sync; transient ones pause.
       if (!(e instanceof GitHubError) || !e.permanent) throw e;

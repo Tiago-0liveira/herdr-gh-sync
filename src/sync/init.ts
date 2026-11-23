@@ -41,10 +41,18 @@ export function savedLabels(raw: string | null): RepoLabel[] {
  */
 export function labelsStale(store: Store, snaps: GhIssue[]): boolean {
   const raw = store.meta.get("labels");
-  const known = new Set(savedLabels(raw).map((l) => l.name));
+  const known = new Set([...savedLabels(raw).map((l) => l.name), ...unlistedLabels(store)]);
   const legacy = raw ? (JSON.parse(raw) as unknown[]).some((l) => typeof l === "string") : false;
   return legacy || snaps.some((s) => s.labels.some((l) => !known.has(l)));
 }
+
+/** Labels a fresh repo read still lacked (it reads the first 100): known, so they don't trigger another read every cycle. */
+export function noteUnlistedLabels(store: Store, snaps: GhIssue[]) {
+  const known = new Set([...savedLabels(store.meta.get("labels")).map((l) => l.name), ...unlistedLabels(store)]);
+  const missing = [...new Set(snaps.flatMap((s) => s.labels).filter((l) => !known.has(l)))];
+  if (missing.length) store.meta.set("labelsUnlisted", JSON.stringify([...unlistedLabels(store), ...missing]));
+}
+const unlistedLabels = (store: Store): string[] => JSON.parse(store.meta.get("labelsUnlisted") ?? "[]");
 
 /** Reads every Project item page, then details (pages of 10) and comments past 100. Writes nothing to GitHub but the two text fields. */
 export async function readAll(gh: GitHubClient): Promise<{ snaps: GhIssue[]; seen: Map<string, string> }> {

@@ -412,6 +412,19 @@ test("a pulled issue with a label the hub doesn't know refreshes the labels once
   await t.run();
   expect(t.fake.calls.filter((c) => c.op === "repoMeta")).toHaveLength(0);
 });
+test("a label the repo read never lists (past the first 100) refreshes the labels once, not every cycle", async () => {
+  const t = await setupCycle();
+  t.fake.createLabelOnGitHub("zz-101st", "c5def5", null);
+  const orig = t.fake.repoMeta.bind(t.fake);
+  t.fake.repoMeta = async () => { const m = await orig(); return { ...m, labels: m.labels.filter((l) => l.name !== "zz-101st") }; };
+  t.fake.editOnGitHub(8, { labels: ["zz-101st"] });
+  await t.run();
+  expect(t.fake.calls.filter((c) => c.op === "repoMeta")).toHaveLength(1);
+  t.fake.calls = [];
+  t.fake.editOnGitHub(8, { title: "Touched again" });
+  await t.run();
+  expect(t.fake.calls.filter((c) => c.op === "repoMeta")).toHaveLength(0);
+});
 test("a pulled issue with only known labels does not refresh the labels", async () => {
   const t = await setupCycle();
   t.fake.editOnGitHub(8, { labels: ["bug"] });
