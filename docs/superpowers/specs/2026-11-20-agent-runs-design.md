@@ -145,7 +145,8 @@ only some of the steps.
 - **Incremental cycles** filter in the hub after the pull, so an unassignment is
   seen in the same cycle.
 - Hub-born issues (`hgs new`) get the creator as assignee by default when the
-  list is set, so they stay in view.
+  list is set, so they stay in view. One that would still be out of scope (the
+  creator isn't in the list and no listed assignee is given) is refused with 422.
 
 ### 2. Progress property (hub)
 

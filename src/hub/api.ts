@@ -121,6 +121,9 @@ const TABLE: Route[] = [
     const fields = validateFields(d, c.body?.fields ?? {});
     if (typeof fields.title !== "string") throw new ValidationError("title is required", { field: "title" });
     if (d.store.scope() && fields.assignees === undefined && d.options.assignable().includes(c.me.owner)) fields.assignees = [c.me.owner];
+    const scope = d.store.scope();
+    if (scope && !d.store.inScope((fields.assignees as string[] | null) ?? []))
+      throw new ValidationError(`the issue would be outside the hub's assignee scope: assign one of ${scope.join(", ")}`, { field: "assignees", scope });
     const i = d.store.createIssue(fields, c.me.name);
     publishIssue(d, "issue.created", i, c.me.name);
     return json(201, i);

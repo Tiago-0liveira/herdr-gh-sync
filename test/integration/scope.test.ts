@@ -37,7 +37,12 @@ test("POST /issues gives a hub-born issue its creator as assignee when a scope i
   const me = h.auth.issue("Tiago-0liveira", "write"); // a person's hub name is their GitHub login
   const r = await h.call("POST", "/issues", me, { fields: { title: "Local" } });
   expect(r.body.fields.assignees).toEqual(["Tiago-0liveira"]);
-  expect((await h.call("POST", "/issues", h.tokens.write, { fields: { title: "Other" } })).body.fields.assignees ?? []).toEqual([]); // jma isn't assignable: left empty
+});
+test("POST /issues refuses an issue that would be born outside the scope unless an in-scope assignee is given", async () => {
+  const h = makeHub(); h.store.meta.set("assignees", JSON.stringify(["Tiago-0liveira"])); const got: any[] = []; h.events.subscribe((e) => got.push(e));
+  const r = await h.call("POST", "/issues", h.tokens.write, { fields: { title: "Other" } }); // jma isn't assignable
+  expect(r.status).toBe(422); expect(r.body.field).toBe("assignees"); expect(r.body.scope).toEqual(["Tiago-0liveira"]); expect(got).toEqual([]);
+  expect((await h.call("POST", "/issues", h.tokens.write, { fields: { title: "Other", assignees: ["Tiago-0liveira"] } })).status).toBe(201);
 });
 test("GET /meta lists the steps", async () => {
   const h = makeHub(); expect((await h.call("GET", "/meta", h.tokens.read)).body.steps.map((s: any) => s.id)).toContain("verify");
