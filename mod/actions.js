@@ -1,12 +1,14 @@
 // The main copy's writes (the one writer): field pickers, editors, comments, links, new issues,
 // 409s and toasts. Mixed into the Pane class in main.js; the decisions are in ./lib/nav.js.
 import { InputState, TextareaState } from "gpui-base";
-import { openOverlay, notify, exec, run, focused, panes, spaces } from "herdr";
+import { openOverlay, notify, exec, run, focused, panes, spaces, terminals } from "herdr";
 import { StaleError, UnreachableError, HubError } from "./lib/api.js";
 import { pickerSpec, pickPatch, resolveStale, staleNote, rowMenuSpec, linkKinds, issueSearchSpec, workerAction, openAction } from "./lib/nav.js";
 import { issueId } from "./lib/format.js";
 import { startAllowed, startCandidates, isCheckoutOf, launchArgs, startSubtitle, parseLaunch, chipAction, outputTail } from "./lib/runs.js";
 import { popupHeight } from "./lib/view.js";
+import { agentsPopup, agentAction } from "./lib/issue-agents.js";
+import { agentsPopupHeight } from "./ui/popup.js";
 import { titleEditor, bodyEditor, composer, commentEditor, staleBlock } from "./ui/editors.js";
 
 const KEY_FIELD = { status: "Status", assignees: "assignees", labels: "labels", priority: "Priority", size: "Size", iteration: "Iteration" };
@@ -92,7 +94,36 @@ export const actions = {
       const r = await exec("hgs", launchArgs(i, pick.folder, pick.space));
       if (r.code !== 0) { this.starting.delete(i.id); this.toast(`${issueId(i)}: couldn't start an agent`, r.stderr.trim() || r.stdout.trim() || `hgs exited ${r.code}`, "error"); }
     } catch (e) { this.starting.delete(i.id); this.toast("Couldn't run hgs", `${e.message}. Is it on your PATH?`, "error"); }
+    this.readLocalNow?.(cx); // the new worktree and branch show in Local without waiting for the next read
     cx.notify();
+  },
+
+  /** g / ⇧G, the open buttons and the row menu: the issue or its first PR in the macOS default browser. */
+  async openOnGithub(i, kind) {
+    if (!i) return;
+    const url = kind === "pr" ? i.prs?.[0]?.url : i.number != null && this.model.meta?.repo ? githubUrl(this.model.meta.repo, i) : null;
+    if (url) await exec("open", [url]).catch(() => {});
+  },
+
+  /** ⇧A, a click on the Agent cell or the collapsed stack: "Agents on #10", anchored at the pointer (a dialog from a key). */
+  openIssueAgents(i, viaKey = false) {
+    if (!i) return;
+    const rows = this.runsNow().agentsOf(i);
+    if (!rows.length) return;
+    const spec = agentsPopup(i, rows);
+    const nonce = this.picks.request("issueAgents", i.id, i.version, null);
+    openOverlay({ mod: "herdr-gh-sync", ...(viaKey ? { kind: "dialog", modal: false } : { kind: "popup", at: "pointer" }), width: 380, height: agentsPopupHeight(rows.length),
+      props: { menu: "issueAgents", nonce, owner: this.owner, ...spec } });
+  },
+
+  /** A row of the Agents popup or the Agents section: go to its terminal, peek it, or read a finished reviewer's output.
+   *  Checked against the live panes first: a terminal that went away between the popup and the click is a toast, not a throw. */
+  async agentGo(row, how, cx) {
+    const a = agentAction(row, how, { panes: panes(), terminals: terminals() });
+    if (a.kind === "focus") run("pane.focus", { pane: a.pane });
+    else if (a.kind === "peek") run("terminal.peek", { terminal: a.terminal });
+    else if (a.kind === "read") await this.openChip({ reviewer: row.name, text: row.ended ?? "finished", address: a.address, live: false }, cx);
+    else this.toast("That terminal is gone", row?.name ? `${row.name} isn't running here any more.` : undefined, "info");
   },
 
   /** A click on a review chip (handlers only, never render): a live reviewer opens in a peek over the tab;
@@ -143,6 +174,7 @@ export const actions = {
       case "row": return this.rowAction(i, pick.value, cx);
       case "comment": return this.commentAction(i, Number(pick.field), pick.value, cx);
       case "agents": this.nav.push({ kind: "issue", id: pick.value }); return;
+      case "issueAgents": if (pick.value?.agent) await this.agentGo(pick.value.agent, pick.value.how === "peek" ? "peek" : "go", cx); return;
       case "new": {
         try {
           const created = await this.api.create(pick.value);
@@ -159,7 +191,7 @@ export const actions = {
     if (action === "open" || action === "openBeside") return this.open(i.id, cx, action === "openBeside");
     if (action.startsWith("pick:")) return this.editField(i, action.slice(5), false, cx);
     if (action === "copyLink") { cx.write_to_clipboard(i.number != null ? githubUrl(this.model.meta?.repo, i) : `${this.cfg.hubUrl}/issues/${i.id}`); return; }
-    if (action === "github") { await exec("open", [githubUrl(this.model.meta?.repo, i)]); return; }
+    if (action === "github" || action === "githubPr") { await this.openOnGithub(i, action === "githubPr" ? "pr" : "issue"); return; }
     if (action === "start") return this.startWithAgent(i, cx);
     if (action === "close") await this.write(i, { state: "CLOSED", stateReason: "COMPLETED" }, "state", cx);
   },
@@ -288,6 +320,7 @@ export const actions = {
     if (a === "editTitle") { this.startEdit(i, "title", cx); return true; }
     if (a === "editBody") { this.startEdit(i, "body", cx); return true; }
     if (a === "compose") { this.composerOpen = true; this.composerArea.focus(); return true; }
+    if (a === "github" || a === "githubPr") { void this.openOnGithub(i, a === "githubPr" ? "pr" : "issue"); return true; }
     if (a.startsWith("pick:")) { this.editField(i, KEY_FIELD[a.slice(5)], true, cx); return true; }
     return false;
   },

@@ -1,5 +1,5 @@
 // The 42 px pane header: title + subtitle and icon buttons, or the issue header.
-import { div, h_flex, icon, iconButton, idText, syncBadge, bang, spinner, button } from "./kit.js";
+import { div, h_flex, icon, iconButton, idText, syncBadge, bang, spinner, button, openButton } from "./kit.js";
 import { connDot } from "./cycle.js";
 
 const TIPS = { search: "Search ( / )", filter: "Filters ( f )", plus: "New issue ( n )", settings: "Settings ( ⌘, )", back: "Back ( Esc )", openBeside: "Open beside ( ⇧↵ )", more: "More", agents: "My agents" };
@@ -36,6 +36,7 @@ export function boardBackHeader(s, text, o) {
 export function detailHeader(s, d, o) {
   return h_flex().id("dp-head").h(40).flex_none().pl(14).pr(8).gap(6).items_center().border_b(1).border_color(s.r.divider)
     .child(idText(s, d.idText, s.r.text).text_size(s.ts(13)))
+    .when(Boolean(d.url && o.onGithub), (x) => x.child(openButton(s, "dp-gh", "Open issue on github.com ( g )", (e, cx) => o.onGithub(e, cx))))
     .child(div().id("dp-sync").child(syncBadge(s, d.syncState, d.badge)).tooltip(d.syncTip ?? ""))
     .child(div().flex_1())
     .child(button(s, "dp-panel", "Open in panel", (e, cx) => o.onPanel(e, cx), { kind: "plain", icon: "panel-right", tooltip: "Show it in the Issues panel" }))
@@ -50,6 +51,7 @@ export function header(s, h, o) {
   if (icons.includes("back")) bar = bar.pl(6).child(iconButton(s, "hd-back", "chevron-left", (e, cx) => o.onIcon("back", e, cx), { tooltip: TIPS.back }));
   if (o.issue) {
     bar = bar.child(idText(s, o.issue.idText, s.r.text).text_size(s.ts(13)))
+      .when(Boolean(o.issue.url && o.onIcon), (x) => x.child(openButton(s, "hd-gh", "Open issue on github.com ( g )", (e, cx) => o.onIcon("github", e, cx))))
       .when(Boolean(o.issue.crumb), (x) => x.child(div().min_w(0).truncate().text_size(s.ts(12)).text_color(s.r.sec).child(o.issue.crumb)))
       .child(div().flex_1());
     if (o.saving) bar = bar.child(spinner(s, s.r.textMuted, 11)).child(div().text_size(s.ts(11)).text_color(s.r.sec).child("Saving…"));

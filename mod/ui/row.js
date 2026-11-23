@@ -1,13 +1,14 @@
 // One issue row of the stacked board (pane-design.md §5, §6): one line under 300 px, two lines above.
 import { alpha } from "../lib/tokens.js";
-import { div, h_flex, v_flex, avatar, dot, idText, pill, priority, progress, pulse, reviewChip, segments, sizeTag, startButton, syncGlyph, workerChip } from "./kit.js";
+import { div, h_flex, v_flex, avatar, dot, idText, pill, priority, progress, pulse, reviewChip, segments, sizeTag, startButton, syncGlyph, workerChip, agentStackEl } from "./kit.js";
 import { label } from "./label.js";
 
 export const ROW_H = { 1: 30, 2: 52 };
 
-function part(s, rv, p, tips, onChip) {
+function part(s, rv, p, tips, onChip, onAgents) {
   switch (p.key) {
     case "id": return idText(s, rv.idText);
+    case "agents": return agentStackEl(s, `ag-${rv.id}`, p.stack, { tip: p.tip, onClick: onAgents });
     case "worker": return workerChip(s, `wk-${rv.id}`, p, tips.worker);
     case "step": return div().flex_none().text_size(s.ts(11.5)).text_color(s.r.textMuted).child(p.text);
     case "review": return h_flex().flex_none().gap(4).children(p.chips.map((c) => reviewChip(s, c, onChip, `rc-${rv.id}-${c.name}`)));
@@ -21,9 +22,12 @@ function part(s, rv, p, tips, onChip) {
   }
 }
 
+/** The 5 px dot before the title (narrow rows, or a dropped chip): the most urgent agent status when Herdr sees one here. */
+const workerDotColor = (s, rv) => (rv.workerTone === "blocked" ? s.t.blocked : rv.workerTone === "idle" ? s.r.textMuted : s.t.working);
+
 export const needsPill = (s) => pill(s, "Needs you", alpha(s.t.blocked, 15), s.t.blocked);
 
-/** rv from rowView; o: { tips: { sync, worker }, onOpen, onMenu, onHover, onHoverState(on, cx), onStart(e, cx), onChip(chip, e, cx) } */
+/** rv from rowView; o: { tips: { sync, worker }, onOpen, onMenu, onHover, onHoverState(on, cx), onStart(e, cx), onChip(chip, e, cx), onAgents(e, cx) } */
 export function row(s, rv, o) {
   const sel = rv.selected;
   const fg = sel && s.win98 ? s.r.selectedFg : rv.closed ? s.r.textMuted : s.r.text; // closed issues stay, muted (v2 State filter)
@@ -36,7 +40,7 @@ export function row(s, rv, o) {
   if (rv.lines === 1) {
     el = el.h(ROW_H[1]).gap(8).items_center()
       .child(idText(s, rv.idText, sel && s.win98 ? fg : undefined))
-      .when(rv.workerDot, (x) => x.child(dot(s.t.working, 5)))
+      .when(rv.workerDot, (x) => x.child(dot(workerDotColor(s, rv), 5)))
       .child(div().flex_1().min_w(0).truncate().text_color(fg).child(rv.title))
       .when(Boolean(start), (x) => x.child(start))
       .child(glyph);
@@ -53,8 +57,8 @@ export function row(s, rv, o) {
           .when(Boolean(start), (x) => x.child(start))
           .child(glyph))
         .child(h_flex().h(16).gap(6).items_center().min_w(0).overflow_hidden().text_size(s.ts(11)).text_color(s.r.textMuted)
-          .when(rv.workerDot, (x) => x.child(dot(s.t.working, 5)))
-          .children(rv.line2.map((p) => part(s, rv, p, o.tips, o.onChip)))));
+          .when(rv.workerDot, (x) => x.child(dot(workerDotColor(s, rv), 5)))
+          .children(rv.line2.map((p) => part(s, rv, p, o.tips, o.onChip, o.onAgents)))));
   }
   if (rv.run?.segs.length) el = el.child(segments(s, rv.run.segs, 2).absolute().left(34).right(8).bottom(3));
   if (rv.needsYou) el = el.child(pulse(s, 8));

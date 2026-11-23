@@ -225,3 +225,11 @@ test("shared snapshot", () => {
   expect(L.localFromShared(null, 0)).toBeNull();
   expect(L.localFromShared({ at: 0, snapshot: { byIssue: null } }, 0)).toBeNull();
 });
+
+test("development line", () => {
+  expect(L.localLine(local({ ahead: 1, behind: 0, tree: tree(3, 0, 42, 7) }), "origin/main")).toBe("3 files changed +42 −7 · 1 ahead, 0 behind main");
+  expect(L.localLine(local({ tree: tree(1, 1) }), "origin/main")).toBe("1 file changed · 1 ahead, 0 behind main");
+  expect(L.localLine(local({}), "main")).toBe("No uncommitted changes · 1 ahead, 0 behind main");
+  expect(L.localLine(local({ path: null, tree: null }), "upstream/dev")).toBe("Not checked out · 1 ahead, 0 behind dev");
+  expect(L.localLine(null, "main")).toBe("");
+});

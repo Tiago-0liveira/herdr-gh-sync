@@ -1,12 +1,13 @@
 // Small shared elements: icons, icon buttons, chips, pills, kickers, buttons, dots, avatars.
 // `s` is the style context from style(): theme tokens, roles, win98 switches.
-import { div, svg } from "gpui-kit";
+import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, layout, theme } from "herdr";
 import { alpha, isWin98, roles, statusColor, syncStyle, agentStateColor } from "../lib/tokens.js";
 import { wellIn, raised } from "./win98.js";
 
-const OWN = new Set(["filter", "git-pull-request", "link", "ban", "more", "key", "unplug", "corner-down-right", "pause-circle", "issues", "board", "table", "circle-slash", "arrow-up-down", "arrow-up", "arrow-down", "grip", "play"]);
+const OWN = new Set(["filter", "git-pull-request", "link", "ban", "more", "key", "unplug", "corner-down-right", "pause-circle", "issues", "board", "table", "circle-slash", "arrow-up-down", "arrow-up", "arrow-down", "grip", "play",
+  "external-link", "git-pull-request-draft", "git-pull-request-closed", "git-merge", "user", "user-check", "user-x", "circle-x", "square-terminal", "eye"]);
 export const iconPath = (name) => (OWN.has(name) ? `mods/herdr-gh-sync/icons/${name}.svg` : name === "agent" ? "icons/agent.svg" : `mods/workspace-chrome/${name}.svg`);
 
 /** over: { win98 } forces the win98 look (the check's gallery draws it in any theme). */
@@ -134,6 +135,58 @@ export function reviewChip(s, chip, onClick, id) {
 export function avatar(s, initials, size = 16) {
   if (!initials) return div().size(size).flex_none().rounded(size).border_1().border_dashed().border_color(s.r.inputBorder);
   return div().size(size).flex_none().rounded(size).bg(s.r.avatarBg).text_color(s.r.avatarFg).text_size(s.ts(size >= 20 ? 8.5 : 8)).font_bold().flex().items_center().justify_center().child(initials);
+}
+
+/** A view-model tone name → a colour: roles for muted/sec/text, theme tokens otherwise (win98: ansi1 / ansi3 for blocked / working text). */
+export function tone(s, name) {
+  if (name === "muted") return s.r.textMuted;
+  if (name === "sec") return s.r.sec;
+  if (name === "text" || name === "foreground") return s.r.text;
+  if (s.win98 && name === "blocked") return s.t.ansi1;
+  if (s.win98 && name === "working") return s.t.ansi3;
+  return s.t[name] ?? s.r.textMuted;
+}
+
+/** A program's icon from Herdr's program table (a one-colour glyph or a picture); Herdr's agent glyph when it has none. */
+export function programIcon(s, program, size = 14) {
+  if (program?.icon && !program.tint) return image(program.icon).w(size).h(size).flex_none();
+  return svg(program?.icon ?? "icons/agent.svg").size(size).flex_none().text_color(s.r.text);
+}
+
+/** One agent: its program icon in an 18×18 slot (radius 5) with a 6 px status dot at the bottom right, ringed in the row surface
+ *  (spec 2026-11-23 §4): needs you solid blocked on a blocked tint, working solid, idle a hollow ring, finished no dot at 45 %. */
+export function agentIcon(s, program, status, size = 14, o = {}) {
+  const slot = size + 4, surface = o.surface ?? s.t.background;
+  let el = div().relative().size(slot).flex_none().rounded(s.rad(5)).flex().items_center().justify_center()
+    .when(status === "blocked", (x) => x.bg(alpha(s.t.blocked, 22)))
+    .child(programIcon(s, program, size));
+  if (status === "finished") return el.opacity(0.45);
+  const ring = div().absolute().right(-2).bottom(-2).size(9).rounded(5).bg(surface).flex().items_center().justify_center();
+  const core = status === "idle" ? div().size(6).rounded(3).border(1.5).border_color(s.r.textMuted) : div().size(6).rounded(3).bg(status === "blocked" ? s.t.blocked : s.t.working);
+  return el.child(ring.child(core));
+}
+
+/** The collapsed agent stack on panel rows and cards: h16, radius 5, hover fill, the lead's icon (12 in a 16 slot), one dot for
+ *  the most urgent status, and the count when there is more than one. A click opens the Agents popup (never the issue). */
+export function agentStackEl(s, id, stack, o = {}) {
+  const urgent = stack.urgent;
+  const fill = urgent === "blocked" ? alpha(s.t.blocked, 18) : s.t.hover;
+  const ic = stack.icons[0] ?? { program: null, status: urgent };
+  let el = h_flex().id(id).flex_none().h(16).pl(1).pr(5).gap(3).items_center().rounded(s.rad(5)).bg(fill).cursor_pointer()
+    .hover((x) => x.bg(urgent === "blocked" ? alpha(s.t.blocked, 26) : s.r.rowHover))
+    .child(agentIcon(s, ic.program, urgent, 12, { surface: fill }))
+    .when(stack.count != null, (x) => x.child((s.mono ? div().font_family(s.mono) : div()).text_size(s.ts(11)).text_color(s.r.text).child(String(stack.count))));
+  if (o.tip) el = el.tooltip(o.tip);
+  if (o.onClick) el = el.on_click((e, cx) => { cx.stop_propagation(); o.onClick(e, cx); });
+  return el;
+}
+
+/** The 20×20 open-in-browser button (external-link 12, muted; hover fill and foreground). Its click never opens the row. */
+export function openButton(s, id, tip, onClick) {
+  return div().id(id).size(20).flex().flex_none().items_center().justify_center().rounded(s.rad(5)).cursor_pointer()
+    .text_color(s.r.textMuted).hover((x) => x.bg(s.r.rowHover).text_color(s.r.text)).tooltip(tip)
+    .child(svg(iconPath("external-link")).size(12))
+    .on_click((e, cx) => { cx.stop_propagation(); onClick?.(e, cx); });
 }
 
 /** Buttons: primary (one per view), secondary, plain. h24 in the pane, h32 in dialogs. */

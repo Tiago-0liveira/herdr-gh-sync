@@ -1,6 +1,6 @@
 // A boxed card in board-columns mode (pane-design.md §6 "Board").
 import { alpha } from "../lib/tokens.js";
-import { div, h_flex, v_flex, avatar, idText, pill, priority, progress, pulse, reviewChip, segments, sizeTag, startButton, syncGlyph, workerChip } from "./kit.js";
+import { div, h_flex, v_flex, avatar, idText, pill, priority, progress, pulse, reviewChip, segments, sizeTag, startButton, syncGlyph, workerChip, agentStackEl } from "./kit.js";
 import { label } from "./label.js";
 
 export function card(s, cv, o) {
@@ -14,7 +14,7 @@ export function card(s, cv, o) {
       .child(div().flex_1()).when(cv.needsYou, (x) => x.child(pill(s, "Needs you", alpha(s.t.blocked, 15), s.t.blocked))).when(Boolean(cv.showStart), (x) => x.child(startButton(s, `cst-${cv.id}`, o.onStart, 16))).child(glyph))
     .child(div().whitespace_normal().max_h(36).overflow_hidden().text_size(s.ts(13)).text_color(cv.closed ? s.r.textMuted : s.r.text).child(cv.title))
     .child(h_flex().h(16).gap(6).items_center().min_w(0).overflow_hidden()
-      .children(cv.bottom.map((p) => p.key === "avatar" ? avatar(s, p.initials) : p.key === "worker" ? workerChip(s, `cwk-${cv.id}`, p, o.tips.worker) : p.key === "progress" ? progress(s, p) : label(s, p.text, { small: true })))
+      .children(cv.bottom.map((p) => p.key === "avatar" ? avatar(s, p.initials) : p.key === "worker" ? workerChip(s, `cwk-${cv.id}`, p, o.tips.worker) : p.key === "agents" ? agentStackEl(s, `cag-${cv.id}`, p.stack, { tip: p.tip, onClick: o.onAgents }) : p.key === "progress" ? progress(s, p) : label(s, p.text, { small: true })))
       .when(Boolean(cv.note), (x) => x.child(div().text_size(s.ts(11)).text_color(s.r.sec).child(cv.note))));
   if (cv.progress) {
     el = el.child(h_flex().h(16).gap(8).items_center().min_w(0)

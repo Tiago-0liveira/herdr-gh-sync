@@ -1,8 +1,11 @@
 // The issue's properties as GitHub's sidebar (pane-design.md §8 "Issue view sections (v2)",
 // #artboard-V2Issue): Assignees, Labels, Type, the Project box, Milestone, Relationships, Development.
 // Data comes from lib/issue-page.js `properties`; this only draws it.
-import { div, h_flex, v_flex, icon, bang, avatar, statusDot, idText, priority, sizeTag, workerChip, progress, reviewChip, segments } from "./kit.js";
+import { div, h_flex, v_flex, icon, bang, avatar, statusDot, idText, priority, sizeTag, workerChip, progress, reviewChip, segments, svg, iconPath, tone, agentIcon, openButton, iconButton, tag } from "./kit.js";
 import { label } from "./label.js";
+import { prCell } from "../lib/pr.js";
+import { agentLine } from "../lib/issue-agents.js";
+import { localLine } from "../lib/local.js";
 
 const PR_COLOR = { OPEN: "ansi2", MERGED: "ansi5", CLOSED: "ansi1" };
 export const prColor = (s, state) => s.t[PR_COLOR[state] ?? "ansi8"];
@@ -85,16 +88,46 @@ export function relRow(s, id, it, o) {
     .when(Boolean(it.progress), (x) => x.child(progress(s, it.progress, 48)));
 }
 
-export function prRow(s, pr) {
-  const c = prColor(s, pr.state);
-  return h_flex().id(`pr-${pr.number}`).min_h(24).gap(8).items_center().text_size(s.ts(12.5))
-    .child(icon(s, "git-pull-request", 13, c)).child(idText(s, `#${pr.number}`))
+const mono = (s, el) => (s.mono ? el.font_family(s.mono) : el);
+const subLine = (s, text) => div().pl(21).min_w(0).truncate().text_size(s.ts(11.5)).text_color(s.r.textMuted).child(text);
+
+/** A Development PR row: icon, number, title, the state word and the open button; then its review and checks lines. */
+export function prRow(s, pr, o = {}) {
+  const v = pr.view ? prCell(pr.view, "full") : null;
+  const c = v ? tone(s, v.tone) : prColor(s, pr.state);
+  const head = h_flex().id(`pr-${pr.number}`).min_h(24).gap(8).items_center().text_size(s.ts(12.5))
+    .child(svg(iconPath(v?.icon ?? "git-pull-request")).size(13).flex_none().text_color(c)).child(idText(s, `#${pr.number}`))
     .child(div().flex_1().min_w(0).truncate().text_color(s.r.text).child(pr.title))
-    .child(idText(s, pr.state.toLowerCase(), c));
+    .child(div().flex_none().text_size(s.ts(11.5)).font_medium().text_color(c).child(v?.word ?? String(pr.state).toLowerCase()))
+    .when(Boolean(pr.url && o.onUrl), (x) => x.child(openButton(s, `pr-gh-${pr.number}`, `Open PR #${pr.number} on github.com`, (e, cx) => o.onUrl(pr.url, cx))));
+  const lines = [pr.lines?.review, pr.lines?.checks].filter(Boolean);
+  return lines.length ? v_flex().gap(1).child(head).children(lines.map((t) => subLine(s, t))) : head;
+}
+
+/** The local branch under Development: branch icon, the branch in mono, "on this Mac", then its counts. */
+function localRow(s, local, base) {
+  return v_flex().id("dev-local").gap(1)
+    .child(h_flex().min_h(24).gap(8).items_center().text_size(s.ts(12.5))
+      .child(icon(s, "git-branch", 13, s.r.textMuted))
+      .child(mono(s, div().min_w(0).truncate().text_size(s.ts(12)).text_color(s.r.text).child(local.branch)))
+      .child(div().flex_none().text_size(s.ts(11.5)).text_color(s.r.sec).child("on this Mac")))
+    .child(subLine(s, localLine(local, base)));
+}
+
+/** One row of the Agents section (min h28): icon with dot, session name, role tag, status words, a button to its terminal. */
+function agentRow(s, a, o) {
+  return h_flex().id(`ag-row-${a.key}`).min_h(28).gap(8).items_center().text_size(s.ts(12.5))
+    .child(agentIcon(s, a.program, a.status, 14))
+    .child(mono(s, div().min_w(0).flex_shrink_1().truncate().text_size(s.ts(12)).text_color(s.r.text).child(a.name)))
+    .when(a.role != null, (x) => x.child(tag(s, a.role === "lead" ? "Lead" : "Reviewer")))
+    .child(div().flex_1())
+    .child(div().min_w(0).flex_shrink_1().truncate().text_size(s.ts(11.5)).text_color(s.r.textMuted).child(agentLine(a)))
+    .when(Boolean(o.onAgent), (x) => x.child(iconButton(s, `ag-go-${a.key}`, "square-terminal", (e, cx) => o.onAgent(a, "go", cx), { size: 13, tooltip: a.status === "finished" ? "Read its output" : "Go to its terminal" })));
 }
 
 /**
- * sections from issueView; o: { sidebar, editable, statusColor, workerState, relations: rows, onEdit(key, e, cx), onOpen(id, e, cx), onShowAll }
+ * sections from issueView; o: { sidebar, editable, statusColor, workerState, relations: rows, onEdit(key, e, cx), onOpen(id, e, cx), onShowAll,
+ *   onAgent?(row, how, cx), onUrl?(url, cx), localBase? }
  * Narrow: gap 12 with a border_b under the block. Sidebar: the sections stack between 1 px border lines.
  */
 export function propertiesBlock(s, sections, o) {
@@ -111,7 +144,9 @@ export function propertiesBlock(s, sections, o) {
       case "project": kids.push(projectBox(s, sec, o)); { const ab = o.agent ? agentBox(s, o.agent, o.onChip) : null; if (ab) kids.push(ab); } break;
       case "milestone": kids.push(section(s, "milestone", "Milestone", withMark(s, h_flex().gap(6).items_center().text_size(s.ts(12.5)).text_color(s.r.text).child(sec.value), sec.mark), o, "milestone")); break;
       case "relationships": kids.push(section(s, "rel", "Relationships", v_flex().children((o.relations ?? []).map((it) => relRow(s, `rel-${it.kind}-${it.id}`, it, o))), o, null)); break;
-      case "development": kids.push(section(s, "dev", "Development", v_flex().children(sec.prs.map((pr) => prRow(s, pr))), o, null)); break;
+      case "agents": kids.push(section(s, "agents", `Agents ${sec.rows.length}`, v_flex().children(sec.rows.map((a) => agentRow(s, a, o))), o, null)); break;
+      case "development": kids.push(section(s, "dev", "Development", v_flex().gap(4).children(sec.prs.map((pr) => prRow(s, pr, o)))
+        .when(Boolean(sec.local), (x) => x.child(localRow(s, sec.local, o.localBase))), o, null)); break;
       default: break;
     }
   }

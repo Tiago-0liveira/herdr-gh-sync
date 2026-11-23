@@ -1,8 +1,10 @@
 // The Board tab's Table view (pane-design.md §6a, #artboard-V2Table): draws tableView() one to one.
 import { Scrollbar, v_virtual_list } from "gpui-base";
 import { alpha } from "../lib/tokens.js";
-import { chipFor } from "../lib/runs.js";
-import { div, h_flex, v_flex, icon, svg, iconPath, avatar, idText, segments, syncGlyph, workerChip } from "./kit.js";
+import { localCell } from "../lib/local.js";
+import { prCell } from "../lib/pr.js";
+import { agentStack } from "../lib/issue-agents.js";
+import { div, h_flex, v_flex, icon, svg, iconPath, avatar, idText, segments, syncGlyph, workerChip, tone, agentIcon, openButton } from "./kit.js";
 
 const HEAD_H = 32, ROW_H = 36, FOOT_H = 36; // the footer is a virtual-list item, so it shares the row height
 /** The resize handle's hit zone, inside the header cell's right edge (the next cell would paint over an outer half). */
@@ -33,7 +35,6 @@ const STATE = {
   completed: { icon: "circle-check", color: (s) => s.t.ansi5 },
   not_planned: { icon: "circle-slash", color: (s) => s.t.dim },
 };
-const PR = { open: "ansi2", merged: "ansi5", closed: "ansi1" };
 
 function statusPill(s, st) {
   const c = s.statusColor(st.color);
@@ -71,6 +72,7 @@ function titleCell(s, r, o) {
   return [chevron, glyph,
     div().min_w(0).flex_shrink_1().truncate().text_size(s.ts(13)).text_color(closed ? s.r.textMuted : s.r.text).child(r.title),
     div().id(`tb-id-${r.key}`).flex_none().ml(6).child(mono(s, idText(s, r.idText).text_size(s.ts(12)))).when(r.pendingId, (x) => x.tooltip(o.bornTip ?? "Created in the hub · gets a number at the next cycle")),
+    ...(!r.pendingId && hot(r, o) && o.onGithub ? [div().ml(4).child(openButton(s, `tb-gh-${r.key}`, "Open issue on github.com ( g )", (e, cx) => o.onGithub(r.key, "issue", cx)))] : []),
     div().flex_1(),
     ...(r.worker ? [div().ml(8).child(workerChip(s, `tb-w-${r.key}`, { text: r.worker, state: "claim" }).h(18))] : []),
     ...(r.sync ? [div().ml(8).child(syncGlyph(s, `tb-s-${r.key}`, r.sync === "error" ? "error" : r.sync, o.syncTip?.(r)))] : []),
@@ -93,12 +95,8 @@ function bodyCell(s, col, r, o) {
         ...(a.more ? [div().flex_none().text_size(s.ts(11.5)).text_color(s.r.sec).child(`+${a.more}`)] : [])];
     }
     case "status": return [statusPill(s, r.status)];
-    case "prs": {
-      if (!r.prs) return [];
-      return [svg(iconPath("git-pull-request")).size(13).flex_none().text_color(s.t[PR[r.prs.first.state] ?? "ansi2"]),
-        mono(s, div().text_size(s.ts(12)).text_color(s.r.text).child(`#${r.prs.first.number}`)),
-        ...(r.prs.more ? [div().text_size(s.ts(11.5)).text_color(s.r.sec).child(`+${r.prs.more}`)] : [])];
-    }
+    case "prs": return prsCell(s, col, r, o);
+    case "local": return localCellEl(s, col, r);
     case "progress": {
       if (!r.progress) return [];
       const p = r.progress, compact = col.mode === "compact";
@@ -110,20 +108,62 @@ function bodyCell(s, col, r, o) {
   }
 }
 
-/** Agent column: mono "6/11", segments 66×4, the step label; compact shows the count and segments only.
+/** The hovered and the selected row show the open buttons and the Start button. */
+const hot = (r, o) => r.selected || o.rowHot === r.key;
+const num = (s, text, color) => mono(s, div().flex_none().whitespace_nowrap().text_size(s.ts(11.5)).text_color(color).child(text));
+const arrow = (s, name, c) => h_flex().flex_none().gap(1).items_center()
+  .child(svg(iconPath(name)).size(10).flex_none().text_color(c.zero ? s.t.dim : s.r.text)).child(num(s, c.text, c.zero ? s.t.dim : s.r.text));
+
+/** Local: uncommitted files, +/− lines, ↑ ↓ against the base (spec 2026-11-23 §1). Unknown is an empty cell. */
+function localCellEl(s, col, r) {
+  const v = localCell(r.local, col.mode);
+  if (!v) return [];
+  const lead = v.dot ? div().size(7).flex_none().rounded(4).bg(s.t.working)
+    : icon(s, v.kind === "clean" ? "check" : "git-branch", 12, s.t.dim);
+  return [lead,
+    ...(v.files ? [div().flex_none().whitespace_nowrap().text_size(s.ts(12)).text_color(s.r.text).child(v.files)] : []),
+    ...(v.word ? [div().min_w(0).truncate().text_size(s.ts(12)).text_color(s.r.textMuted).child(v.word)] : []),
+    ...(v.added ? [h_flex().flex_none().gap(3).child(num(s, v.added, s.t.ansi2)).child(num(s, v.removed, s.t.ansi1))] : []),
+    h_flex().flex_none().gap(5).items_center().child(arrow(s, "arrow-up", v.ahead)).child(arrow(s, "arrow-down", v.behind)),
+    ...(v.more ? [div().flex_none().text_size(s.ts(11.5)).text_color(s.r.sec).child(v.more)] : [])];
+}
+
+/** Linked PRs: state, review on the newest commit and checks (spec §2); the form follows the column's own width. */
+function prsCell(s, col, r, o) {
+  if (!r.prs) return [];
+  const v = prCell(r.prs.first, col.mode);
+  const out = [svg(iconPath(v.icon)).size(13).flex_none().text_color(tone(s, v.tone)),
+    mono(s, div().flex_none().text_size(s.ts(12)).text_color(s.r.text).child(v.number))];
+  if (v.word) out.push(div().flex_none().text_size(s.ts(11.5)).font_medium().text_color(tone(s, v.tone)).child(v.word));
+  if (v.review) out.push(h_flex().flex_none().gap(3).items_center().child(svg(iconPath(v.review.icon)).size(13).flex_none().text_color(tone(s, v.review.tone)))
+    .child(num(s, v.review.word ?? v.review.count, tone(s, v.review.tone))));
+  if (v.checks) out.push(h_flex().flex_none().gap(3).items_center().child(svg(iconPath(v.checks.icon)).size(13).flex_none().text_color(tone(s, v.checks.tone)))
+    .child(num(s, v.checks.text, tone(s, v.checks.tone))).when(Boolean(v.checks.of), (x) => x.child(num(s, v.checks.of, s.r.sec))));
+  if (r.prs.more) out.push(div().flex_none().text_size(s.ts(11.5)).text_color(s.r.sec).child(`+${r.prs.more}`));
+  if (r.prUrl && hot(r, o) && o.onGithub) out.push(div().flex_1(), openButton(s, `tb-pr-${r.key}`, `Open PR ${v.number} on github.com ( ⇧G )`, (e, cx) => o.onGithub(r.key, "pr", cx)));
+  return out;
+}
+
+/** Agent column: the agents running in the issue (up to 3 icons, "+n"), then the v2.5 count, a 48 px bar and the step
+ *  label in full mode; compact shows the icons only (or, with no agents here, the v2.5 count and segments).
  *  A startable row (Ready, unclaimed) shows a quiet Start button on hover and while selected. */
 function agentCell(s, col, r, o) {
   const compact = col.mode === "compact", run = r.agent;
-  if (r.startable && (r.selected || o.rowHot === r.key)) {
+  const stack = agentStack(r.agents, compact ? "compact" : "full");
+  if (r.startable && hot(r, o) && !stack) {
     return [h_flex().id(`tb-start-${r.key}`).h(22).px(8).gap(5).flex_none().items_center().rounded(s.rad(5)).border_1().border_color(s.r.inputBorder).cursor_pointer()
       .text_size(s.ts(11.5)).text_color(s.r.textMuted).hover((x) => x.bg(s.r.rowHover).text_color(s.r.text))
       .on_click((e, cx) => { cx.stop_propagation(); o.onStart?.(r.key, e, cx); })
       .child(icon(s, "play", 11, null)).child("Start")];
   }
-  if (!run) return [];
+  const surface = r.selected ? s.r.selectedBg : s.t.background;
+  const icons = stack ? [h_flex().flex_none().gap(3).items_center().children(stack.icons.map((ic) => agentIcon(s, ic.program, ic.status, 14, { surface })))
+    .when(stack.more > 0, (x) => x.child(div().flex_none().text_size(s.ts(11.5)).text_color(s.r.sec).child(`+${stack.more}`)))] : [];
+  if (stack && compact) return icons;
+  if (!run) return icons;
   const count = run.total ? `${run.index}/${run.total}` : "";
-  return [mono(s, div().w(34).flex_none().whitespace_nowrap().text_size(s.ts(11.5)).text_color(s.r.textMuted).child(count)),
-    segments(s, run.segs, 4, { width: compact ? 36 : 66 }),
+  return [...icons, mono(s, div().min_w(stack ? 0 : 34).flex_none().whitespace_nowrap().text_size(s.ts(11.5)).text_color(s.r.textMuted).child(count)),
+    segments(s, run.segs, 4, { width: compact ? 36 : stack ? 48 : 66 }),
     ...(compact ? [] : [div().min_w(0).flex_1().truncate().text_size(s.ts(12)).text_color(s.r.text).child(run.label || (run.live ? "" : "claimed"))])];
 }
 
@@ -149,6 +189,8 @@ function headCell(s, c, n, last, o) {
   if (c.id === "add") return el.justify_center().child(icon(s, "plus", 13, s.t.dim));
   const on = Boolean(c.sorted) || c.id === "sort";
   const dir = c.sorted ?? c.dir;
+  const tip = o.headTip?.(c.id);
+  if (tip) el = el.tooltip(tip);
   return el.child(div().min_w(0).truncate().when(on, (x) => x.text_color(s.r.text)).child(c.label))
     .when(on && Boolean(dir), (x) => x.child(sortArrow(s, dir)))
     .when(c.resizable, (x) => x.child(handle(s, c, o)));
@@ -167,6 +209,7 @@ function lifted(s, c, d) {
 
 /**
  * tv: tableView(); o: { width, height, onOpen(key, e, cx), onFold(row, cx), onPick(key, field, e, cx), onMenu, onNew, syncTip(row), reviews?(key) → chips, rowHot, onRowHot(key, cx), onStart?(key, e, cx),
+ * onGithub?(key, "issue" | "pr", cx), onAgents?(key, e, cx), agentsTip?(row), localTip?(row), prTip?(row), headTip?(columnId),
  * drag, hot, onHot(id, cx), onHeadDown(kind, id, e, cx), onDragMove(e, cx), onDragUp(e, cx), onDragCancel(cx) }.
  * The move and up events carry `bounds` of the content, so boardtab.js turns them into content x (e.position.x - e.bounds.x).
  */
@@ -181,16 +224,20 @@ export function table(s, tv, o) {
     let row = h_flex().id(`tb-row-${r.key}`).h(ROW_H).flex_none().w_full().border_b(1).border_color(s.r.divider).cursor_pointer()
       .when(Boolean(fill), (x) => x.bg(fill)).hover((x) => x.bg(r.selected ? s.r.selectedBg : s.r.rowHover))
       .on_click((e, cx) => o.onOpen(r.key, e, cx))
-      .when(r.startable, (x) => x.on_hover((on, cx) => o.onRowHot?.(on ? r.key : null, cx)))
+      .on_hover((on, cx) => o.onRowHot?.(on ? r.key : null, cx))
       .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); o.onMenu?.(r.key, e, cx); });
     return row.children(cols.map((c, n) => {
       let el = cell(s, c, n === lastI).children(bodyCell(s, c, r, o));
       if (c.id === "title") el = el.pl(10 + r.depth * 18).px(0).pr(10);
-      if (c.id === "agent" && r.agent) {
+      if (c.id === "agent" && (r.agent || r.agents?.length)) {
         const rv = o.reviews?.(r.key) ?? [];
-        el = el.id(`tb-agent-${r.key}`).tooltip([r.agent.tooltip, ...rv.map((c) => `${c.reviewer} ${c.text}`)].join("\n"));
-        if (rv.length && o.onChip) el = el.cursor_pointer().on_click((e, cx) => { cx.stop_propagation(); o.onChip(chipFor(rv), e, cx); });
+        const lines = [...(r.agents?.length ? [o.agentsTip?.(r) ?? ""] : []), ...(r.agent ? [r.agent.tooltip, ...rv.map((c) => `${c.reviewer} ${c.text}`)] : [])].filter(Boolean);
+        el = el.id(`tb-agent-${r.key}`).tooltip(lines.join("\n"));
+        // A click anywhere in the cell opens the Agents popup (it replaced the v2.5 click on the first review chip).
+        if (r.agents?.length && o.onAgents) el = el.cursor_pointer().on_click((e, cx) => { cx.stop_propagation(); o.onAgents(r.key, e, cx); });
       }
+      if (c.id === "local" && r.local && o.localTip) el = el.id(`tb-local-${r.key}`).tooltip(o.localTip(r));
+      if (c.id === "prs" && r.prs && o.prTip) el = el.id(`tb-prs-${r.key}`).tooltip(o.prTip(r));
       if (c.id === "status" || c.id === "assignees") {
         const field = c.id === "status" ? "Status" : "assignees";
         el = el.id(`tb-${c.id}-${r.key}`).on_click((e, cx) => { cx.stop_propagation(); o.onPick(r.key, field, e, cx); });

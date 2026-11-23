@@ -2,7 +2,7 @@
 // (props.issue: one issue), and popup/dialog copies (props.menu / props.dialog) that return
 // results through setShared. Every decision is in ./lib (tested with bun); ./ui only draws.
 import { View } from "gpui-kit";
-import { checking, readTextFile, home, exec, machines, agents, props, shared, setShared, run, settings, openOverlay, nextCommand, notify, terminals, knownAgents } from "herdr";
+import { checking, readTextFile, home, exec, machines, agents, props, shared, setShared, run, settings, openOverlay, nextCommand, notify, terminals, knownAgents, panes } from "herdr";
 import { InputState, TextareaState, ScrollHandle } from "gpui-base";
 import { WebSocket } from "websocket";
 import { createApi, parseConfig, AuthError, UnreachableError, configAction } from "./lib/api.js";
@@ -17,7 +17,10 @@ import { filterBarHeight, bannerView, headerView, screenFor, rowView, sectionVie
 import { cycleStrip as cycleText, syncTooltip, syncBadge, issueId, clock, ago, fieldLabel } from "./lib/format.js";
 import { timelineItems } from "./lib/timeline.js";
 import { statusColor } from "./lib/tokens.js";
-import { SAMPLE_ISSUES, SAMPLE_META, SAMPLE_SYNC, SAMPLE_TIMELINE } from "./lib/sample.js";
+import { SAMPLE_ISSUES, SAMPLE_META, SAMPLE_SYNC, SAMPLE_TIMELINE, SAMPLE_LOCAL, SAMPLE_AGENTS } from "./lib/sample.js";
+import { LOCAL_KEY, localFor, localFromShared } from "./lib/local.js";
+import { issueAgents, agentsPopup } from "./lib/issue-agents.js";
+import { localReader } from "./local-reader.js";
 import { style, v_flex, div } from "./ui/kit.js";
 import { header } from "./ui/header.js";
 import { cycleStrip } from "./ui/cycle.js";
@@ -26,7 +29,7 @@ import * as states from "./ui/states.js";
 import { board } from "./ui/board.js";
 import { columns } from "./ui/columns.js";
 import { filterBar } from "./ui/filters.js";
-import { PopupCopy, FilterPopup, SortPopup, PICK_KEY } from "./ui/popup.js";
+import { PopupCopy, FilterPopup, SortPopup, AgentsPopup, PICK_KEY } from "./ui/popup.js";
 import { issueBody } from "./ui/issue.js";
 import { commentEl } from "./ui/comments.js";
 import { setLabelColors } from "./ui/label.js";
@@ -51,7 +54,7 @@ class Pane extends View {
     ({ role: this.role, props: this.props } = copyRole(p, props));
     this.handle = cx.focus_handle();
     this.size = { width: 340, height: 800 };
-    if (this.role === "menu") { this.popup = this.props.menu === "output" ? new OutputPopup(this.handle) : this.props.kind === "text" ? new TextPopup(this.handle) : this.props.menu === "filter" ? new FilterPopup(this.handle) : this.props.menu === "sort" ? new SortPopup(this.handle) : new PopupCopy(cx, this.handle); return; }
+    if (this.role === "menu") { this.popup = this.props.menu === "output" ? new OutputPopup(this.handle) : this.props.kind === "text" ? new TextPopup(this.handle) : this.props.menu === "filter" ? new FilterPopup(this.handle) : this.props.menu === "sort" ? new SortPopup(this.handle) : this.props.menu === "issueAgents" ? new AgentsPopup(this.handle) : new PopupCopy(cx, this.handle); return; }
     if (this.role === "dialog") { this.popup = new NewIssueDialog(this.handle); return; }
     if (this.role === "button") { this.button = new ButtonCopy(cx); return; }
     this.owner = `${this.role}-${Math.random().toString(36).slice(2, 10)}`;
@@ -126,6 +129,7 @@ class Pane extends View {
       new TextPopup(this.handle, { menu: "text", kind: "text", title: "Worker", value: "mbp/claude-1", clear: "Clear claim" }),
       new NewIssueDialog(this.handle, { dialog: "new", status: "Ready", statuses: SAMPLE_META.fields[0].options, me: "tiago" }),
       new SortPopup(this.handle, { menu: "sort", current: "priority:asc" }),
+      new AgentsPopup(this.handle, { menu: "issueAgents", ...agentsPopup(this.model.issue("108"), SAMPLE_AGENTS["108"]) }),
       ...FILTER_KINDS.map((kind) => new FilterPopup(this.handle, { menu: "filter", kind, data: this.filterData(), current: { label: ["bug"], assignee: "jma" } })),
     ];
   }
@@ -345,8 +349,9 @@ class Pane extends View {
       shot(340, 800, null, "live", () => { this.styleOverride = { win98: true }; }),
       shot(340, 400, null, "signedOut"), shot(340, 400, null, "refused"), shot(340, 400, null, "live", () => { this.filters = { q: "zzz" }; }),
     ];
-    const tab = (width, height, view, detailId = null) => {
+    const tab = (width, height, view, detailId = null, sel = detailId) => {
       this.size = { width, height }; this.nav = createNav(); if (view) this.nav.push(view); this.role = "board"; this.detailId = detailId;
+      if (sel) this.nav.board.selection = sel; // the selected row draws its open buttons
       const el = v_flex().w(width).h(height).flex_none().child(this.renderBoardTab(cx));
       this.role = "main"; this.detailId = null;
       return el;
@@ -354,10 +359,12 @@ class Pane extends View {
     panes.push(tab(1500, 800, null, "108"), tab(900, 700, { kind: "issue", id: "13" }));
     this.viewOverride = "board"; panes.push(tab(900, 700, null)); this.viewOverride = undefined;
     // A customised table that overflows sideways, mid-move (the lifted header and drop marker mod/ui/table.js draws; one shot, the check has a time limit).
-    this.layoutOverride = { v: 1, order: ["status", "progress", "assignees", "prs", "sort"], widths: { progress: 260, assignees: 220 }, titleMin: 280, statusDir: "desc" };
+    // Its rows are few (a plain list, so the check materializes every cell): #108 draws the v2.6 Local, Linked PRs and
+    // Agent cells and, selected, both open buttons.
+    this.layoutOverride = { v: 1, order: ["local", "status", "progress", "agent", "assignees", "prs", "sort"], widths: { progress: 260, assignees: 220, prs: 380 }, titleMin: 280, statusDir: "desc" };
     this.colDrag = { kind: "move", id: "progress", x0: 700, x: 560, start: 260, slot: 1, live: true };
-    this.filters = { q: "Story:" }; // a few rows keep the check inside its time limit
-    panes.push(tab(900, 700, null));
+    this.filters = { q: "slug" }; // a few rows keep the check inside its time limit
+    panes.push(tab(1300, 500, null, null, "108"));
     this.filters = {}; this.layoutOverride = this.colDrag = this.colPreview = undefined;
     Object.assign(this, keep);
     const s = style();
@@ -439,6 +446,7 @@ class Pane extends View {
       this.publishRuns(r, issues);
       if (reviewsPending(issues)) this.pollReviewers(cx);
       this.heartbeat(cx);
+      this.localTick(cx);
     });
   }
 
@@ -638,8 +646,19 @@ class Pane extends View {
     };
     // Live reviewers come from terminals(); once hc ls has been polled (while reviews are pending) its rows, finished ones too, take over.
     const terms = checking() ? [] : reviewTerms(this.revRows, reviewsPending(this.model.all()), terminals().filter((t) => String(t.name ?? "").startsWith("review-")).map((t) => ({ address: t.address, name: t.name, state: "live" })));
+    const runOf = (i) => { if (!runs.has(i.id)) runs.set(i.id, runView(i, agentFor(i), owner)); return runs.get(i.id); };
+    const reviewsOf = (i) => (terms.length ? reviewChips(i, terms) : []);
+    // Local (the shared git snapshot, fresh for 90 s) and the agents running in each issue, once per render.
+    const local = checking() ? SAMPLE_LOCAL : localFromShared(shared(LOCAL_KEY), Date.now());
+    const livePanes = checking() ? [] : panes(), liveTerms = checking() ? [] : terminals();
+    const crew = new Map();
+    const agentsOf = (i) => {
+      if (checking()) return SAMPLE_AGENTS[i.id] ?? [];
+      if (!crew.has(i.id)) crew.set(i.id, issueAgents(i, { lead: agentFor(i), run: runOf(i), panes: livePanes, terminals: liveTerms, chips: reviewsOf(i), agents: all }));
+      return crew.get(i.id);
+    };
     return (this.runs = { prefs: parsePrefs(shared(PREFS_KEY)), agentFor, blocked: blockedIds(this.model.all(), agentFor, owner),
-      runOf: (i) => { if (!runs.has(i.id)) runs.set(i.id, runView(i, agentFor(i), owner)); return runs.get(i.id); }, reviewsOf: (i) => (terms.length ? reviewChips(i, terms) : []) });
+      runOf, reviewsOf, agentsOf, local, localOf: (i) => localFor(i, local) });
   }
 
   /** The sections as shown: Needs you first when on ("section": its own section; "top": first within each column). */
@@ -664,7 +683,7 @@ class Pane extends View {
       const i = r.issue;
       const agent = runs.agentFor(i);
       const parent = this.model.parent(i);
-      const rv = rowView(i, { bp: L.bp, width: L.w, me, agent, now: this.now, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), starting: this.startingOf(i), startable: startAllowed(i, this.starting?.get(i.id), Date.now()), hovered: this.hoveredRow === i.id, parent: parent ? { id: `#${parent.number ?? parent.id}`, title: parent.fields.title } : null, fresh: this.model.isFresh(i.id), selected: sel === i.id });
+      const rv = rowView(i, { bp: L.bp, width: L.w, me, agent, now: this.now, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), agents: runs.agentsOf(i), starting: this.startingOf(i), startable: startAllowed(i, this.starting?.get(i.id), Date.now()), hovered: this.hoveredRow === i.id, parent: parent ? { id: `#${parent.number ?? parent.id}`, title: parent.fields.title } : null, fresh: this.model.isFresh(i.id), selected: sel === i.id });
       return { kind: "issue", key: i.id, rv, tips: { sync: syncTooltip(i, this.now, this.model.sync?.nextCycleAt), worker: i.claim ? agentTooltip(i.claim, me, agent) : null } };
     });
   }
@@ -678,7 +697,7 @@ class Pane extends View {
       const cv = columnView(sec, { expanded: this.expanded.has(sec.status), sort });
       return { cv, cards: cv.issues.map((i) => {
         const agent = runs.agentFor(i);
-        return { cv: cardView(i, { bp: "board", sort, now: this.now, agent, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), starting: this.startingOf(i), startable: startAllowed(i, this.starting?.get(i.id), Date.now()), hovered: this.hoveredRow === i.id, fresh: this.model.isFresh(i.id), selected: sel === i.id }),
+        return { cv: cardView(i, { bp: "board", sort, now: this.now, agent, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), agents: runs.agentsOf(i), starting: this.startingOf(i), startable: startAllowed(i, this.starting?.get(i.id), Date.now()), hovered: this.hoveredRow === i.id, fresh: this.model.isFresh(i.id), selected: sel === i.id }),
           tips: { sync: syncTooltip(i, this.now, this.model.sync?.nextCycleAt), worker: i.claim ? agentTooltip(i.claim, me, agent) : null } };
       }) };
     });
@@ -758,6 +777,12 @@ class Pane extends View {
     if (a === "filters") { this.openFilters(true); return true; }
     if (a === "sortMenu") { this.openSortMenu(true); return true; }
     if (a === "new") { const r = (this.rows ?? []).find((x) => x.key === b.selection); this.newIssue(newStatus(r), cx); return true; }
+    if (a === "github" || a === "githubPr" || a === "agents") {
+      const i = b.selection && !b.selection.startsWith("§") ? this.model.issue(b.selection) : null;
+      if (i && a === "agents") this.openIssueAgents?.(i, true);
+      else if (i) void this.openOnGithub?.(i, a === "githubPr" ? "pr" : "issue");
+      return true;
+    }
     if (a.startsWith("pick:")) {
       const i = b.selection && this.model.issue(b.selection);
       if (i) this.editField(i, { status: "Status", assignees: "assignees", labels: "labels", priority: "Priority" }[a.slice(5)], true, cx);
@@ -772,7 +797,7 @@ class Pane extends View {
     const i = this.model.issue(id);
     if (!i) return { idText: id, syncState: "synced", badge: "", crumb: null };
     const parent = this.model.parent(i);
-    return { idText: issueId(i), syncState: i.sync.state, badge: syncBadge(i), syncTip: syncTooltip(i, this.now, this.model.sync?.nextCycleAt), crumb: L.bp === "board" && parent ? `› ${issueId(parent)} ${parent.fields.title}` : null };
+    return { idText: issueId(i), url: i.number != null && this.model.meta?.repo ? `https://github.com/${this.model.meta.repo}/issues/${i.number}` : null, syncState: i.sync.state, badge: syncBadge(i), syncTip: syncTooltip(i, this.now, this.model.sync?.nextCycleAt), crumb: L.bp === "board" && parent ? `› ${issueId(parent)} ${parent.fields.title}` : null };
   }
 
   openCycle() {
@@ -787,7 +812,8 @@ class Pane extends View {
   /** The issue view's data; the view model decides, this only gathers. */
   issueData(i, L, s) {
     const parent = this.parentRef(i), pIssue = this.model.parent(i);
-    const iv = issueView(i, { bp: L.bp, h: L.h, meta: this.model.meta, now: this.now, showAllFields: this.ivState.expanded, parent, stale: this.stale?.issue === i.id ? this.stale : null, connection: this.connection });
+    const runs = this.runsNow();
+    const iv = issueView(i, { bp: L.bp, h: L.h, meta: this.model.meta, now: this.now, showAllFields: this.ivState.expanded, parent, stale: this.stale?.issue === i.id ? this.stale : null, connection: this.connection, agents: runs.agentsOf(i), local: runs.localOf(i) });
     const meta = issueMeta(i, { bp: L.bp, now: this.now, parent });
     const dotOf = (x) => this.model.statusOptions().find((o) => o.name === x.fields.Status)?.color ?? "GRAY";
     const all = agents();
@@ -806,7 +832,7 @@ class Pane extends View {
     ];
     const tl = this.timelines?.get(i.id)?.events ?? [];
     const cvs = new Map(i.comments.map((c) => [c.id, commentView(c, { me: this.model.me, now: this.now, conflictIds })]));
-    const runs = this.runsNow(), run = runs.runOf(i), reviews = runs.reviewsOf(i);
+    const run = runs.runOf(i), reviews = runs.reviewsOf(i);
     const prog = i.progress, pr = i.prs?.[0];
     const agent = run || reviews.length ? { run, reviews, set: prog ? `set ${clock(prog.at)} by ${prog.by}` : null,
       reviewMeta: reviews.length ? [`round ${Math.max(...reviews.map((c) => c.round))}`, ...(pr ? [`PR #${pr.number}`] : [])].join(" · ") : null } : null;
@@ -815,7 +841,7 @@ class Pane extends View {
     const md = this.mdContext();
     return {
       iv, meta, issue: i, start: canStart(i) ? { starting: this.startingOf(i) } : null, notices, bp: L.bp, badge: syncBadge(i), fieldsOpen: this.ivState.fieldsOpen, washComment: this.washComment,
-      statusColor: dotOf(i), workerState, agent, relations, md,
+      statusColor: dotOf(i), workerState, agent, relations, md, localBase: runs.local?.base ?? null,
       parentLine: (L.bp === "wide" || L.bp === "board") && pIssue ? { idText: issueId(pIssue), title: pIssue.fields.title } : null,
       reaches: i.sync.state === "pending" && this.model.sync?.nextCycleAt ? `next cycle · ${clock(this.model.sync.nextCycleAt)}` : null,
       sync: { fields: i.sync.pendingFields.map(fieldLabel).join(", ") || null, matched: i.sync.matchedAt ? clock(i.sync.matchedAt) : null, matchedAgo: i.sync.matchedAt ? ago(i.sync.matchedAt, this.now) : null },
@@ -876,6 +902,7 @@ class Pane extends View {
       scroll: this.ivScroll,
       onOpen: (oid, e, cx) => { if (e?.modifiers?.shift) this.open(oid, cx, true); else { this.nav.push({ kind: "issue", id: oid }); cx.notify(); } },
       onField: (key, e, cx) => this.editField?.(i, key, false, cx), onStart: (e, cx) => this.startWithAgent(i, cx), onChip: (chip, e, cx) => this.openChip?.(chip, cx),
+      onAgent: (row, how, cx) => { void this.agentGo?.(row, how, cx); }, onUrl: (url) => { exec("open", [url]).catch(() => {}); },
       onEditTitle: (e, cx) => this.startEdit?.(i, "title", cx), onEditBody: (e, cx) => this.startEdit?.(i, "body", cx),
       onMoreFields: (e, cx) => { this.ivState.expanded = true; cx.notify(); }, onFieldsOpen: (e, cx) => { this.ivState.fieldsOpen = true; cx.notify(); },
       onFold: (key, cx) => { const f = (this.ivState.folds ??= new Set()); if (f.has(key)) f.delete(key); else f.add(key); cx.notify(); },
@@ -904,6 +931,7 @@ class Pane extends View {
     else if (name === "more") { const v = this.nav.top(); if (v.kind === "issue") this.rowMenu(v.id, _e, cx); }
     else if (name === "search") { this.searchOpen = true; this.search.focus(); }
     else if (name === "boardTab") this.openBoardTab();
+    else if (name === "github") { const v = this.nav.top(); if (v.kind === "issue") void this.openOnGithub(this.model.issue(v.id), "issue"); }
     cx.notify();
   }
 
@@ -925,6 +953,7 @@ class Pane extends View {
           onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); }, onChip: (chip, e, cx) => this.openChip?.(chip, cx),
           onHoverState: (id, on, cx) => this.hoverRow(id, on, cx), onStart: (id, e, cx) => this.startAgent?.(id, e, cx), 
           onNew: (status, cx) => this.newIssue?.(status, cx), onMore: (status, cx) => { this.expanded.add(status); cx.notify(); },
+          onAgents: (id, e, cx) => this.openIssueAgents?.(this.model.issue(id)),
         });
       }
       return board(s, this.boardItems(L), {
@@ -932,6 +961,7 @@ class Pane extends View {
         onFold: (sv, cx) => this.fold(sv.status, cx), onOpen: (id, e, cx) => this.open(id, cx, e?.modifiers?.shift),
         onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx), onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); },
         onChip: (chip, e, cx) => this.openChip?.(chip, cx), onHoverState: (id, on, cx) => this.hoverRow(id, on, cx), onStart: (id, e, cx) => this.startAgent?.(id, e, cx), 
+        onAgents: (id, e, cx) => this.openIssueAgents?.(this.model.issue(id)),
       });
       case "issue": return this.issueEl(s, L, cx);
       default: return this.settingsEl(s, L, cx);
@@ -939,5 +969,5 @@ class Pane extends View {
   }
 }
 
-Object.assign(Pane.prototype, actions, tabs, boardTab);
+Object.assign(Pane.prototype, actions, tabs, boardTab, localReader);
 export default Pane;

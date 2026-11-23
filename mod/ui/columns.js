@@ -19,7 +19,7 @@ export function columns(s, cols, o) {
       .child(iconButton(s, `col-new-${c.cv.key}`, "plus", (e, cx) => o.onNew(c.cv.status, cx), { tooltip: `New in ${c.cv.label}` })))
     .child(div().flex_1().min_h(0).rounded(s.rad(8)).bg(s.r.columnWell).child(well(s,
       v_flex().id(`col-list-${c.cv.key}`).size_full().p(6).gap(6).overflow_y_scrollbar()
-        .children(c.cards.map((k) => card(s, k.cv, { tips: k.tips, onOpen: (e, cx) => o.onOpen(k.cv.id, e, cx), onMenu: (e, cx) => o.onMenu(k.cv.id, e, cx), onHover: (cx) => o.onHover(k.cv.id, cx), onHoverState: (on, cx) => o.onHoverState?.(k.cv.id, on, cx), onStart: (e, cx) => o.onStart?.(k.cv.id, e, cx), onChip: o.onChip })))
+        .children(c.cards.map((k) => card(s, k.cv, { tips: k.tips, onOpen: (e, cx) => o.onOpen(k.cv.id, e, cx), onMenu: (e, cx) => o.onMenu(k.cv.id, e, cx), onHover: (cx) => o.onHover(k.cv.id, cx), onHoverState: (on, cx) => o.onHoverState?.(k.cv.id, on, cx), onStart: (e, cx) => o.onStart?.(k.cv.id, e, cx), onChip: o.onChip, onAgents: (e, cx) => o.onAgents?.(k.cv.id, e, cx) })))
         .when(Boolean(c.cv.more), (x) => x.child(div().id(`col-more-${c.cv.key}`).h(28).flex().items_center().justify_center().text_size(s.ts(12)).text_color(s.r.textMuted).cursor_pointer().hover((y) => y.text_color(s.r.text)).on_click((e, cx) => o.onMore(c.cv.status, cx)).child(c.cv.more)))
         .when(Boolean(c.cv.empty), (x) => x.child(v_flex().pt(24).gap(8).items_center().child(div().text_size(s.ts(12)).text_color(s.r.sec).child(c.cv.empty)).child(button(s, `col-empty-new-${c.cv.key}`, c.cv.newLabel, (e, cx) => o.onNew(c.cv.status, cx), { kind: "plain" })))))));
   const lead = o.lead ? [div().w(o.lead).flex_none()] : [];

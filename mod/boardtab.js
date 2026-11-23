@@ -5,6 +5,9 @@ import { settings, shared, setShared, layout, checking } from "herdr";
 import { boardBody, boardHeaderView, boardHeadsUpdate, titleBarShown, HEADS_KEY } from "./lib/board-tab.js";
 import { tableView, tableKey, toggleFold, boardViewOf, nextBoardView } from "./lib/table.js";
 import { syncTooltip } from "./lib/format.js";
+import { localTooltip } from "./lib/local.js";
+import { prTooltip } from "./lib/pr.js";
+import { stackTooltip } from "./lib/issue-agents.js";
 import { table, viewSwitch, HANDLE_W } from "./ui/table.js";
 import { parseLayout, beginDrag, dragTo, endDrag, resetWidth } from "./lib/columns.js";
 import { screenFor, bannerView, isEmptyResult } from "./lib/view.js";
@@ -74,7 +77,7 @@ export const boardTab = {
   tableEl(s, M, cx) {
     const W = M.w - (s.win98 ? 2 : 0); // win98's sunken edge is a 1 px border on each side
     const runs = this.runsNow();
-    const tv = tableView(this.model.all(), this.model.meta, { width: W, folds: this.tableFolds(), filters: this.filters ?? {}, selected: this.nav.board.selection, isFresh: (id) => this.model.isFresh(id), sort: this.sortNow(), now: this.now, layout: this.colPreview ?? this.tableLayout(), runOf: runs.runOf, first: runs.prefs.needsFirst ? runs.blocked : null });
+    const tv = tableView(this.model.all(), this.model.meta, { width: W, folds: this.tableFolds(), filters: this.filters ?? {}, selected: this.nav.board.selection, isFresh: (id) => this.model.isFresh(id), sort: this.sortNow(), now: this.now, layout: this.colPreview ?? this.tableLayout(), runOf: runs.runOf, first: runs.prefs.needsFirst ? runs.blocked : null, localOf: runs.localOf, agentsOf: runs.agentsOf });
     for (const r of tv.rows) if (r.startable && this.startingOf(this.model.issue(r.key) ?? { id: r.key })) r.startable = false; // no second Start while starting
     this.tableRows = tv.rows;
     this.tableCols = tv.columns;
@@ -92,6 +95,11 @@ export const boardTab = {
       rowHot: this.rowHot ?? null, onRowHot: (id, cx) => { if (this.rowHot !== id) { this.rowHot = id; cx.notify(); } },
       onStart: (id, e, cx) => this.startAgent?.(id, e, cx), onChip: (chip, e, cx) => this.openChip?.(chip, cx),
       syncTip: (r) => { const i = this.model.issue(r.key); return i ? syncTooltip(i, this.now, this.model.sync?.nextCycleAt) : ""; },
+      onGithub: (id, kind, cx) => { void this.openOnGithub?.(this.model.issue(id), kind); },
+      onAgents: (id, e, cx) => this.openIssueAgents?.(this.model.issue(id)),
+      agentsTip: (r) => stackTooltip(r.agents), localTip: (r) => localTooltip(r.local, runs.local, Date.now()),
+      prTip: (r) => { const i = this.model.issue(r.key); return i?.prs?.[0] ? prTooltip(i.prs[0], Date.now()) : ""; },
+      headTip: (id) => (id === "local" && runs.local?.noCheckout ? `Open ${String(this.model.meta?.repo ?? "").split("/").pop() || "the project"} in Herdr to see local changes` : null),
     });
   },
 
@@ -186,6 +194,7 @@ export const boardTab = {
       onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); }, onChip: (chip, e, cx) => this.openChip?.(chip, cx),
       onHoverState: (id, on, cx) => this.hoverRow(id, on, cx), onStart: (id, e, cx) => this.startAgent?.(id, e, cx), 
       onNew: (status, cx) => this.newIssue?.(status, cx), onMore: (status, cx) => { this.expanded.add(status); cx.notify(); },
+      onAgents: (id, e, cx) => this.openIssueAgents?.(this.model.issue(id)),
     });
   },
 
@@ -195,6 +204,7 @@ export const boardTab = {
     return v_flex().id("detail").w(w).h(h).flex_none().border_l(1).border_color(s.r.divider)
       .child(detailHeader(s, this.issueHeader(d.id, IL), {
         onPanel: () => this.openInPanel(d.id), onMore: (e, cx) => this.rowMenu?.(d.id, e, cx),
+        onGithub: (e, cx) => { void this.openOnGithub?.(this.model.issue(d.id), "issue"); },
         onClose: (e, cx) => { this.detailId = null; cx.notify(); },
       }))
       .child(v_flex().flex_1().min_h(0).child(this.issueEl(s, IL, cx, d.id)));

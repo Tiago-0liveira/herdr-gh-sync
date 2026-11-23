@@ -141,6 +141,16 @@ export function localTooltip(local, snapshot, now) {
   return parts.join(" · ");
 }
 
+/** The Development section's counts line: "3 files changed +42 −7 · 1 ahead, 0 behind main". */
+export function localLine(local, base) {
+  if (!local) return "";
+  const b = String(base ?? "the base").replace(/^[^/]+\//, "");
+  const head = local.kind === "branch" ? "Not checked out"
+    : local.kind === "clean" ? "No uncommitted changes"
+    : `${shortCount(local.files)} ${local.files === 1 ? "file" : "files"} changed${local.modified > 0 ? ` +${shortCount(local.added)} −${shortCount(local.removed)}` : ""}`;
+  return `${head} · ${local.ahead} ahead, ${local.behind} behind ${b}`;
+}
+
 /** Sort value for "Most changes first": files changed, then commits ahead; no branch is null (last). */
 export function localSortValue(local) {
   return local ? local.files * 100000 + local.ahead : null;

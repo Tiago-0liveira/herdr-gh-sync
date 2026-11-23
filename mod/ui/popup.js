@@ -2,7 +2,7 @@
 // menus, the cycle and My agents popups. They never call the hub: a choice goes back to the copy that
 // asked through setShared("herdr-gh-sync.pick", { nonce, owner, seq, value }).
 import { Input } from "gpui-base";
-import { div, h_flex, v_flex, icon, kicker, statusDot, avatar } from "./kit.js";
+import { div, h_flex, v_flex, icon, kicker, statusDot, avatar, agentIcon, iconButton, tag } from "./kit.js";
 
 /**
  * p (props): { menu, title?, groups: [{ key?, label?, options: [{ value, text, dot?, icon?, avatar?, hint?, on?, danger? }] }],
@@ -197,5 +197,62 @@ export class SortPopup {
 
   render(s) {
     return sortMenuView(s, this.menu(), { at: this.at, handle: this.handle, onRow: (r, cx) => this.choose(r, cx), onReset: (cx) => this.choose({ kind: "reset" }, cx), onKey: (e, cx) => this.key(e, cx) });
+  }
+}
+
+/** Height of the Agents popup: the h30 header, one 46 px row per agent, the footnote and padding. */
+export const agentsPopupHeight = (n) => 10 + 30 + Math.max(1, n) * 46 + 26;
+
+/**
+ * "Agents on #10" (props.menu === "issueAgents", spec 2026-11-23 §4). p: agentsPopup(issue, rows) + { nonce, owner, overlay }.
+ * The first (most urgent) row starts selected. ↑↓ move, ↵ or a click goes to the terminal, Space or the eye peeks, Esc closes.
+ * A choice goes back as { how: "go" | "peek", agent }; the copy that asked runs it against the live panes (agentAction).
+ */
+export class AgentsPopup {
+  constructor(handle, p = props() ?? {}) {
+    this.p = p;
+    this.handle = handle;
+    this.seq = 0;
+    this.at = Math.max(0, (p.rows ?? []).findIndex((r) => r.selected));
+    handle?.focus();
+  }
+
+  choose(row, how) {
+    if (!row) return;
+    setShared(PICK_KEY, { nonce: this.p.nonce, owner: this.p.owner, seq: ++this.seq, value: { how, agent: row.agent } });
+    closeOverlay(this.p.overlay);
+  }
+
+  key(e, cx) {
+    const k = e.keystroke ?? e.key, rows = this.p.rows ?? [];
+    if (k === "down") this.at = Math.min(rows.length - 1, this.at + 1);
+    else if (k === "up") this.at = Math.max(0, this.at - 1);
+    else if (k === "enter") { this.choose(rows[this.at], "go"); return; }
+    else if (k === "space") { this.choose(rows[this.at], "peek"); return; }
+    else if (k === "escape") { closeOverlay(this.p.overlay); return; }
+    else return;
+    cx.stop_propagation();
+    cx.notify();
+  }
+
+  render(s) {
+    const mono = (el) => (s.mono ? el.font_family(s.mono) : el);
+    const rows = (this.p.rows ?? []).map((r, n) => h_flex().id(`agp-${r.key}`).min_h(46).px(8).gap(10).flex_none().items_center().rounded(s.rad(7)).cursor_pointer()
+      .when(n === this.at, (el) => el.bg(s.win98 ? s.r.selectedBg : s.r.rowHover))
+      .hover((el) => el.bg(s.r.rowHover))
+      .on_click(() => this.choose(r, "go"))
+      .child(agentIcon(s, r.program, r.status, 14, { surface: n === this.at ? s.r.rowHover : s.r.popoverBg }))
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .child(h_flex().gap(6).items_center().min_w(0)
+          .child(mono(div().min_w(0).truncate().text_size(s.ts(12.5)).text_color(n === this.at && s.win98 ? s.r.selectedFg : s.r.text).child(r.name)))
+          .when(r.role != null, (x) => x.child(tag(s, r.role))))
+        .child(div().min_w(0).truncate().text_size(s.ts(11.5)).text_color(s.r.textMuted).child(r.line)))
+      .child(iconButton(s, `agp-eye-${r.key}`, "eye", () => this.choose(r, "peek"), { size: 13, tooltip: "Peek ( Space )" })));
+    return v_flex().id("agents-popup").track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx)).w_full().p(5).bg(s.r.popoverBg)
+      .child(h_flex().h(30).px(8).gap(6).items_center()
+        .child(div().text_size(s.ts(12)).font_semibold().text_color(s.r.text).child(this.p.title ?? "Agents"))
+        .child(div().text_size(s.ts(12)).text_color(s.r.sec).child(String(this.p.count ?? rows.length))))
+      .children(rows)
+      .child(div().px(8).pt(6).pb(2).text_size(s.ts(11)).text_color(s.r.sec).child("↵ go to terminal · space peek · esc close"));
   }
 }
