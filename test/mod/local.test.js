@@ -191,7 +191,7 @@ test("reader survives failures", async () => {
 });
 
 test("fetch", () => {
-  expect(L.fetchArgv("/r", "origin/main")).toEqual({ command: "env", args: ["GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o BatchMode=yes", "git", "-C", "/r", "fetch", "--quiet", "--no-tags", "--no-auto-maintenance", "origin", "main"] });
+  expect(L.fetchArgv("/r", "origin/main")).toEqual({ command: "env", args: ["GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_SSH_COMMAND=ssh -o BatchMode=yes", "git", "-C", "/r", "fetch", "--quiet", "--no-tags", "--no-auto-maintenance", "--no-recurse-submodules", "origin", "main"] });
   expect(L.fetchArgv("/r", "upstream/release/2.0").args.slice(-2)).toEqual(["upstream", "release/2.0"]);
   expect(L.fetchArgv("/r", "main")).toBeNull();
   expect(L.fetchArgv("/r", "")).toBeNull();

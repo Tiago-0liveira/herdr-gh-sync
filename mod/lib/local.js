@@ -189,7 +189,8 @@ export function fetchArgv(main, base) {
   const remote = b.slice(0, slash), branch = b.slice(slash + 1);
   return {
     command: "env",
-    args: ["GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o BatchMode=yes", "git", "-C", main, "fetch", "--quiet", "--no-tags", "--no-auto-maintenance", remote, branch],
+    // No prompt of any kind: git's own, Git Credential Manager's, ssh's. No submodule fetches, no maintenance.
+    args: ["GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_SSH_COMMAND=ssh -o BatchMode=yes", "git", "-C", main, "fetch", "--quiet", "--no-tags", "--no-auto-maintenance", "--no-recurse-submodules", remote, branch],
   };
 }
 

@@ -71,10 +71,10 @@ Where the data comes from:
 - per matching worktree, the uncommitted state: `git --no-optional-locks status --porcelain` for the file count and `git --no-optional-locks diff --numstat HEAD` for the lines. **`--no-optional-locks` is required** (anti-goal 1);
 - the age of the last fetch (the modification time of `FETCH_HEAD`), for the tooltip.
 
-**Fetch.** The pane keeps the base fresh with `git fetch --quiet --no-tags --no-auto-maintenance <remote> <branch>` in the main checkout. Remote and branch come from the base (`origin/HEAD` resolves to `origin/main`).
+**Fetch.** The pane keeps the base fresh with `git fetch --quiet --no-tags --no-auto-maintenance --no-recurse-submodules <remote> <branch>` in the main worktree (review fixes 9 and 19, 23 Nov). Remote and branch come from the base (`origin/HEAD` resolves to `origin/main`).
 - **Every 5 minutes** while Local is being read (the "When" rule below). It is skipped when `FETCH_HEAD` is younger than 5 minutes, because the author or an agent has just fetched.
 - **Only the base branch.** It updates `refs/remotes/<remote>/<branch>` and nothing else. Worktrees share the repository, so one fetch serves them all.
-- **It never prompts.** It runs with `GIT_TERMINAL_PROMPT=0` and `GIT_SSH_COMMAND="ssh -o BatchMode=yes"` (through `env`, because `exec` takes no environment), with a 20 s timeout.
+- **It never prompts.** It runs with `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never` and `GIT_SSH_COMMAND="ssh -o BatchMode=yes"` (through `env`, because `exec` takes no environment), with a 20 s timeout.
 - **Failure is quiet.** No toast. The tooltip then says "couldn't fetch · last fetched 2 h ago", and the next try is at the next interval.
 - A base that is not a remote-tracking branch (a local `main`) is not fetched.
 - **Settings › This pane** gets a switch "Fetch the base branch every 5 minutes", on by default.
