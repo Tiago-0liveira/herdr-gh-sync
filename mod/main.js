@@ -178,12 +178,12 @@ class Pane extends View {
   }
 
   async loadSnapshot(cx, seq) {
+    this.model.beginSnapshot(seq);
     try {
       const [meta, issues, sync] = await Promise.all([this.api.meta(), this.api.list({}), this.api.sync()]);
-      this.model.applySnapshot(issues, meta);
+      this.model.applySnapshot(issues, meta, seq);
       setLabelColors(meta.labelColors);
       this.model.setMe(meta.me);
-      this.model.seq = seq;
       this.model.sync = sync;
       this.copyAt = Date.now();
       if (!shared(this.doneSeenKey())) setShared(this.doneSeenKey(), new Date().toISOString());
@@ -191,6 +191,7 @@ class Pane extends View {
       if (saved && typeof saved === "object") { this.filters = { ...saved }; if (saved.q) this.search.set_value(saved.q); }
       void this.loadFilterData().then(() => cx.notify());
     } catch (e) {
+      this.model.cancelSnapshot();
       if (e instanceof AuthError) this.setConn("refused");
       else if (!(e instanceof UnreachableError)) console.log(`herdr-gh-sync: snapshot failed: ${e.message}`);
     }

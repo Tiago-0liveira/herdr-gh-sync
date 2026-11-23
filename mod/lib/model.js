@@ -37,6 +37,7 @@ export function createModel({ me = null, owner = me, now = () => Date.now() } = 
   let issues = new Map(); // insertion order is board order; ids never change (L-3 stays L-3)
   let meta = null;
   const fresh = new Map(); // id → when it changed
+  let loading = null; // events applied since beginSnapshot: the snapshot body may be older than them
   const m = {
     seq: 0, state: "connecting", sync: null, me, owner,
     /** From GET /meta's `me` ({ name, owner }). */
@@ -44,16 +45,31 @@ export function createModel({ me = null, owner = me, now = () => Date.now() } = 
     get hasSnapshot() { return meta !== null; },
     get meta() { return meta; },
 
-    applySnapshot(list, metaBody) {
+    /** A snapshot for hub seq `seq` is on its way: events after it apply now and again on top of the snapshot. */
+    beginSnapshot(seq) { m.seq = seq; loading = []; },
+    cancelSnapshot() { loading = null; },
+
+    /** With `seq`, the events buffered since beginSnapshot after it re-apply, unless the snapshot holds a newer version. */
+    applySnapshot(list, metaBody, seq) {
       issues = new Map(list.filter((i) => !i.gone).map((i) => [i.id, i]));
       meta = metaBody;
       fresh.clear();
+      const pending = loading ?? [];
+      loading = null;
+      if (typeof seq !== "number") return;
+      m.seq = seq;
+      for (const ev of pending) {
+        const had = ev.data?.issue ? issues.get(ev.data.issue.id) : null;
+        if (had && had.version > ev.data.issue.version) { m.seq = Math.max(m.seq, ev.seq); continue; }
+        m.applyEvent(ev);
+      }
     },
 
     applyEvent(ev) {
       if (typeof ev.seq === "number") {
         if (ev.seq <= m.seq) return { changedIds: [] };
         m.seq = ev.seq;
+        loading?.push(ev);
       }
       if (ev.type === "cycle" || ev.type === "sync.state") { m.sync = ev.data; return { changedIds: [] }; }
       if (!ISSUE_EVENTS.has(ev.type)) return { changedIds: [] };
