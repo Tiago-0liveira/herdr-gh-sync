@@ -115,7 +115,11 @@ export async function runCycle(deps: CycleDeps, opts: { force?: boolean; dryRun?
       }
     }
     if (labelsStale(store, snaps)) saveRepoMeta(store, await gh.repoMeta());
-    await refreshOpenPrs(deps, detailed, publish, log);
+    try { await refreshOpenPrs(deps, detailed, publish, log, report); } catch (e) {
+      // A permanent answer about the refresh (an odd node, a schema change) must not stop the sync; transient ones pause.
+      if (!(e instanceof GitHubError) || !e.permanent) throw e;
+      log({ level: "error", msg: "pr refresh failed", error: e.message, permanent: true });
+    }
     store.meta.set("lastItemsPull", startedAt);
     store.meta.set("lastSearchPull", startedAt);
   } catch (e) {
@@ -315,7 +319,7 @@ export function pullOne(deps: Pick<CycleDeps, "store" | "hubLogin">, s: GhIssue,
  * Reviews and checks change without touching the issue, so the incremental pull misses them: re-read every
  * open linked PR of the issues this cycle did not detail, in one batched call, and publish only on a change.
  */
-async function refreshOpenPrs(deps: Pick<CycleDeps, "store" | "gh">, detailed: Map<string, GhIssue>, publish: (t: "issue.updated", id: string) => void, log: (l: Record<string, unknown>) => void) {
+async function refreshOpenPrs(deps: Pick<CycleDeps, "store" | "gh">, detailed: Map<string, GhIssue>, publish: (t: "issue.updated", id: string) => void, log: (l: Record<string, unknown>) => void, report: CycleReport) {
   const { store, gh } = deps;
   const open = store.openPrs().filter((o) => !detailed.has(o.issue));
   const ids = [...new Set(open.flatMap((o) => o.prs.filter((p) => p.state === "OPEN" && p.id).map((p) => p.id!)))];
@@ -325,6 +329,7 @@ async function refreshOpenPrs(deps: Pick<CycleDeps, "store" | "gh">, detailed: M
     const next = o.prs.map((p) => (p.id && fresh.has(p.id) ? fresh.get(p.id)! : p));
     if (store.setPrs(o.issue, next)) {
       log({ dir: "pull", issue: o.issue, field: "prs" });
+      report.pulled++;
       publish("issue.updated", o.issue);
     }
   }

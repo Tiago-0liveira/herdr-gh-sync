@@ -509,3 +509,20 @@ test("pr status refresh: an open PR saved before ids existed is re-read once, th
   expect(detailed()).not.toContain(t.store.getIssue("8")!.nodeId!);
   expect(statusCalls(t)).toHaveLength(1);
 });
+
+test("pr status refresh: a permanent error is logged and the cycle carries on; a refreshed issue counts as pulled", async () => {
+  const t = await setupCycle();
+  t.fake.setPrOnGitHub(8, { ...PR }); t.fake.editOnGitHub(8, { title: "Touched" }); await t.run(); await drain(t);
+  t.fake.failNext("pullStatus", "permanent");
+  t.edit("8", { Priority: "P0" });
+  const r = await t.run();
+  expect(r.paused).toBeUndefined();
+  expect(r.pushed).toBe(1); // the push phase still ran
+  expect(t.logs.some((l) => l.msg === "pr refresh failed" && l.permanent === true)).toBe(true);
+  t.fake.setPrOnGitHub(8, { ...PR, review: "APPROVED", reviewsOnHead: 1 });
+  await drain(t); // the push touched #8 on GitHub: let the search window pass it
+  t.fake.setPrOnGitHub(8, { ...PR, review: "CHANGES_REQUESTED", reviewsOnHead: 2 });
+  const r2 = await t.run();
+  expect(statusCalls(t).length).toBeGreaterThan(0);
+  expect(r2.pulled).toBe(1);
+});
