@@ -59,7 +59,9 @@ export function prCell(view, mode) {
     const r = REVIEW[view.review.kind] ?? REVIEW.none;
     // The icon carries the decision only when it was made on the newest commit; the number is dim only at 0.
     const { decided, count } = view.review;
-    review = { icon: r.icon, tone: decided ? r.tone : "dim", count: String(count), countTone: count === 0 ? "dim" : decided ? r.tone : "text", word: words ? r.word : null };
+    review = { icon: r.icon, tone: decided ? r.tone : "dim", count: String(count), countTone: count === 0 ? "dim" : decided ? r.tone : "text", word: words ? r.word : null,
+      // What the cell writes after the icon: the count, and in words mode the word before it ("Changes requested 1").
+      text: !words ? String(count) : view.review.kind === "none" && count === 0 ? r.word : `${r.word} ${count}` };
   }
   let checks = null;
   if (view.checks) {
