@@ -545,6 +545,25 @@ export class Store {
     });
   }
 
+  /** Live issues with at least one open PR that carries a node id (the ones the cycle re-reads). */
+  openPrs(): { issue: IssueId; prs: GhPr[] }[] {
+    const rows = this.db.query("SELECT id, prs FROM issues WHERE gone IS NULL").all() as { id: string; prs: string }[];
+    const out: { issue: IssueId; prs: GhPr[] }[] = [];
+    for (const r of rows) {
+      const prs = JSON.parse(r.prs) as GhPr[];
+      if (prs.some((x) => x.state === "OPEN" && x.id)) out.push({ issue: r.id, prs });
+    }
+    return out.sort((a, b) => byIdStr(a.issue, b.issue));
+  }
+  /** Stores an issue's PRs; true when the stored JSON changed. */
+  setPrs(id: IssueId, prs: GhPr[]): boolean {
+    const r = this.mustRow(id);
+    const next = JSON.stringify(prs);
+    if (r.prs === next) return false;
+    this.db.query("UPDATE issues SET prs = ? WHERE id = ?").run(next, r.id);
+    return true;
+  }
+
   // ---------------------------------------------------------------- users (tokens)
 
   putUser(u: { name: string; hash: string; role: Role; owner: string }) {

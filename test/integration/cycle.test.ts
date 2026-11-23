@@ -1,5 +1,6 @@
 import { test, expect } from "bun:test";
 import { setupCycle, HUB_LOGIN } from "./cycle-helpers.ts";
+import type { GhPr } from "../../src/shared/types.ts";
 
 const ops = (fake: { mutations: { op: string }[] }) => fake.mutations.map((m) => m.op);
 
@@ -434,4 +435,62 @@ test("labels saved without colors are refreshed once even by a cycle that pulled
   t.fake.calls = [];
   await t.run();
   expect(t.fake.calls.filter((c) => c.op === "repoMeta")).toHaveLength(0);
+});
+
+// ---------------------------------------------------------------- pr status refresh
+
+const PR: GhPr = { id: "PR_1", number: 57, url: "u", title: "t", state: "OPEN", draft: false, review: null, reviewsOnHead: 0, reviewers: [], headOid: "a", headAt: null, checks: null, failedChecks: [], branch: "8-x" };
+const statusCalls = (t: Awaited<ReturnType<typeof setupCycle>>) => t.fake.calls.filter((c) => c.op === "pullStatus");
+/** The search window overlaps the last pull by 10 minutes, so a just-edited issue is detailed once more; this runs that cycle. */
+const drain = async (t: Awaited<ReturnType<typeof setupCycle>>) => { t.clock.advance(20 * 60_000); await t.run(); };
+const updatedFor = (t: Awaited<ReturnType<typeof setupCycle>>, id: string) => t.got.filter((e) => e.type === "issue.updated" && (e.data as any).issue.id === id);
+
+test("pr status refresh: a review on GitHub reaches the hub without the issue changing", async () => {
+  const t = await setupCycle();
+  t.fake.setPrOnGitHub(8, { ...PR }); t.fake.editOnGitHub(8, { title: "Touched" });
+  await t.run(); // the issue pull brings the PR in
+  expect(t.store.getIssue("8")!.prs[0]).toMatchObject({ id: "PR_1", state: "OPEN" });
+  await drain(t);
+  t.got.length = 0; t.fake.calls = [];
+  t.fake.setPrOnGitHub(8, { ...PR, review: "APPROVED", reviewsOnHead: 1, reviewers: ["jma"] });
+  await t.run();
+  expect(statusCalls(t)).toHaveLength(1);
+  expect(statusCalls(t)[0]!.args).toEqual(["PR_1"]);
+  expect(t.store.getIssue("8")!.prs[0]).toMatchObject({ review: "APPROVED", reviewsOnHead: 1 });
+  expect(updatedFor(t, "8")).toHaveLength(1);
+  expect(t.logs).toContainEqual({ dir: "pull", issue: "8", field: "prs" });
+  t.got.length = 0; t.fake.calls = [];
+  await t.run(); // nothing changed: one call, no event
+  expect(statusCalls(t)).toHaveLength(1);
+  expect(updatedFor(t, "8")).toHaveLength(0);
+});
+
+test("pr status refresh: merged PRs are read once more and then left alone; no open PR means no call", async () => {
+  const t = await setupCycle();
+  await t.run(); expect(statusCalls(t)).toHaveLength(0);
+  t.fake.setPrOnGitHub(8, { ...PR }); t.fake.editOnGitHub(8, { title: "Touched" }); await t.run(); await drain(t);
+  t.fake.setPrOnGitHub(8, { ...PR, state: "MERGED" }); t.fake.calls = []; await t.run();
+  expect(statusCalls(t)).toHaveLength(1);
+  expect(t.store.getIssue("8")!.prs[0]!.state).toBe("MERGED");
+  t.fake.calls = []; await t.run();
+  expect(statusCalls(t)).toHaveLength(0);
+});
+
+test("pr status refresh: a transient failure pauses the cycle like the other pull errors", async () => {
+  const t = await setupCycle();
+  t.fake.setPrOnGitHub(8, { ...PR }); t.fake.editOnGitHub(8, { title: "Touched" }); await t.run(); await drain(t);
+  t.fake.failNext("pullStatus", "network");
+  const r = await t.run();
+  expect(r.paused).toBe("unreachable");
+});
+
+test("pr status refresh: a PR change seen by the issue pull itself is published", async () => {
+  const t = await setupCycle();
+  t.fake.setPrOnGitHub(8, { ...PR }); t.fake.editOnGitHub(8, { title: "Touched" }); await t.run();
+  t.got.length = 0;
+  t.fake.setPrOnGitHub(8, { ...PR, checks: { passed: 1, failed: 1, running: 0, total: 2 } });
+  await t.run(); // 8 is still in the search window, so it is detailed, not refreshed
+  expect(statusCalls(t)).toHaveLength(0);
+  expect(t.store.getIssue("8")!.prs[0]!.checks).toEqual({ passed: 1, failed: 1, running: 0, total: 2 });
+  expect(updatedFor(t, "8")).toHaveLength(1);
 });

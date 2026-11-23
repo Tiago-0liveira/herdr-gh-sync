@@ -6,6 +6,7 @@ import { M, Q, operationName } from "./queries.ts";
 
 const ENDPOINT = "https://api.github.com/graphql";
 const DETAILS_PAGE = 10;
+const PULL_STATUS_PAGE = 50;
 const RATE_CACHE_MS = 10 * 60_000;
 
 export interface GraphQLOptions { token: string; repo: string; repoId: string; projectId: string; fetch?: typeof fetch }
@@ -125,6 +126,15 @@ export class GraphQLGitHub implements GitHubClient {
     for (let i = 0; i < nodeIds.length; i += DETAILS_PAGE) {
       const d = await this.gql(Q.Details, { ids: nodeIds.slice(i, i + DETAILS_PAGE) });
       for (const n of d.nodes ?? []) if (n?.id) out.push(this.parseIssue(n));
+    }
+    return out;
+  }
+
+  async pullStatus(ids: string[]): Promise<GhPr[]> {
+    const out: GhPr[] = [];
+    for (let i = 0; i < ids.length; i += PULL_STATUS_PAGE) {
+      const d = await this.gql(Q.PullStatus, { ids: ids.slice(i, i + PULL_STATUS_PAGE) });
+      for (const n of d.nodes ?? []) if (n?.id && n.number != null) out.push(parsePr(n));
     }
     return out;
   }

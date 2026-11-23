@@ -1,7 +1,7 @@
 import seed from "../fixtures/github/sandbox-seed.json";
 import repoMetaFx from "../fixtures/github/RepoMeta.json";
 import type { GitHubClient, ItemRef, RateLimit, RepoMeta } from "../../src/sync/github.ts";
-import type { FieldMap, FieldName, GhComment, GhIssue, Json, Link, ProjectFieldDef, RepoLabel } from "../../src/shared/types.ts";
+import type { FieldMap, FieldName, GhComment, GhIssue, GhPr, Json, Link, ProjectFieldDef, RepoLabel } from "../../src/shared/types.ts";
 import { ISSUE_FIELDS, PROJECT_FIELDS } from "../../src/shared/types.ts";
 import { GitHubError } from "../../src/shared/errors.ts";
 import { FakeClock } from "./clock.ts";
@@ -118,6 +118,12 @@ export class FakeGitHub implements GitHubClient {
     this.issues.set(i.nodeId, i);
     return this.snapshot(i);
   }
+  /** A PR linked to an issue changes on GitHub (a review, a check). Replaces or adds by number; the issue's updatedAt stays. */
+  setPrOnGitHub(issueNumber: number, pr: GhPr) {
+    const i = this.raw(issueNumber);
+    const at = i.prs.findIndex((p) => p.number === pr.number);
+    if (at >= 0) i.prs[at] = clone(pr); else i.prs.push(clone(pr));
+  }
   readdToProject(number: number) { const i = this.raw(number); i.itemId = `PVTI_re${this.nextItem++}`; this.touch(i); }
   setOptions(field: string, names: string[]) {
     const f = this.fields.find((x) => x.name === field)!;
@@ -205,6 +211,15 @@ export class FakeGitHub implements GitHubClient {
       s.commentsEndCursor = s.comments.length > 100 ? "100" : null;
       s.comments = s.comments.slice(0, 100);
       out.push(s);
+    }
+    return out;
+  }
+
+  async pullStatus(ids: string[]): Promise<GhPr[]> {
+    await this.call("pullStatus", ids, Math.max(1, Math.ceil(ids.length / 50)), false);
+    const out: GhPr[] = [];
+    for (const id of ids) {
+      for (const i of this.issues.values()) { const p = i.prs.find((x) => x.id === id); if (p) { out.push(clone(p)); break; } }
     }
     return out;
   }

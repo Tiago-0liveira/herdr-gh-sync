@@ -1,4 +1,4 @@
-import type { FieldMap, FieldName, GhComment, GhIssue, Json, Link, ProjectFieldDef, RepoLabel } from "../shared/types.ts";
+import type { FieldMap, FieldName, GhComment, GhIssue, GhPr, Json, Link, ProjectFieldDef, RepoLabel } from "../shared/types.ts";
 
 export type { GhComment, GhIssue, ProjectFieldDef };
 
@@ -20,6 +20,8 @@ export interface GitHubClient {
   listItems(opts: { query?: string; after?: string | null }): Promise<{ items: ItemRef[]; endCursor: string | null }>;
   searchIssues(sinceIso: string, after?: string | null): Promise<{ nodeIds: string[]; endCursor: string | null }>;
   issueDetails(nodeIds: string[]): Promise<GhIssue[]>;
+  /** Re-reads PRs by node id (chunks of 50); unknown ids are left out. */
+  pullStatus(ids: string[]): Promise<GhPr[]>;
   moreComments(nodeId: string, after: string): Promise<{ comments: GhComment[]; endCursor: string | null }>;
   recentIssues(n: number): Promise<{ nodeId: string; number: number; body: string; author: string }[]>;
   createIssue(i: { title: string; body: string }): Promise<{ nodeId: string; number: number }>;

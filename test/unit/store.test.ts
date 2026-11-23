@@ -270,3 +270,17 @@ test("timeline leaves out the fields a hub-born issue was created with", () => {
   t += 60_000; s.editIssue(i.id, { Status: "Done" }, "jma", i.version);
   expect(s.timeline(i.id).map((e) => [e.by, e.field, e.from, e.to])).toEqual([["jma", "Status", "Ready", "Done"]]);
 });
+
+test("setPrs reports a change only when the stored list differs; openPrs lists open PRs with an id on live issues", () => {
+  const s = seeded();
+  s.upsertFromGitHub(ghIssue(13), { asBase: true });
+  s.upsertFromGitHub(ghIssue(14), { asBase: true });
+  const open = { id: "PR_a", number: 1, url: "u", title: "t", state: "OPEN" as const };
+  expect(s.setPrs("12", [open, { number: 2, url: "u", title: "t", state: "OPEN" }])).toBe(true);
+  expect(s.setPrs("12", [open, { number: 2, url: "u", title: "t", state: "OPEN" }])).toBe(false);
+  expect(s.setPrs("12", [{ ...open, review: "APPROVED" }, { number: 2, url: "u", title: "t", state: "OPEN" }])).toBe(true);
+  s.setPrs("13", [{ id: "PR_m", number: 3, url: "u", title: "t", state: "MERGED" }]);
+  s.setPrs("14", [{ id: "PR_g", number: 4, url: "u", title: "t", state: "OPEN" }]);
+  s.markGone("14", "deleted");
+  expect(s.openPrs()).toEqual([{ issue: "12", prs: [{ ...open, review: "APPROVED" }, { number: 2, url: "u", title: "t", state: "OPEN" }] }]);
+});

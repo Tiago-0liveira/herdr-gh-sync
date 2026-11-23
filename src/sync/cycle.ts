@@ -113,6 +113,7 @@ export async function runCycle(deps: CycleDeps, opts: { force?: boolean; dryRun?
       }
     }
     if (labelsStale(store, snaps)) saveRepoMeta(store, await gh.repoMeta());
+    await refreshOpenPrs(deps, detailed, publish, log);
     store.meta.set("lastItemsPull", startedAt);
     store.meta.set("lastSearchPull", startedAt);
   } catch (e) {
@@ -275,9 +276,12 @@ export function pullOne(deps: Pick<CycleDeps, "store" | "hubLogin">, s: GhIssue,
     return null;
   }
   const id = hub.id;
+  const prsBefore = JSON.stringify(hub.prs);
   store.upsertFromGitHub(s, { asBase: false });
   const d = diffFor(store, id, s);
-  let changed = false;
+  // A PR's state, review or checks can change with nothing else on the issue: that alone is worth an update.
+  let changed = JSON.stringify(s.prs) !== prsBefore;
+  if (changed) log({ dir: "pull", issue: id, field: "prs" });
   if (Object.keys(d.pull).length) {
     store.applyPull(id, d.pull);
     for (const f of Object.keys(d.pull)) log({ dir: "pull", issue: id, field: f, value: d.pull[f as FieldName] });
@@ -303,6 +307,25 @@ export function pullOne(deps: Pick<CycleDeps, "store" | "hubLogin">, s: GhIssue,
   }
   if (changed) { report.pulled++; publish("issue.updated", id); }
   return id;
+}
+
+/**
+ * Reviews and checks change without touching the issue, so the incremental pull misses them: re-read every
+ * open linked PR of the issues this cycle did not detail, in one batched call, and publish only on a change.
+ */
+async function refreshOpenPrs(deps: Pick<CycleDeps, "store" | "gh">, detailed: Map<string, GhIssue>, publish: (t: "issue.updated", id: string) => void, log: (l: Record<string, unknown>) => void) {
+  const { store, gh } = deps;
+  const open = store.openPrs().filter((o) => !detailed.has(o.issue));
+  const ids = [...new Set(open.flatMap((o) => o.prs.filter((p) => p.state === "OPEN" && p.id).map((p) => p.id!)))];
+  if (!ids.length) return;
+  const fresh = new Map((await gh.pullStatus(ids)).filter((p) => p.id).map((p) => [p.id!, p]));
+  for (const o of open) {
+    const next = o.prs.map((p) => (p.id && fresh.has(p.id) ? fresh.get(p.id)! : p));
+    if (store.setPrs(o.issue, next)) {
+      log({ dir: "pull", issue: o.issue, field: "prs" });
+      publish("issue.updated", o.issue);
+    }
+  }
 }
 
 function keys(ls: Link[]) { return ls.map(canonLink).map(linkKey).sort().join("|"); }

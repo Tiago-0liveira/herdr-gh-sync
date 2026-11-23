@@ -49,6 +49,7 @@ export class ScopedGitHub implements GitHubClient {
       return false;
     });
   }
+  pullStatus(ids: string[]) { return this.inner.pullStatus(ids); }
   moreComments(nodeId: string, after: string) { return this.inner.moreComments(nodeId, after); }
   recentIssues(n: number) { return this.inner.recentIssues(n); }
   createIssue(i: { title: string; body: string }) { return this.inner.createIssue(i); }

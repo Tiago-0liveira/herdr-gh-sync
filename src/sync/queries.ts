@@ -70,6 +70,7 @@ export const Q = {
     nodes { ... on Issue { id number updatedAt } } } }`,
   Details: `query Details($ids: [ID!]!) { ${RATE} nodes(ids: $ids) { ... on Issue { ...HubIssue } } }
 ${ISSUE_FRAGMENT}`,
+  PullStatus: `query PullStatus($ids: [ID!]!) { ${RATE} nodes(ids: $ids) { ... on PullRequest { ${PR_FIELDS} } } }`,
   MoreComments: `query MoreComments($id: ID!, $after: String) { ${RATE}
   node(id: $id) { ... on Issue { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
     nodes { databaseId id author { login } body createdAt updatedAt } } } } }`,
