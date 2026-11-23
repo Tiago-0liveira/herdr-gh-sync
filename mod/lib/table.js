@@ -120,3 +120,12 @@ export function tableKey(rows, sel, action) {
 /** The saved per-person choice: "table" (default) or "board". */
 export const boardViewOf = (saved) => (saved === "board" ? "board" : "table");
 export const nextBoardView = (v) => (v === "board" ? "table" : "board");
+
+/** The Agent cell's step count width (mono "10/11"). */
+export const AGENT_COUNT_W = 34;
+/** The Agent cell's bar: 48 px after agent icons, 66 px alone (v2.5); compact, what is left of the column after the
+ *  cell's padding (10 + 10), the count and the gap, so the v2.5 fallback fits 88 px. */
+export function agentBarWidth(col, hasIcons) {
+  if (col.mode === "compact") return Math.max(12, Math.min(36, col.width - 20 - AGENT_COUNT_W - 6));
+  return hasIcons ? 48 : 66;
+}

@@ -250,3 +250,12 @@ test("orders by local through the table", async () => {
   const v = tableView(list, META, { width: 1400, sort: parseSort("local:desc"), localOf: (i) => loc[i.id] });
   expect(v.rows.map((r) => r.key)).toEqual(["2", "1", "3"]);
 });
+
+test("the compact Agent cell's bar fits its 88 px with the count", async () => {
+  const { agentBarWidth, AGENT_COUNT_W } = await import("../../mod/lib/table.js");
+  const w = agentBarWidth({ width: 88, mode: "compact" }, false);
+  expect(20 + AGENT_COUNT_W + 6 + w).toBeLessThanOrEqual(88); // cell px10 × 2, the count, the gap, the bar
+  expect(w).toBeGreaterThanOrEqual(12);
+  expect(agentBarWidth({ width: 240, mode: "full" }, true)).toBe(48);
+  expect(agentBarWidth({ width: 240, mode: "full" }, false)).toBe(66);
+});

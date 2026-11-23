@@ -4,6 +4,7 @@ import { alpha } from "../lib/tokens.js";
 import { localCell } from "../lib/local.js";
 import { prCell } from "../lib/pr.js";
 import { agentStack } from "../lib/issue-agents.js";
+import { agentBarWidth, AGENT_COUNT_W } from "../lib/table.js";
 import { div, h_flex, v_flex, icon, svg, iconPath, avatar, idText, segments, syncGlyph, workerChip, tone, agentIcon, openButton } from "./kit.js";
 
 const HEAD_H = 32, ROW_H = 36, FOOT_H = 36; // the footer is a virtual-list item, so it shares the row height
@@ -162,8 +163,8 @@ function agentCell(s, col, r, o) {
   if (stack && compact) return icons;
   if (!run) return icons;
   const count = run.total ? `${run.index}/${run.total}` : "";
-  return [...icons, mono(s, div().min_w(stack ? 0 : 34).flex_none().whitespace_nowrap().text_size(s.ts(11.5)).text_color(s.r.textMuted).child(count)),
-    segments(s, run.segs, 4, { width: compact ? 36 : stack ? 48 : 66 }),
+  return [...icons, mono(s, div().min_w(stack ? 0 : AGENT_COUNT_W).flex_none().whitespace_nowrap().text_size(s.ts(11.5)).text_color(s.r.textMuted).child(count)),
+    segments(s, run.segs, 4, { width: agentBarWidth(col, !!stack) }),
     ...(compact ? [] : [div().min_w(0).flex_1().truncate().text_size(s.ts(12)).text_color(s.r.text).child(run.label || (run.live ? "" : "claimed"))])];
 }
 
