@@ -5,7 +5,7 @@ import { settings, shared, setShared, layout, checking } from "herdr";
 import { boardBody, boardHeaderView, boardHeadsUpdate, titleBarShown, HEADS_KEY } from "./lib/board-tab.js";
 import { tableView, tableKey, toggleFold, boardViewOf, nextBoardView } from "./lib/table.js";
 import { syncTooltip } from "./lib/format.js";
-import { localTooltip } from "./lib/local.js";
+import { localTooltip, baseTip } from "./lib/local.js";
 import { prTooltip } from "./lib/pr.js";
 import { stackTooltip } from "./lib/issue-agents.js";
 import { table, viewSwitch, HANDLE_W } from "./ui/table.js";
@@ -99,7 +99,7 @@ export const boardTab = {
       onAgents: (id, e, cx) => this.openIssueAgents?.(this.model.issue(id)),
       agentsTip: (r) => stackTooltip(r.agents), localTip: (r) => localTooltip(r.local, runs.local, Date.now()),
       prTip: (r) => { const i = this.model.issue(r.key); return i?.prs?.[0] ? prTooltip(i.prs[0], Date.now()) : ""; },
-      headTip: (id) => (id === "local" && runs.local?.noCheckout ? `Open ${String(this.model.meta?.repo ?? "").split("/").pop() || "the project"} in Herdr to see local changes` : null),
+      headTip: (id) => (id !== "local" ? null : runs.local?.noCheckout ? `Open ${String(this.model.meta?.repo ?? "").split("/").pop() || "the project"} in Herdr to see local changes` : baseTip(runs.local)),
     });
   },
 

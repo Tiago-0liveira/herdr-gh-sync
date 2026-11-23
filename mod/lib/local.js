@@ -25,6 +25,7 @@ export function parseWorktrees(text) {
   for (const l of String(text ?? "").split("\n")) {
     if (l.startsWith("worktree ")) { cur = { path: l.slice(9), branch: null }; out.push(cur); }
     else if (cur && l.startsWith("branch ")) { const ref = l.slice(7); cur.branch = ref.startsWith("refs/heads/") ? ref.slice(11) : ref; }
+    else if (cur && (l === "prunable" || l.startsWith("prunable "))) cur.prunable = true; // its folder is gone
   }
   return out;
 }
@@ -158,6 +159,23 @@ export function localSortValue(local) {
 
 const old = (t, now) => t == null || now - t >= FETCH_MS;
 
+/** Only a base that resolved and is a remote-tracking ref (refs/remotes/<base>) is ever fetched. */
+export function canFetch(snapshot) {
+  return !!snapshot && !snapshot.noBase && !!snapshot.remoteBase && !!fetchArgv(snapshot.main ?? "/", snapshot.base);
+}
+
+/** The Local header's tooltip when the base branch can't be found, else null. */
+export function baseTip(snapshot) {
+  return snapshot?.noBase ? `Can't find the base branch (${snapshot.base}). Set launch.base in Settings › Start.` : null;
+}
+
+/** The checkout's folders (the main worktree and every live linked one), from the shared value whatever its age:
+ *  paths don't go stale the way counts do. issueAgents matches "other" agents' folders against them. */
+export function localRoots(value) {
+  const r = value?.snapshot?.roots;
+  return Array.isArray(r) ? r.filter((x) => typeof x === "string" && x) : [];
+}
+
 /** A fetch is due when the switch is on, none is running, and both the last fetch and the last try are 5 min old. */
 export function fetchDue({ now, fetchedAt, lastTryAt, running, enabled }) {
   return !!enabled && !running && old(fetchedAt, now) && old(lastTryAt, now);
@@ -188,3 +206,59 @@ export function localFromShared(value, now) {
   if (!Number.isFinite(value.at) || now - value.at >= LOCAL_FRESH_MS) return null;
   return s;
 }
+
+// ---------------------------------------------------------------- scheduling across copies
+
+/** A copy skips its read when another one published a snapshot this recently (reads are read-only and cheap). */
+export const READ_SKIP_MS = READ_MS - 2000;
+/** An unchanged snapshot is republished only this often, so readers can tell the key is alive. */
+export const LOCAL_HEARTBEAT_MS = 45000;
+
+const maxOf = (...xs) => { const v = xs.filter((x) => Number.isFinite(x)); return v.length ? Math.max(...v) : null; };
+
+/**
+ * The snapshot this copy publishes: its read, with the newest fetch-try time any copy has recorded (never an older
+ * one) and the fetch outcome: mine.fetchFailed when this copy just fetched, else the shared failure, which clears once
+ * FETCH_HEAD is newer than the last try (someone fetched since).
+ */
+export function localValue(snapshot, prev, mine = {}) {
+  const p = prev?.snapshot ?? null;
+  const fetchTryAt = maxOf(snapshot.fetchTryAt, p?.fetchTryAt, mine.tryAt);
+  const failed = typeof mine.fetchFailed === "boolean" ? mine.fetchFailed
+    : !!(p?.fetchFailed && fetchTryAt != null && !(snapshot.fetchedAt != null && snapshot.fetchedAt >= fetchTryAt));
+  return { ...snapshot, fetchTryAt, fetchFailed: failed };
+}
+
+const body = (s) => { if (!s) return null; const { at, ...rest } = s; return JSON.stringify(rest); };
+
+/** Publish when the content changed, or the shared copy is 45 s old (the runs heartbeat pattern). */
+export function localPublishNeeded(prev, next, now) {
+  const p = prev?.snapshot ?? null;
+  if (!p || !Number.isFinite(prev.at)) return true;
+  if (body(p) !== body(next)) return true;
+  return now - prev.at >= LOCAL_HEARTBEAT_MS;
+}
+
+/**
+ * The reader's next step. Without a snapshot: "read", or "skip" when a read is running in this copy or another copy
+ * published under 13 s ago (force: Start just returned). With the snapshot just read: "fetch" (with the try time to
+ * publish before fetching) when a fetch is due by the newest shared try time and nothing is fetching here; else
+ * "publish" (with the value) when localPublishNeeded; else "skip".
+ */
+export function localNext({ now, prev, mine = {}, snapshot = null, enabled = false, canFetch = false, force = false }) {
+  if (!snapshot) {
+    if (mine.reading) return { kind: "skip" };
+    const at = prev?.snapshot && Number.isFinite(prev.at) ? prev.at : null;
+    if (!force && at != null && now - at < READ_SKIP_MS) return { kind: "skip" };
+    return { kind: "read" };
+  }
+  const lastTryAt = maxOf(prev?.snapshot?.fetchTryAt, mine.tryAt, snapshot.fetchTryAt);
+  if (canFetch && fetchDue({ now, fetchedAt: snapshot.fetchedAt, lastTryAt, running: !!mine.fetching, enabled })) return { kind: "fetch", tryAt: now };
+  const value = localValue(snapshot, prev, mine);
+  return localPublishNeeded(prev, value, now) ? { kind: "publish", value } : { kind: "skip" };
+}
+
+/** The checkout lookup's cache: only a found folder is kept (5 min), so a Space opened later is seen on the next read. */
+export const CHECKOUT_MS = 300000;
+export function checkoutCache(folder, now) { return folder ? { folder, at: now } : null; }
+export function cachedCheckout(cache, now) { return cache && now - cache.at < CHECKOUT_MS ? cache.folder : null; }

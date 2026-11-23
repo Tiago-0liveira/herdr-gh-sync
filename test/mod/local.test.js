@@ -134,6 +134,7 @@ const ANSWERS = {
   [`git ${ARGV.worktrees(M).join(" ")}`]: WORKTREES,
   [`git ${ARGV.refs(M).join(" ")}`]: "main\t1700000000\n10-cli-parse-arguments\t1700000600\n12-other\t1700000300\n33-skip\t1\n",
   [`git ${ARGV.commonDir(M).join(" ")}`]: "/r/.git\n",
+  [`git ${ARGV.remoteRef(M, "origin/main").join(" ")}`]: "abc\n",
   ["stat -f %m /r/.git/FETCH_HEAD"]: "1700000900\n",
   [`git ${ARGV.count(M, "origin/main", "10-cli-parse-arguments").join(" ")}`]: "0\t1\n",
   [`git ${ARGV.count(M, "origin/main", "12-other").join(" ")}`]: "3\t0\n",
@@ -163,7 +164,8 @@ test("reads only", async () => {
     expect(c.args.join(" ")).not.toContain("33-skip");
   }
   expect(s).toEqual({
-    at: 5, base: "origin/main", fetchedAt: 1700000900000, fetchFailed: false,
+    at: 5, base: "origin/main", fetchedAt: 1700000900000, fetchFailed: false, main: "/r", remoteBase: true,
+    roots: ["/r", "/r/worktrees/10-cli", "/r/worktrees/detached"],
     byIssue: {
       10: [{ name: "10-cli-parse-arguments", path: "/r/worktrees/10-cli", committedAt: 1700000600000, ahead: 1, behind: 0, tree: { files: 3, untracked: 1, modified: 2, added: 42, removed: 7 } }],
       12: [{ name: "12-other", path: null, committedAt: 1700000300000, ahead: 0, behind: 3, tree: null }],
@@ -232,4 +234,129 @@ test("development line", () => {
   expect(L.localLine(local({}), "main")).toBe("No uncommitted changes · 1 ahead, 0 behind main");
   expect(L.localLine(local({ path: null, tree: null }), "upstream/dev")).toBe("Not checked out · 1 ahead, 0 behind dev");
   expect(L.localLine(null, "main")).toBe("");
+});
+
+// ---------------------------------------------------------------- scheduling across copies (review fix 4)
+
+const snapAt = (at, o = {}) => ({ at, base: "origin/main", fetchedAt: null, fetchFailed: false, fetchTryAt: null, byIssue: { 10: [br({})] }, ...o });
+
+test("schedule: read unless one is running here or another copy read under 13 s ago", () => {
+  const now = 1_000_000;
+  expect(L.localNext({ now, prev: null, mine: {} }).kind).toBe("read");
+  expect(L.localNext({ now, prev: null, mine: { reading: true } }).kind).toBe("skip");
+  expect(L.localNext({ now, prev: L.localToShared(snapAt(now - 5000)), mine: {} }).kind).toBe("skip");
+  expect(L.localNext({ now, prev: L.localToShared(snapAt(now - 5000)), mine: {}, force: true }).kind).toBe("read");
+  expect(L.localNext({ now, prev: L.localToShared(snapAt(now - 14000)), mine: {} }).kind).toBe("read");
+});
+
+test("schedule: a second copy doesn't fetch while the first one's try is under 5 minutes old", () => {
+  const now = 10_000_000;
+  const first = L.localNext({ now, prev: null, mine: {}, snapshot: snapAt(now), enabled: true, canFetch: true });
+  expect(first.kind).toBe("fetch");
+  expect(first.tryAt).toBe(now);
+  // The first copy published its try before fetching; the second copy reads that.
+  const prev = L.localToShared(L.localValue(snapAt(now), null, { tryAt: first.tryAt }));
+  expect(prev.snapshot.fetchTryAt).toBe(now);
+  expect(L.localNext({ now: now + 60_000, prev, mine: {}, snapshot: snapAt(now + 60_000), enabled: true, canFetch: true }).kind).not.toBe("fetch");
+  expect(L.localNext({ now: now + 300_000, prev, mine: {}, snapshot: snapAt(now + 300_000), enabled: true, canFetch: true }).kind).toBe("fetch");
+  expect(L.localNext({ now, prev: null, mine: { fetching: true }, snapshot: snapAt(now), enabled: true, canFetch: true }).kind).not.toBe("fetch");
+  expect(L.localNext({ now, prev: null, mine: {}, snapshot: snapAt(now), enabled: true, canFetch: false }).kind).not.toBe("fetch");
+  expect(L.localNext({ now, prev: null, mine: {}, snapshot: snapAt(now), enabled: false, canFetch: true }).kind).not.toBe("fetch");
+});
+
+test("schedule: the try time never moves backwards", () => {
+  const prev = L.localToShared(snapAt(100, { fetchTryAt: 5000 }));
+  expect(L.localValue(snapAt(200), prev, { tryAt: 3000 }).fetchTryAt).toBe(5000);
+  expect(L.localValue(snapAt(200), prev, { tryAt: 9000 }).fetchTryAt).toBe(9000);
+  expect(L.localValue(snapAt(200, { fetchTryAt: 7000 }), prev, {}).fetchTryAt).toBe(7000);
+  expect(L.localValue(snapAt(200), null, {}).fetchTryAt).toBeNull();
+});
+
+test("schedule: an unchanged snapshot under 45 s old is not republished", () => {
+  const now = 1_000_000;
+  const prev = L.localToShared(snapAt(now - 20_000));
+  expect(L.localPublishNeeded(prev, snapAt(now), now)).toBe(false);
+  expect(L.localPublishNeeded(prev, snapAt(now, { byIssue: {} }), now)).toBe(true);
+  expect(L.localPublishNeeded(L.localToShared(snapAt(now - 45_000)), snapAt(now), now)).toBe(true);
+  expect(L.localPublishNeeded(null, snapAt(now), now)).toBe(true);
+  const step = L.localNext({ now, prev, mine: {}, snapshot: snapAt(now), enabled: false, canFetch: true });
+  expect(step.kind).toBe("skip");
+  expect(L.localNext({ now, prev, mine: {}, snapshot: snapAt(now, { byIssue: {} }), enabled: false, canFetch: true })).toMatchObject({ kind: "publish" });
+});
+
+// ---------------------------------------------------------------- base, main worktree, prunable (review fixes 5, 9, 16)
+
+test("a checkout without origin/HEAD falls back to origin/main, then origin/master", async () => {
+  const noHead = { ...ANSWERS }; delete noHead[`git ${ARGV.base(M, "origin/HEAD").join(" ")}`];
+  noHead[`git ${ARGV.base(M, "origin/main").join(" ")}`] = "origin/main\n";
+  const s = await readLocal(fakeRun(noHead).run, M, "origin/HEAD", new Set([10]), { now: 0 });
+  expect(s.base).toBe("origin/main");
+  expect(s.byIssue[10]).toHaveLength(1);
+  const master = { ...noHead }; delete master[`git ${ARGV.base(M, "origin/main").join(" ")}`];
+  master[`git ${ARGV.base(M, "origin/master").join(" ")}`] = "origin/master\n";
+  master[`git ${ARGV.count(M, "origin/master", "10-cli-parse-arguments").join(" ")}`] = "2\t0\n";
+  expect((await readLocal(fakeRun(master).run, M, "origin/HEAD", new Set([10]), { now: 0 })).base).toBe("origin/master");
+});
+
+test("no base resolves: a noBase snapshot with no branches, and no fetch", async () => {
+  const none = { ...ANSWERS }; delete none[`git ${ARGV.base(M, "origin/HEAD").join(" ")}`];
+  const { run, calls } = fakeRun(none);
+  const s = await readLocal(run, M, "origin/HEAD", new Set([10]), { now: 0 });
+  expect(s).toMatchObject({ noBase: true, base: "origin/HEAD", byIssue: {} });
+  expect(calls.some((c) => c.args.includes("rev-list"))).toBe(false);
+  const custom = { ...ANSWERS }; delete custom[`git ${ARGV.base(M, "origin/HEAD").join(" ")}`];
+  expect((await readLocal(fakeRun(custom).run, M, "upstream/dev", new Set([10]), { now: 0 })).noBase).toBe(true);
+  expect(L.localNext({ now: 1e9, prev: null, mine: {}, snapshot: s, enabled: true, canFetch: L.canFetch(s) }).kind).not.toBe("fetch");
+  expect(L.baseTip(s)).toBe("Can't find the base branch (origin/HEAD). Set launch.base in Settings › Start.");
+  expect(L.baseTip({ ...s, noBase: false })).toBeNull();
+});
+
+test("only a remote-tracking base is fetched", async () => {
+  const s = await readLocal(fakeRun(ANSWERS).run, M, "origin/HEAD", new Set([10]), { now: 0 });
+  expect(L.canFetch(s)).toBe(true);
+  const local = { ...ANSWERS, [`git ${ARGV.base(M, "release/1.0").join(" ")}`]: "release/1.0\n", [`git ${ARGV.count(M, "release/1.0", "10-cli-parse-arguments").join(" ")}`]: "0\t1\n" };
+  const r = await readLocal(fakeRun(local).run, M, "release/1.0", new Set([10]), { now: 0 });
+  expect(r.remoteBase).toBe(false);
+  expect(L.canFetch(r)).toBe(false);
+  expect(L.canFetch(null)).toBe(false);
+});
+
+test("a reader started in a linked worktree uses the main worktree", async () => {
+  const W = "/r/worktrees/10-cli";
+  const from = Object.fromEntries(Object.entries(ANSWERS).map(([k, v]) => [k.replace(`-C ${M} `, `-C ${W} `), v]));
+  from[`git ${ARGV.commonDir(W).join(" ")}`] = "/r/.git\n";
+  const s = await readLocal(fakeRun(from).run, W, "origin/HEAD", new Set([10]), { now: 0 });
+  expect(s.main).toBe("/r");
+  expect(s.fetchedAt).toBe(1700000900000); // the main worktree's FETCH_HEAD, in the common git dir
+  const calls = [];
+  await fetchBase(async (c, a, o) => { calls.push(a); return { code: 0 }; }, s.main, s.base);
+  expect(calls[0]).toContain("/r");
+  expect(calls[0]).not.toContain(W);
+});
+
+test("a worktree whose folder is gone shows its branch as not checked out", async () => {
+  expect(L.parseWorktrees("worktree /r\nHEAD a\nbranch refs/heads/main\n\nworktree /gone\nHEAD b\nbranch refs/heads/10-x\nprunable gitdir file points to non-existent location\n")).toEqual([
+    { path: "/r", branch: "main" }, { path: "/gone", branch: "10-x", prunable: true },
+  ]);
+  const gone = { ...ANSWERS, [`git ${ARGV.worktrees(M).join(" ")}`]: WORKTREES.replace("branch refs/heads/10-cli-parse-arguments", "branch refs/heads/10-cli-parse-arguments\nprunable gitdir file points to non-existent location") };
+  const s = await readLocal(fakeRun(gone).run, M, "origin/HEAD", new Set([10]), { now: 0 });
+  expect(s.byIssue[10][0]).toMatchObject({ path: null, tree: null });
+  expect(L.localFor({ number: 10 }, s).kind).toBe("branch");
+  expect(s.roots).not.toContain("/r/worktrees/10-cli");
+});
+
+test("roots stay readable when the snapshot is stale", () => {
+  const v = L.localToShared(snapAt(0, { roots: ["/r", "/r/wt/10"] }));
+  expect(L.localFromShared(v, 10_000_000)).toBeNull();
+  expect(L.localRoots(v)).toEqual(["/r", "/r/wt/10"]);
+  expect(L.localRoots(null)).toEqual([]);
+  expect(L.localRoots({ snapshot: { roots: "x" } })).toEqual([]);
+});
+
+test("only a found checkout is cached, for 5 minutes", () => {
+  expect(L.checkoutCache(null, 1000)).toBeNull(); // "none found" is never remembered
+  const c = L.checkoutCache("/r", 1000);
+  expect(L.cachedCheckout(c, 1000 + 299_999)).toBe("/r");
+  expect(L.cachedCheckout(c, 1000 + 300_000)).toBeNull();
+  expect(L.cachedCheckout(null, 0)).toBeNull();
 });
