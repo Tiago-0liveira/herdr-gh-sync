@@ -147,3 +147,21 @@ export function ownBoardTab(f, panes, registry) {
   if (inTab.length !== 1 || inTab[0].mod !== BOARD_TAB.mod || inTab[0].terminal != null) return null;
   return { tab: f.tab, registry: registry?.[f.space] === f.tab ? null : { ...(registry ?? {}), [f.space]: f.tab } };
 }
+
+const shownTab = (spaces, tabId) => (spaces ?? []).some((sp) => sp.active && (sp.tabs ?? []).some((t) => t.id === tabId && t.active));
+
+/**
+ * Is this copy on screen, from Herdr's own state (spec 2026-11-23 §1 "never while hidden")? Every copy re-renders on
+ * setShared, so "rendered lately" is no signal. board: its tab is the active tab of the active Space; main (the panel):
+ * the right panel is shown and panel-body shows the Issues child; split: one of this mod's non-board panes is in the
+ * active tab of the active Space (a split copy can't tell which pane is its own). null: not known (no tab id, no layout).
+ */
+export function copyShown(role, { spaces = [], layout = null, boardTabId = null, boardTabs = [], panes = [] } = {}) {
+  if (role === "board") return boardTabId ? shownTab(spaces, boardTabId) : null;
+  if (role === "main") { if (!layout) return null; const p = panelState(layout); return p.panelShown && p.active === PANEL_CHILD; }
+  if (role === "split") {
+    const skip = new Set([...(boardTabs ?? []), ...(boardTabId ? [boardTabId] : [])]);
+    return (panes ?? []).some((p) => p?.mod === "herdr-gh-sync" && !skip.has(p.tab) && shownTab(spaces, p.tab));
+  }
+  return false;
+}

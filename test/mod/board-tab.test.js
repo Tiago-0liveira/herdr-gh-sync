@@ -129,3 +129,25 @@ test("buttonStatus adds blocked agents to the hub's needs-you ids once each; the
   expect(buttonStatus({ cfg: {}, meta: { me: { needsYou: ["3"] } }, sync: null }, { blocked: ["3", "24"] }).needsYou).toBe(2);
   expect(buttonStatus({ cfg: {}, meta: { me: { needsYou: ["3"] } }, sync: null }, { blocked: ["24"], badge: "nothing" }).needsYou).toBe(0);
 });
+
+test("copyShown: each copy decides from Herdr's own state", async () => {
+  const { copyShown } = await import("../../mod/lib/board-tab.js");
+  const tab = (id, active) => ({ id, active });
+  const spaces = [{ id: "s1", active: true, tabs: [tab("t1", true), tab("t2", false)] }, { id: "s2", active: false, tabs: [tab("t3", true)] }];
+  const lay = (hidden, active) => ({ id: "root", children: [{ id: "panel", hidden, children: [{ id: "panel-body", active, children: [] }] }] });
+  // Board tab: its tab is the active tab of the active Space.
+  expect(copyShown("board", { spaces, boardTabId: "t1" })).toBe(true);
+  expect(copyShown("board", { spaces, boardTabId: "t2" })).toBe(false); // not the shown tab
+  expect(copyShown("board", { spaces, boardTabId: "t3" })).toBe(false); // shown tab of a Space that isn't shown
+  expect(copyShown("board", { spaces, boardTabId: null })).toBeNull(); // unknown: the caller falls back
+  // Panel: the right panel is shown and panel-body shows issues.
+  expect(copyShown("main", { layout: lay(false, "issues") })).toBe(true);
+  expect(copyShown("main", { layout: lay(true, "issues") })).toBe(false);
+  expect(copyShown("main", { layout: lay(false, "files") })).toBe(false);
+  expect(copyShown("main", { layout: null })).toBeNull();
+  // Split: one of this mod's split panes sits in the shown tab.
+  const panes = [{ pane: "p1", terminal: null, mod: "herdr-gh-sync", tab: "t2" }, { pane: "p2", terminal: "x", tab: "t1" }];
+  expect(copyShown("split", { spaces, panes, boardTabId: null })).toBe(false);
+  expect(copyShown("split", { spaces, panes: [...panes, { pane: "p3", terminal: null, mod: "herdr-gh-sync", tab: "t1" }] })).toBe(true);
+  expect(copyShown("split", { spaces, panes: [{ pane: "p4", terminal: null, mod: "herdr-gh-sync", tab: "t1" }], boardTabs: ["t1"] })).toBe(false); // that pane is the Board tab's
+});

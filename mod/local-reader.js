@@ -1,13 +1,15 @@
 // The Local column's git reader (spec 2026-11-23 §1), mixed into the Pane class like actions.js. It runs only from
 // spawns that afterRuns (or Start) starts, never from render; the rules are in ./lib/local.js and ./lib/local-read.js.
 // One read at a time per copy; copies share the snapshot through LOCAL_KEY, so a copy skips a read another one just made.
-import { exec, shared, setShared, checking, focused, panes, spaces } from "herdr";
+import { exec, shared, setShared, checking, focused, panes, spaces, layout } from "herdr";
+import { copyShown, BOARDS_KEY } from "./lib/board-tab.js";
 import { LOCAL_KEY, READ_MS, fetchDue, fetchArgv, localFromShared, localToShared } from "./lib/local.js";
 import { readLocal, fetchBase } from "./lib/local-read.js";
 import { startCandidates, isCheckoutOf } from "./lib/runs.js";
 import { parsePrefs, PREFS_KEY } from "./lib/settings.js";
 
-/** A shown copy renders at least every 60 s (the clock tick); past this, it is taken as hidden and the loop stops. */
+/** Only when Herdr's state can't say (a Board tab copy that hasn't found its tab yet, no layout): a copy that rendered
+ *  this recently counts as shown. Every copy re-renders on setShared, so this is a weak fallback, not the rule. */
 const SHOWN_MS = 90_000;
 /** How long the found checkout is trusted before it is looked up again. */
 const CHECKOUT_MS = 5 * 60_000;
@@ -20,15 +22,24 @@ export const localReader = {
     return this.role === "board" && this.nav.top().kind === "board" && this.boardViewKind?.() === "table";
   },
 
-  /** Called from afterRuns' spawn after a render: note that this copy is shown and wants Local, and keep one loop going. */
+  /** Is this copy on screen? Herdr's state decides (copyShown); the render-time fallback only where it can't. */
+  localShown() {
+    const reg = shared(BOARDS_KEY);
+    const v = copyShown(this.role, { spaces: spaces(), layout: layout(), panes: panes(), boardTabId: this.role === "board" ? this.boardTabId ?? null : null,
+      boardTabs: reg && typeof reg === "object" ? Object.values(reg).filter((x) => typeof x === "string") : [] });
+    return v ?? Date.now() - (this.localSeenAt ?? 0) < SHOWN_MS;
+  },
+
+  /** Called from afterRuns' spawn after a render: keep one loop going while this copy is shown and wants Local.
+   *  The loop re-checks both every pass and stops at once when either turns false. */
   localTick(cx) {
     if (!this.localWanted()) return;
     this.localSeenAt = Date.now();
-    if (this.localLoop) return;
+    if (this.localLoop || !this.localShown()) return;
     this.localLoop = true;
     cx.spawn(async (cx) => {
       try {
-        while (this.localWanted() && Date.now() - (this.localSeenAt ?? 0) < SHOWN_MS) {
+        while (this.localWanted() && this.localShown()) {
           await this.readLocalOnce(cx);
           await cx.sleep(READ_MS);
         }
