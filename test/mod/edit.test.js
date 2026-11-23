@@ -22,9 +22,9 @@ test("Priority, Size and Iteration are single-selects with a Clear row; Mileston
 });
 
 test("Assignees and Labels are multi-selects with search; assignees say who can be assigned", () => {
-  const a = pickerSpec("assignees", hubIssue(1, { fields: { assignees: ["jma"] } }), meta);
+  const a = pickerSpec("assignees", hubIssue(1, { fields: { assignees: ["alex"] } }), meta);
   expect(a).toMatchObject({ kind: "select", multi: true, search: true, footnote: "Only people with access to o/hgs-sandbox" });
-  expect(a.groups[0].options.find((o) => o.value === "jma")).toMatchObject({ on: true, avatar: "JM" });
+  expect(a.groups[0].options.find((o) => o.value === "alex")).toMatchObject({ on: true, avatar: "AL" });
   expect(pickerSpec("labels", hubIssue(1), meta)).toMatchObject({ multi: true, search: true });
 });
 

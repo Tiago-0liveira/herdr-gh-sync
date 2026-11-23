@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs"; import { tmpdir } from "node:os"; import 
 import { Store } from "../../src/store/store.ts";
 import { DEFAULT_STEPS, nextProgress } from "../../src/shared/agent-runs.ts";
 import { ghIssue } from "../fakes/factory.ts";
-const mk = () => { const s = new Store(":memory:", { now: () => new Date("2026-11-20T10:00:00Z") }); s.upsertFromGitHub(ghIssue(24, { assignees: ["Tiago-0liveira"] }), { asBase: true }); s.upsertFromGitHub(ghIssue(25, { assignees: ["jma"] }), { asBase: true }); return s; };
+const mk = () => { const s = new Store(":memory:", { now: () => new Date("2026-11-20T10:00:00Z") }); s.upsertFromGitHub(ghIssue(24, { assignees: ["Tiago-0liveira"] }), { asBase: true }); s.upsertFromGitHub(ghIssue(25, { assignees: ["alex"] }), { asBase: true }); return s; };
 const P = nextProgress(DEFAULT_STEPS, null, "implement", { at: "2026-11-20T10:00:00.000Z", by: "tiago/lead-24" });
 
 test("setProgress stores progress, bumps the version and writes history", () => {
@@ -25,7 +25,7 @@ test("with no scope every issue is listed; with a scope only assigned ones", () 
 test("view marks an out-of-scope issue gone, and a claimed one stays visible", () => {
   const s = mk(); s.meta.set("assignees", JSON.stringify(["Tiago-0liveira"]));
   expect(s.view(s.getIssue("25")!).gone).toBe("not assigned to Tiago-0liveira");
-  s.claim("25", { worker: "jma/lead-25", owner: "jma", since: "2026-11-20T10:00:00.000Z", host: null, terminal: null });
+  s.claim("25", { worker: "alex/lead-25", owner: "alex", since: "2026-11-20T10:00:00.000Z", host: null, terminal: null });
   expect(s.view(s.getIssue("25")!).gone).toBeUndefined();
   expect(s.isGone("25")).toBeNull(); // the real column is untouched
 });

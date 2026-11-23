@@ -2,7 +2,7 @@
 
 23 Nov 2026. Status: **waiting for the author's approval.** It builds on the Table view (pane-design.md §6a), table columns (`2026-11-20-table-columns-design.md`) and agent runs (`2026-11-20-agent-runs-design.md`), all on `pane-mod`.
 
-Visual design: canvas artboard `#artboard-V2TableDev` (https://claude.ai/artifact/DPzadWx9ZWaexxdyV2VdLU), "v2.6 · Table: local changes, PR state, open in browser, agents in an issue". The author has seen it and said it looks very good. Where this spec and the artboard disagree, this spec wins and the artboard gets fixed.
+Visual design: canvas artboard `#artboard-V2TableDev` on the private design canvas, "v2.6 · Table: local changes, PR state, open in browser, agents in an issue". The author has seen it and said it looks very good. Where this spec and the artboard disagree, this spec wins and the artboard gets fixed.
 
 ## Intent
 The author runs several issues at once, each on its own branch and worktree, often with agents working in them. From the Board tab's Table they want to see, per issue and without opening anything:
@@ -133,7 +133,7 @@ The `prs` column is JSON text, so the store needs no migration. A PR saved befor
 - Merged and closed PRs show only the icon, number and state word.
 - Review icons are people and check icons are circles, so the two never read alike.
 - **The cell picks its form from its own width:** 360 px or wider adds words ("Changes requested", "2 of 5 failed"); 200 to 359 is the form above; under 200 is **compact**: no state word, and no check total.
-- **Tooltip:** "#33 CLI: parse arguments (#10) · Open · Changes requested by @jma · 1 review since the last commit (879ea7d, 14 min ago) · 2 of 5 checks failed: lint, test".
+- **Tooltip:** "#33 CLI: parse arguments (#10) · Open · Changes requested by @alex · 1 review since the last commit (879ea7d, 14 min ago) · 2 of 5 checks failed: lint, test".
 
 ### 3. Open in browser
 - The **hovered** row and the **selected** row show a 20×20 open button (the external-link icon, 12 px, `muted`; `hover` fill and `foreground` on hover):
@@ -191,7 +191,7 @@ Display order everywhere: needs you, working, idle, finished.
 
 ### 5. Detail pane and issue view
 - **Agents** section (only when there are agents), above Development: kicker "Agents" and the count; one row per agent, min h28: icon with dot, session name (mono 12), role tag, the status in words on the right, and a terminal button that goes to it (same rules as the popup).
-- **Development**, per PR: the existing row gains the state word and the open button, then one line each for review ("Changes requested by @jma · 1 review since the last commit" when decided on the newest commit; "Approved by @jma before the last commit · 1 review since" when not; "No review yet" with no decision and no review) and checks ("2 of 5 checks failed · lint, test (bun)"). Lines without data are left out.
+- **Development**, per PR: the existing row gains the state word and the open button, then one line each for review ("Changes requested by @alex · 1 review since the last commit" when decided on the newest commit; "Approved by @alex before the last commit · 1 review since" when not; "No review yet" with no decision and no review) and checks ("2 of 5 checks failed · lint, test (bun)"). Lines without data are left out.
 - **Development**, local branch (only when one matches): the branch icon, the branch in mono, "on this Mac"; then "3 files changed +42 −7 · 1 ahead, 0 behind main".
 
 ### 6. Columns and widths

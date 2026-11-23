@@ -8,7 +8,7 @@
 
 **Tech Stack:** Plain JS on Herdr gpui-kit/gpui-base (`mod/`), `bun:test`, `bun run check`.
 
-**Spec:** `docs/superpowers/specs/2026-11-20-table-columns-design.md`. Design: `#artboard-V2TableColumns` on https://claude.ai/artifact/DPzadWx9ZWaexxdyV2VdLU. Builds on the sort options (`docs/superpowers/plans/2026-11-20-sort-options.md`, done).
+**Spec:** `docs/superpowers/specs/2026-11-20-table-columns-design.md`. Design: `#artboard-V2TableColumns` on the private design canvas. Builds on the sort options (`docs/superpowers/plans/2026-11-20-sort-options.md`, done).
 
 ## Global Constraints
 - No network; no hub or API change. Tests never touch GitHub.

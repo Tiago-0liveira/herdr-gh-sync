@@ -10,7 +10,7 @@ test("request without a token → 401", async () => {
 });
 test("revoked token → 401", async () => {
   const h = makeHub();
-  h.auth.revoke("jma");
+  h.auth.revoke("alex");
   expect((await h.call("GET", "/issues", h.tokens.write)).status).toBe(401);
 });
 test("read token cannot PATCH → 403", async () => {
@@ -66,7 +66,7 @@ test("POST /issues returns id L-1 and sync state pending", async () => {
   expect(r.status).toBe(201);
   expect(r.body.id).toBe("L-1");
   expect(r.body.sync.state).toBe("pending");
-  expect(r.body.fields["Created by"]).toBe("jma");
+  expect(r.body.fields["Created by"]).toBe("alex");
 });
 test("POST /issues without a title → 422", async () => {
   const h = makeHub();
@@ -157,7 +157,7 @@ test("every write publishes one event whose data is { issue, by }", async () => 
   await h.call("POST", "/issues", h.tokens.write, { fields: { title: "n" } });
   await h.call("POST", "/issues/12/comments", h.tokens.write, { body: "c" });
   expect(got.map((e) => e.type)).toEqual(["issue.updated", "issue.created", "comment.created"]);
-  expect((got[0]!.data as any).by).toBe("jma");
+  expect((got[0]!.data as any).by).toBe("alex");
   expect((got[0]!.data as any).issue.fields.title).toBe("x");
 });
 test("admin can add and revoke users; the new token works", async () => {
@@ -180,8 +180,8 @@ test("ROUTES lists every route as METHOD /path and unknown routes → 404", asyn
 test("a person's hub name, or a machine token's owner, must be a GitHub login with access to the repo", async () => {
   const h = makeHub();
   const add = (body: object) => h.call("POST", "/users", h.tokens.admin, body);
-  expect((await add({ name: "jma", role: "write" })).status).toBe(422);
-  expect((await add({ name: "linux-box", role: "write", owner: "jma" })).status).toBe(422);
+  expect((await add({ name: "alex", role: "write" })).status).toBe(422);
+  expect((await add({ name: "linux-box", role: "write", owner: "alex" })).status).toBe(422);
   expect((await add({ name: "Tiago-0liveira", role: "write" })).status).toBe(201);
   expect((await add({ name: "mbp", role: "write", owner: "Tiago-0liveira" })).status).toBe(201);
 });
@@ -200,7 +200,7 @@ test("GET /issues/:id carries the timeline oldest first; the list does not", asy
   const h = makeHub();
   await h.call("PATCH", "/issues/12", h.tokens.write, { version: 1, fields: { Status: "Done" } });
   const r = await h.call("GET", "/issues/12", h.tokens.read);
-  expect(r.body.timeline).toEqual([{ at: "2026-11-19T10:00:00.000Z", by: "jma", source: "hub", field: "Status", from: "Ready", to: "Done" }]);
+  expect(r.body.timeline).toEqual([{ at: "2026-11-19T10:00:00.000Z", by: "alex", source: "hub", field: "Status", from: "Ready", to: "Done" }]);
   const list = await h.call("GET", "/issues", h.tokens.read);
   expect(list.body[0].timeline).toBeUndefined();
 });

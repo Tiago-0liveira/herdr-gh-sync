@@ -144,10 +144,10 @@ test("user add prints a token once", async () => {
 test("the hub refuses a hub.json naming another repo", () => {
   const dir = mkdtempSync(join(tmpdir(), "hgs-hub-"));
   const hubJson = join(dir, "hub.json");
-  writeFileSync(hubJson, JSON.stringify({ repo: "syncroPro/syncropro-one", repoId: "R_x", projectId: "PVT_x", dbPath: join(dir, "hub.sqlite") }));
+  writeFileSync(hubJson, JSON.stringify({ repo: "acme/production-repo", repoId: "R_x", projectId: "PVT_x", dbPath: join(dir, "hub.sqlite") }));
   const p = Bun.spawnSync(["bun", "bin/herdr-gh-sync", "serve"], { cwd: join(import.meta.dir, "../.."), env: { ...process.env, HGS_HUB_CONFIG: hubJson, GH_TOKEN: "x" } });
   expect(p.exitCode).toBe(1);
-  expect(p.stderr.toString()).toContain("refusing syncroPro/syncropro-one");
+  expect(p.stderr.toString()).toContain("refusing acme/production-repo");
   expect(existsSync(join(dir, "hub.sqlite"))).toBe(false);
 });
 

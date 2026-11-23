@@ -113,7 +113,7 @@ test("links, autolinks and bare URLs (trailing punctuation left out)", () => {
 });
 
 test("mentions and refs at word boundaries, never inside a word or code", () => {
-  expect(inl("@jma fixed #12")).toEqual([{ type: "mention", login: "jma" }, { type: "text", text: " fixed " }, { type: "ref", number: 12, repo: null }]);
+  expect(inl("@alex fixed #12")).toEqual([{ type: "mention", login: "alex" }, { type: "text", text: " fixed " }, { type: "ref", number: 12, repo: null }]);
   expect(inl("a#12 and mail@x.com")).toEqual([{ type: "text", text: "a#12 and mail@x.com" }]);
   expect(inl("`#12`")).toEqual([{ type: "code", text: "#12" }]);
   expect(inl("(#3)")).toEqual([{ type: "text", text: "(" }, { type: "ref", number: 3, repo: null }, { type: "text", text: ")" }]);
@@ -135,7 +135,7 @@ test("a CRLF body parses like an LF one (#9)", () => {
 });
 
 test("a 2,000-line body parses in under 50 ms", () => {
-  const chunk = ["## Section", "Some **bold** text with `code`, a link https://x.y/z and #12.", "- item one", "  - nested *em*", "1. first", "", "```js", "const a = 1; // # - *", "```", "> quote", "| a | b |", "|---|---|", "| 1 | 2 |", "", "- [ ] task", "---", "Paragraph line", "continues here @jma", "", ""];
+  const chunk = ["## Section", "Some **bold** text with `code`, a link https://x.y/z and #12.", "- item one", "  - nested *em*", "1. first", "", "```js", "const a = 1; // # - *", "```", "> quote", "| a | b |", "|---|---|", "| 1 | 2 |", "", "- [ ] task", "---", "Paragraph line", "continues here @alex", "", ""];
   const body = Array.from({ length: 100 }, () => chunk.join("\n")).join("\n");
   expect(body.split("\n").length).toBeGreaterThanOrEqual(2000);
   parseMarkdown(body); // warm up

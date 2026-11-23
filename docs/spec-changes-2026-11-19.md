@@ -1,7 +1,7 @@
 # herdr-gh-sync spec — changes on 19 Nov 2026
 
-Spec: https://claude.ai/artifact/Bd57H9LskWwffTL6K7778g (rev 45 → 53).
-Starting point: JMA's 18 Nov draft, already rewritten earlier on 19 Nov as an
+Spec: the earlier draft, kept privately (rev 45 → 53).
+Starting point: A teammate's 18 Nov draft, already rewritten earlier on 19 Nov as an
 issue hub on the VPS with its own API, CLI (`hgs`) and a herdr pane.
 
 ## Decisions

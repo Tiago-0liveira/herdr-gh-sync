@@ -14,7 +14,7 @@ Test setup, decided 19 Nov: a private sandbox repo and Project under the author'
 
 **Goals**
 
-- The hub holds every issue on the Project, with all fields, comments and links. Today that is 1,023 issues (430 open, 593 closed) on `syncropro-one-features-1`.
+- The hub holds every issue on the Project, with all fields, comments and links. On the team's production board that is about a thousand issues.
 - People and agents do every issue action through the hub: list, read, create, edit, move status, assign, label, comment and link.
 - A change made in the hub shows in every connected client at once. It reaches GitHub within one cycle (5 minutes plus run time).
 - A change made on github.com reaches the hub within one cycle, so the website keeps working for anyone who still uses it.
@@ -150,7 +150,7 @@ Once a night, a **full reconcile** reads every page. That catches what an increm
 
 ## GitHub API cost
 
-An incremental cycle costs about 3 points, roughly 36 an hour, against 5,000 an hour for one token. Re-reading the whole board every cycle would cost about 1,050 an hour. Numbers are GitHub dry runs against `syncropro-one-features-1` on 19 Nov.
+An incremental cycle costs about 3 points, roughly 36 an hour, against 5,000 an hour for one token. Re-reading the whole board every cycle would cost about 1,050 an hour. Numbers are GitHub dry runs against the team's production board on 19 Nov.
 
 | Query | Cost (points) |
 | --- | --- |
@@ -179,7 +179,7 @@ When GitHub is unreachable, the hub keeps serving and queueing, and every connec
 
 ## Test setup
 
-The test never writes to syncropro-one's board: everything runs against a sandbox the author owns.
+The test never writes to the production board: everything runs against a sandbox the author owns.
 
 - **Sandbox.** A private repo and Project under the author's account, configured as the hub's only repo and Project. The hub refuses any other repo or Project, since the author's token can also write to the real board.
 - **Data.** 25 to 40 synthetic issues: an epic with its stories and issues, a few sub-issues, cross-references, comments and mentions. Mentions name only the author's own login, so nobody else is notified.
@@ -209,7 +209,7 @@ v1 is done when each check passes against a throwaway test Project, then once wi
 
 ## Changes from the draft
 
-JMA's 18 Nov draft synced GitHub into the herdr-projects task files. This spec keeps its sync rules but puts an issue hub on the local side.
+A teammate's 18 Nov draft synced GitHub into the herdr-projects task files. This spec keeps its sync rules but puts an issue hub on the local side.
 
 | Area | Draft | Now |
 | --- | --- | --- |
@@ -240,7 +240,7 @@ No question blocks the test. Four are left for later; the rest were settled on 1
 
 ## Sources
 
-- GitHub GraphQL schema, introspected with `gh api graphql` on 2026-11-19. Board counts, filter results and dry-run costs come from `syncropro-one-features-1` (org project 2).
+- GitHub GraphQL schema, introspected with `gh api graphql` on 2026-11-19. Board counts, filter results and dry-run costs come from the team's production board.
 - [shepherdr at commit b2797aa](https://github.com/eliasstravik/shepherdr/tree/b2797aaa5d0e8bf7f733ffaeed1bfe8fb52ba6ce) (v3.1.44, MIT): read, not run
 - [Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api): content-creation limits
 - [Rate limits for the GraphQL API](https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api): points per hour, cost formula, mutation pacing

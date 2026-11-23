@@ -465,7 +465,7 @@ test("pr status refresh: a review on GitHub reaches the hub without the issue ch
   expect(t.store.getIssue("8")!.prs[0]).toMatchObject({ id: "PR_1", state: "OPEN" });
   await drain(t);
   t.got.length = 0; t.fake.calls = [];
-  t.fake.setPrOnGitHub(8, { ...PR, review: "APPROVED", reviewsOnHead: 1, deciders: ["jma"], decidedOnHead: true });
+  t.fake.setPrOnGitHub(8, { ...PR, review: "APPROVED", reviewsOnHead: 1, deciders: ["alex"], decidedOnHead: true });
   await t.run();
   expect(statusCalls(t)).toHaveLength(1);
   expect(statusCalls(t)[0]!.args).toEqual(["PR_1"]);

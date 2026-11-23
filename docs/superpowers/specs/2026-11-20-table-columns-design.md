@@ -1,6 +1,6 @@
 # Table columns: resize, move, click to sort (design)
 
-20 Nov 2026. Status: **approved 20 Nov.** It builds on the sort options (`2026-11-20-sort-options-design.md`, shipped on `pane-mod`). Once this is approved, the visual design goes on the same canvas (https://claude.ai/artifact/DPzadWx9ZWaexxdyV2VdLU).
+20 Nov 2026. Status: **approved 20 Nov.** It builds on the sort options (`2026-11-20-sort-options-design.md`, shipped on `pane-mod`). Once this is approved, the visual design goes on the same canvas the private design canvas.
 
 ## Intent
 In the Board tab's Table view (pane-design.md §6a), the author wants to:

@@ -1,6 +1,6 @@
 # Sort options: Board, sidebar and Table (design)
 
-20 Nov 2026. Status: **approved; design done** on the canvas: https://claude.ai/artifact/DPzadWx9ZWaexxdyV2VdLU#artboard-V2Sort.
+20 Nov 2026. Status: **approved; design done** on the canvas: the private design canvas.
 
 ## Intent
 Today every view shows issues in "board order": the order the hub stored them in, which is roughly creation order. The hub doesn't keep GitHub's Project item position. The author wants to choose the order instead: by priority, recency, number, title or a Project field. One choice, saved per person, applies to the three places issues are listed:

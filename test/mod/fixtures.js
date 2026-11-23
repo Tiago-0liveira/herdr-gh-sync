@@ -13,7 +13,7 @@ export const META = {
     { name: "Estimate", dataType: "NUMBER", options: [] },
     { name: "Worker", dataType: "TEXT", options: [] },
   ],
-  assignable: ["tiago", "jma"], labels: ["bug", "chore", "enhancement"], milestones: ["v0.1"],
+  assignable: ["tiago", "alex"], labels: ["bug", "chore", "enhancement"], milestones: ["v0.1"],
 };
 
 export function hubIssue(n, o = {}) {

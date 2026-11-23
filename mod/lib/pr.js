@@ -103,7 +103,7 @@ export function prLines(pr) {
   return { review: reviewLine(pr, v), checks: checksLine(pr, v, " · ") };
 }
 
-/** "#33 CLI: parse arguments (#10) · Open · Changes requested by @jma · 1 review since the last commit (879ea7d, 14 min ago) · 2 of 5 checks failed: lint, test". */
+/** "#33 CLI: parse arguments (#10) · Open · Changes requested by @alex · 1 review since the last commit (879ea7d, 14 min ago) · 2 of 5 checks failed: lint, test". */
 export function prTooltip(pr, now) {
   const v = prView(pr);
   if (!v) return "";

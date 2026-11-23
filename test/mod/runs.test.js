@@ -10,7 +10,7 @@ test("runView for a live agent: 6/11 Implement, amber segments", () => {
 });
 test("runView: my blocked agent turns the segments blocked; someone else's never does", () => {
   expect(R.runView(iss(), { status: "blocked" }, "tiago").segs[0]).toBe("blk");
-  expect(R.runView(iss({ claim: { ...iss().claim, owner: "jma" } }), { status: "blocked" }, "tiago").blocked).toBe(false);
+  expect(R.runView(iss({ claim: { ...iss().claim, owner: "alex" } }), { status: "blocked" }, "tiago").blocked).toBe(false);
 });
 test("runView with no live agent is dim and says so", () => {
   const v = R.runView(iss(), null, "tiago"); expect(v.segs[0]).toBe("dim"); expect(v.tooltip.endsWith(" · no live agent here")).toBe(true);
@@ -27,7 +27,7 @@ test("blockedIds collects my blocked issues via agentFor", () => {
   expect([...ids]).toEqual(["1"]);
 });
 test("blockedIds ignores another person's blocked agent", () => {
-  const mine = iss({ id: "1", number: 1 }), theirs = iss({ id: "2", number: 2, claim: { ...iss().claim, owner: "jma" } });
+  const mine = iss({ id: "1", number: 1 }), theirs = iss({ id: "2", number: 2, claim: { ...iss().claim, owner: "alex" } });
   expect([...R.blockedIds([mine, theirs], () => ({ status: "blocked" }), "tiago")]).toEqual(["1"]);
 });
 test("needsYouFirst section mode prepends a Needs you section and removes those issues below", () => {
@@ -65,7 +65,7 @@ test("startSubtitle and launchArgs", () => {
   expect(R.launchArgs({ id: "7", number: 7 }, "/r/sandbox", "s2")).toEqual(["launch", "7", "--focus", "--cwd", "/r/sandbox", "--space", "s2"]);
 });
 test("runsShared has my matched claims only, keyed by address, in stable order", () => {
-  const out = R.runsShared([{ issue: iss({ id: "31", number: 31 }), agent: { address: "t9" } }, { issue: iss(), agent: { address: "t11", status: "blocked" } }, { issue: iss({ claim: { ...iss().claim, owner: "jma" } }), agent: { address: "t5" } }], "tiago");
+  const out = R.runsShared([{ issue: iss({ id: "31", number: 31 }), agent: { address: "t9" } }, { issue: iss(), agent: { address: "t11", status: "blocked" } }, { issue: iss({ claim: { ...iss().claim, owner: "alex" } }), agent: { address: "t5" } }], "tiago");
   expect(Object.keys(out)).toEqual(["t11", "t9"]); expect(out.t11).toEqual({ issue: "#24", title: "Add slugify(text)", label: "Implement", index: 6, total: 11, round: 1, blocked: true });
 });
 test("reviewsPending", () => {

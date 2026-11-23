@@ -9,7 +9,7 @@ const DATA = {
   me: "Tiago-0liveira",
   users: [{ login: "ana", hubUser: null }, { login: "Tiago-0liveira", hubUser: "Tiago-0liveira" }],
   labels: [{ name: "bug", color: "d73a4a", description: "Something isn't working" }, { name: "docs", color: "0075ca", description: "Improvements to documentation" }, { name: "ui", color: "fbca04", description: null }],
-  workers: [{ worker: "vps/codex-2", issue: "9", since: "2026-11-19T09:00:00Z", owner: "jma", title: "Fix CRLF" }, { worker: "mbp/claude-1", issue: "21", since: "2026-11-19T12:00:00Z", owner: "Tiago-0liveira", title: "Emoji" }],
+  workers: [{ worker: "vps/codex-2", issue: "9", since: "2026-11-19T09:00:00Z", owner: "alex", title: "Fix CRLF" }, { worker: "mbp/claude-1", issue: "21", since: "2026-11-19T12:00:00Z", owner: "Tiago-0liveira", title: "Emoji" }],
 };
 
 import { filterMenuHeight } from "../../mod/lib/view.js";
@@ -57,7 +57,7 @@ test("Worker menu: 'Any agent' first, then agents holding a claim, yours first",
   expect(m.multi).toBe(false);
   expect(m.rows.map((r) => r.value)).toEqual(["any", "mbp/claude-1", "vps/codex-2"]);
   expect(m.rows[1]).toMatchObject({ hint: "yours", description: "@Tiago-0liveira · #21 Emoji" });
-  expect(m.rows[2].description).toBe("@jma · #9 Fix CRLF");
+  expect(m.rows[2].description).toBe("@alex · #9 Fix CRLF");
 });
 
 test("State menu: All (default), Open, Closed; no search", () => {

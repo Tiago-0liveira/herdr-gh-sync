@@ -33,16 +33,16 @@ const auth = new Auth(store);
 const loop = new SyncLoop({ store, gh, events, clock: realClock, hubLogin: store.meta.get("hubLogin")!, intervalMs: INTERVAL_MS, log });
 const server = startServer({ store, auth, events, sync: loop, options: new StoreOptions(store), port });
 const tokensFile = join(dir, "tokens.json");
-const { admin, jma } = existsSync(tokensFile)
-  ? (JSON.parse(readFileSync(tokensFile, "utf8")) as { admin: string; jma: string })
-  : { admin: auth.issue("tiago", "admin"), jma: auth.issue("jma", "write") };
-writeFileSync(tokensFile, JSON.stringify({ admin, jma }), { mode: 0o600 });
+const { admin, alex } = existsSync(tokensFile)
+  ? (JSON.parse(readFileSync(tokensFile, "utf8")) as { admin: string; alex: string })
+  : { admin: auth.issue("tiago", "admin"), alex: auth.issue("alex", "write") };
+writeFileSync(tokensFile, JSON.stringify({ admin, alex }), { mode: 0o600 });
 loop.start();
 
 console.log(`dev hub (FakeGitHub, no network): ${server.url}
 store: ${dir}
 admin token (tiago): ${admin}
-write token (jma):   ${jma}
+write token (alex):   ${alex}
 sign the pane in:    bun bin/hgs login ${server.url} ${admin}`);
 
 if (editEvery > 0) {

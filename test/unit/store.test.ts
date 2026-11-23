@@ -49,9 +49,9 @@ test("hub-born ids are L-1, L-2 and never reused after delete", () => {
 
 test("createIssue sets Created by to the hub user", () => {
   const s = seeded();
-  const i = s.createIssue({ title: "a" }, "jma");
-  expect(i.fields["Created by"]).toBe("jma");
-  expect(i.author).toBe("jma");
+  const i = s.createIssue({ title: "a" }, "alex");
+  expect(i.fields["Created by"]).toBe("alex");
+  expect(i.author).toBe("alex");
   expect(s.pendingChanges().map((c) => c.field)).toEqual(["create"]);
   expect(i.sync.state).toBe("pending");
 });
@@ -59,8 +59,8 @@ test("createIssue sets Created by to the hub user", () => {
 test("only the author can edit or delete a hub comment", () => {
   const s = seeded();
   const c = s.addComment("12", "hello", "tiago");
-  expect(() => s.editComment(c.id, "x", "jma")).toThrow(ForbiddenError);
-  expect(() => s.deleteComment(c.id, "jma")).toThrow(ForbiddenError);
+  expect(() => s.editComment(c.id, "x", "alex")).toThrow(ForbiddenError);
+  expect(() => s.deleteComment(c.id, "alex")).toThrow(ForbiddenError);
   expect(s.editComment(c.id, "hi", "tiago").body).toBe("hi");
   s.deleteComment(c.id, "tiago");
   expect(s.getIssue("12")!.comments[0]!.deleted).toBe(true);
@@ -236,10 +236,10 @@ test("needsYou counts a transient error on this user's change", () => {
 });
 test("another user's error does not count for needsYou", () => {
   const s = seeded();
-  s.editIssue("12", { Status: "Gone" }, "jma", 1);
+  s.editIssue("12", { Status: "Gone" }, "alex", 1);
   s.markChanges([s.pendingChanges()[0]!.id], "failed", "x");
   expect(s.needsYou("tiago")).toEqual([]);
-  expect(s.needsYou("jma")).toEqual(["12"]);
+  expect(s.needsYou("alex")).toEqual(["12"]);
 });
 test("needsYou counts errors of a machine token the user owns, and skips closed issues", () => {
   const s = seeded();
@@ -282,8 +282,8 @@ test("timeline leaves out the fields a hub-born issue was created with", () => {
   const s = seeded(() => new Date(t));
   const i = s.createIssue({ title: "a", Status: "Ready" }, "tiago");
   expect(s.timeline(i.id)).toEqual([]);
-  t += 60_000; s.editIssue(i.id, { Status: "Done" }, "jma", i.version);
-  expect(s.timeline(i.id).map((e) => [e.by, e.field, e.from, e.to])).toEqual([["jma", "Status", "Ready", "Done"]]);
+  t += 60_000; s.editIssue(i.id, { Status: "Done" }, "alex", i.version);
+  expect(s.timeline(i.id).map((e) => [e.by, e.field, e.from, e.to])).toEqual([["alex", "Status", "Ready", "Done"]]);
 });
 
 test("setPrs reports a change only when the stored list differs; openPrs lists open PRs with an id on live issues", () => {

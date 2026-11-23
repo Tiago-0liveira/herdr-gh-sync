@@ -147,7 +147,7 @@ test("pull request status parses", async () => {
   const { parsePr } = await import("../../src/sync/graphql.ts");
   const fixture = await Bun.file(`${dir}PullStatus.json`).json();
   const [a, b] = fixture.response.data.nodes.map(parsePr);
-  expect(a).toMatchObject({ id: "PR_kwDOV0Sneg33", number: 33, state: "OPEN", draft: false, review: "CHANGES_REQUESTED", reviewsOnHead: 1, deciders: ["jma"], decidedOnHead: true, headOid: "aaa", headAt: "2026-11-23T09:46:00Z",
+  expect(a).toMatchObject({ id: "PR_kwDOV0Sneg33", number: 33, state: "OPEN", draft: false, review: "CHANGES_REQUESTED", reviewsOnHead: 1, deciders: ["alex"], decidedOnHead: true, headOid: "aaa", headAt: "2026-11-23T09:46:00Z",
     checks: { passed: 3, failed: 2, running: 0, total: 5 }, failedChecks: ["lint", "test (bun)"], branch: "10-cli-parse-arguments" });
   expect(b).toMatchObject({ number: 35, draft: true, review: null, reviewsOnHead: 0, deciders: [], decidedOnHead: false, checks: null, failedChecks: [] });
 });
@@ -176,18 +176,18 @@ const prWith = (decision: string | null, reviews: unknown[]) => ({ number: 9, ur
 
 test("review credit: approved on an old commit, the PR's author commented on the head", async () => {
   const { parsePr } = await import("../../src/sync/graphql.ts");
-  const p = parsePr(prWith("APPROVED", [rv("APPROVED", "jma", "old", "2026-11-23T09:00:00Z"), rv("COMMENTED", "tiago", "head", "2026-11-23T10:00:00Z")]));
-  expect(p).toMatchObject({ reviewsOnHead: 0, deciders: ["jma"], decidedOnHead: false });
+  const p = parsePr(prWith("APPROVED", [rv("APPROVED", "alex", "old", "2026-11-23T09:00:00Z"), rv("COMMENTED", "tiago", "head", "2026-11-23T10:00:00Z")]));
+  expect(p).toMatchObject({ reviewsOnHead: 0, deciders: ["alex"], decidedOnHead: false });
 });
 
 test("review credit: a non-author comment on the head counts but does not decide; an approval on the head decides", async () => {
   const { parsePr } = await import("../../src/sync/graphql.ts");
-  const old = rv("APPROVED", "jma", "old", "2026-11-23T09:00:00Z");
-  expect(parsePr(prWith("APPROVED", [old, rv("COMMENTED", "ana", "head", "2026-11-23T10:00:00Z")]))).toMatchObject({ reviewsOnHead: 1, deciders: ["jma"], decidedOnHead: false });
-  expect(parsePr(prWith("APPROVED", [old, rv("APPROVED", "ana", "head", "2026-11-23T10:00:00Z")]))).toMatchObject({ reviewsOnHead: 1, deciders: ["ana", "jma"], decidedOnHead: true });
-  // A reviewer's latest decision is what counts: jma approved, then asked for changes.
-  const flip = parsePr(prWith("CHANGES_REQUESTED", [old, rv("CHANGES_REQUESTED", "jma", "head", "2026-11-23T11:00:00Z"), rv("APPROVED", "ana", "old", "2026-11-23T08:00:00Z")]));
-  expect(flip).toMatchObject({ deciders: ["jma"], decidedOnHead: true, reviewsOnHead: 1 });
+  const old = rv("APPROVED", "alex", "old", "2026-11-23T09:00:00Z");
+  expect(parsePr(prWith("APPROVED", [old, rv("COMMENTED", "ana", "head", "2026-11-23T10:00:00Z")]))).toMatchObject({ reviewsOnHead: 1, deciders: ["alex"], decidedOnHead: false });
+  expect(parsePr(prWith("APPROVED", [old, rv("APPROVED", "ana", "head", "2026-11-23T10:00:00Z")]))).toMatchObject({ reviewsOnHead: 1, deciders: ["ana", "alex"], decidedOnHead: true });
+  // A reviewer's latest decision is what counts: alex approved, then asked for changes.
+  const flip = parsePr(prWith("CHANGES_REQUESTED", [old, rv("CHANGES_REQUESTED", "alex", "head", "2026-11-23T11:00:00Z"), rv("APPROVED", "ana", "old", "2026-11-23T08:00:00Z")]));
+  expect(flip).toMatchObject({ deciders: ["alex"], decidedOnHead: true, reviewsOnHead: 1 });
   expect(parsePr(prWith(null, [old]))).toMatchObject({ deciders: [], decidedOnHead: false });
   expect(parsePr(prWith("APPROVED", [rv("APPROVED", "tiago", "head", "2026-11-23T10:00:00Z")]))).toMatchObject({ reviewsOnHead: 0, deciders: [], decidedOnHead: false });
 });

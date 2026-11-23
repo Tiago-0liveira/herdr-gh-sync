@@ -47,7 +47,7 @@ test("a PATCH in one client reaches a second connected client within 2 s", async
   expect(Date.now() - t0).toBeLessThan(2000);
   const ev = c.msgs.find((m) => m.type === "issue.updated");
   expect(ev.data.issue.fields.Status).toBe("Done");
-  expect(ev.data.by).toBe("jma");
+  expect(ev.data.by).toBe("alex");
   c.ws.close();
 });
 

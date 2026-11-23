@@ -25,7 +25,7 @@ Start here in a new session. It replaces the very long 19 Nov session.
   | `docs/spec-changes-2026-11-19.md` | The decisions taken |
   | `docs/project-structure.md` | Layout, module rules, tools, scripts |
   | `docs/pane-design.md` | The design source of truth. v1, then a "v2 (19 Nov)" changelog, §6a Table view, §8 issue layout and timeline, "Long content (v2.2)" (uncommitted, see below), §17 open questions, and "Later" (one board per Space) |
-  | Design canvas (private) | https://claude.ai/artifact/DPzadWx9ZWaexxdyV2VdLU. The v1 artboards are in the left column; the v2/v2.1 artboards are in the right column |
+  | Design canvas | Private, not in the repo. The v1 artboards are in the left column; the v2/v2.1 artboards are in the right column |
   | `docs/superpowers/plans/` | `2026-11-19-hub-sync-cli.md` (done; Task 18 live run passed), `2026-11-19-pane-mod.md` (done), `2026-11-19-pane-v2.md` (done). Each ends with `## Deviations`, which record platform facts; read them |
   | `sandbox/README.md`, `sandbox/state.json` | The test repo and Project ids |
 - **Stack:**
@@ -54,7 +54,7 @@ Start here in a new session. It replaces the very long 19 Nov session.
    - `sandbox/seed-v2.json` holds longer bodies, 41 comments, 6 labels and 7 PRs (3 merged, which close #6, #20, #22 and #29), modeled on the real board's style without copying it.
    - `sandbox/apply-v2.py` applies it: 113 paced writes, resumable, with `--dry-run`.
    - **Not run; it needs the author's go.**
-2. **Sandbox issue #20:** at 17:51 the hub pulled an edit made directly on GitHub. #20's body now contains what looks like a **real Syncro issue** (a "GSE (ground support equipment) module", with a PO ruling and internal paths). Not from us. Ask who made it, and whether to restore the original body (in `sandbox/seed.py`).
+2. **Sandbox issue #20:** its body was edited directly on GitHub outside the test. Restore the original body from `sandbox/seed.py`.
 3. **Wide issue page:** the title spans both columns (GitHub style). The chosen artboard "Wide issue · 960 px" has it inside the left column. Ask which.
 4. **Top-bar gap:** Changes→Issues is 10 px, against 3 px between Files and Changes. 10 px is Herdr's tab-bar padding; equal gaps need a copy of Herdr's `tabs` mod.
 5. **Pane options in Settings** ("fold Done by default", "highlight live changes", what the Issues button counts) are saved but not wired up. They live in `parsePrefs(shared(PREFS_KEY))` in `mod/lib/settings.js`.
@@ -67,7 +67,7 @@ Start here in a new session. It replaces the very long 19 Nov session.
   - Few agents.
   - Dry-run, then pace GitHub writes.
   - Unit and integration tests never touch the network; `test/live` only with permission.
-  - **Never write to `syncroPro/syncropro-one`.** Mentions use only `@Tiago-0liveira`.
+  - **Never write to `acme/production-repo`.** Mentions use only `@Tiago-0liveira`.
 - Only the six themes that ship with Herdr. Labels use GitHub colors, by the author's choice.
 - The author is actively using the Herdr window. If you switch a theme or layout for a screenshot, restore it right after. Don't type into terminals you didn't start.
 

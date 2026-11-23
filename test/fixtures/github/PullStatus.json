@@ -14,7 +14,7 @@
      "headRefName": "10-cli-parse-arguments", "headRefOid": "aaa",
      "reviews": { "nodes": [
       { "state": "APPROVED", "submittedAt": "2026-11-23T09:00:00Z", "author": { "login": "old-reviewer" }, "commit": { "oid": "old" } },
-      { "state": "CHANGES_REQUESTED", "submittedAt": "2026-11-23T10:00:00Z", "author": { "login": "jma" }, "commit": { "oid": "aaa" } },
+      { "state": "CHANGES_REQUESTED", "submittedAt": "2026-11-23T10:00:00Z", "author": { "login": "alex" }, "commit": { "oid": "aaa" } },
       { "state": "PENDING", "submittedAt": null, "author": { "login": "draft-reviewer" }, "commit": { "oid": "aaa" } }
      ] },
      "commits": { "nodes": [ { "commit": { "oid": "aaa", "committedDate": "2026-11-23T09:46:00Z", "statusCheckRollup": { "contexts": {

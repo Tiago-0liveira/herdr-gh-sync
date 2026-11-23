@@ -74,7 +74,7 @@ test("a hub-born issue ends line 2 with 'not on GitHub yet' and shows Pending", 
 });
 
 test("row avatar shows the first assignee's initials", () => {
-  expect(rowView(hubIssue(1, { fields: { assignees: ["jma", "tiago"] } }), ctx()).avatar).toEqual({ initials: "JM" });
+  expect(rowView(hubIssue(1, { fields: { assignees: ["alex", "tiago"] } }), ctx()).avatar).toEqual({ initials: "AL" });
 });
 
 test("card view: meta row, title, bottom row", () => {
@@ -141,7 +141,7 @@ test("header icons per breakpoint and height", () => {
   expect(h({ view: { kind: "settings" } }).icons).toEqual(["back"]);
 });
 
-const full = () => hubIssue(1, { fields: { assignees: ["jma"], Priority: "P1", Size: "M", Estimate: 3, labels: ["bug"], Iteration: "Sprint 4", Worker: null, milestone: null, "Start date": null, "Target date": null, "Created by": "tiago" } });
+const full = () => hubIssue(1, { fields: { assignees: ["alex"], Priority: "P1", Size: "M", Estimate: 3, labels: ["bug"], Iteration: "Sprint 4", Worker: null, milestone: null, "Start date": null, "Target date": null, "Created by": "tiago" } });
 
 test("issue view under 420 collapses the fields and shrinks the composer", () => {
   const v = issueView(full(), { bp: "default", h: 380 });
@@ -206,20 +206,20 @@ import { META } from "./fixtures.js";
 
 test("active filters count assignee, label and worker, not the search text", () => {
   expect(activeFilters({})).toBe(0);
-  expect(activeFilters({ assignee: "jma", label: "bug", worker: "any", q: "x" })).toBe(3);
+  expect(activeFilters({ assignee: "alex", label: "bug", worker: "any", q: "x" })).toBe(3);
 });
 
 test("filter chips name each active filter", () => {
   expect(filterChips({ assignee: "none", label: "bug", worker: "any", q: "slug" })).toEqual([
     { key: "assignee", text: "Unassigned" }, { key: "label", text: "bug" }, { key: "worker", text: "Any agent" },
   ]);
-  expect(filterChips({ assignee: "jma", worker: "mbp/claude-1" })).toEqual([{ key: "assignee", text: "@jma" }, { key: "worker", text: "mbp/claude-1" }]);
+  expect(filterChips({ assignee: "alex", worker: "mbp/claude-1" })).toEqual([{ key: "assignee", text: "@alex" }, { key: "worker", text: "mbp/claude-1" }]);
 });
 
 test("filter groups: people + Unassigned, labels, agents + Any agent", () => {
   const g = filterGroups(META, [hubIssue(1, { fields: { Worker: "mbp/claude-1" } }), hubIssue(2, { fields: { Worker: "mbp/claude-1" } }), hubIssue(3, { fields: { Worker: "vps/codex" } })], { label: "bug" });
   expect(g.map((x) => x.key)).toEqual(["assignee", "label", "worker"]);
-  expect(g[0].options).toEqual([{ value: "tiago", text: "@tiago" }, { value: "jma", text: "@jma" }, { value: "none", text: "Unassigned" }]);
+  expect(g[0].options).toEqual([{ value: "tiago", text: "@tiago" }, { value: "alex", text: "@alex" }, { value: "none", text: "Unassigned" }]);
   expect(g[1].options.find((o) => o.value === "bug").on).toBe(true);
   expect(g[2].options.map((o) => o.value)).toEqual(["any", "mbp/claude-1", "vps/codex"]);
 });
@@ -267,8 +267,8 @@ test("conflict text names GitHub's value and the hub's", () => {
 });
 
 test("issue meta line: author and age, sync age, and the parent at wide", () => {
-  const i = hubIssue(12, { author: "jma", createdAt: "2026-11-17T12:00:00Z" });
-  expect(issueMeta(i, { bp: "default", now: NOW, parent: { id: "#101", title: "Epic" } })).toEqual({ status: "Backlog", opened: "@jma opened 2 d ago", sync: "synced 43 min ago", crumb: null });
+  const i = hubIssue(12, { author: "alex", createdAt: "2026-11-17T12:00:00Z" });
+  expect(issueMeta(i, { bp: "default", now: NOW, parent: { id: "#101", title: "Epic" } })).toEqual({ status: "Backlog", opened: "@alex opened 2 d ago", sync: "synced 43 min ago", crumb: null });
   expect(issueMeta(i, { bp: "wide", now: NOW, parent: { id: "#101", title: "Epic" } }).crumb).toBe("sub-issue of #101 Epic");
 });
 

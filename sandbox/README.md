@@ -14,7 +14,7 @@ Seeded on 19 Nov 2026 by `seed.py` (159 paced writes): 32 issues (#1–#32), 5 c
 3 relates-to, 14 comments mentioning only the owner, 2 milestones, labels.
 #9's body uses CRLF line endings on purpose.
 
-Project fields mirror the real board (`syncropro-one-features-1`): Status
+Project fields mirror the real board (the team's production board): Status
 (Backlog, Ready, In progress, In review, Done), Size (XS–XL), Estimate, Iteration
 (14 days, Sprint 1–3), Start date, Target date. Two differences: Priority has
 P0/P1/P2 (the real board's Priority has no options), and `Worker` / `Created by`

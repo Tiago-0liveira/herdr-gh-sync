@@ -21,13 +21,13 @@ test("tokens are stored as SHA-256, never in plaintext", () => {
 });
 test("revoke stops a token at once", () => {
   const a = new Auth(new Store(":memory:"));
-  const t = a.issue("jma", "write");
-  a.revoke("jma");
+  const t = a.issue("alex", "write");
+  a.revoke("alex");
   expect(a.verify(t)).toBeNull();
 });
 test("issuing again for a name replaces the old token", () => {
   const a = new Auth(new Store(":memory:"));
-  const t1 = a.issue("jma", "write"), t2 = a.issue("jma", "read");
+  const t1 = a.issue("alex", "write"), t2 = a.issue("alex", "read");
   expect(a.verify(t1)).toBeNull();
   expect(a.verify(t2)!.role).toBe("read");
 });

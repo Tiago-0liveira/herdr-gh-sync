@@ -4,7 +4,7 @@ import { makeHub } from "./helpers.ts";
 
 test("a pull skips a new issue assigned to someone else", async () => {
   const c = await setupCycle(); c.store.meta.set("assignees", JSON.stringify(["Tiago-0liveira"]));
-  const gi = c.fake.createOnGitHub("Tiago-0liveira", "Theirs", ""); c.fake.editOnGitHub(gi.number, { assignees: ["jma"] });
+  const gi = c.fake.createOnGitHub("Tiago-0liveira", "Theirs", ""); c.fake.editOnGitHub(gi.number, { assignees: ["alex"] });
   await c.run();
   expect(c.store.getIssue(String(gi.number))).toBeNull();
 });
@@ -40,7 +40,7 @@ test("POST /issues gives a hub-born issue its creator as assignee when a scope i
 });
 test("POST /issues refuses an issue that would be born outside the scope unless an in-scope assignee is given", async () => {
   const h = makeHub(); h.store.meta.set("assignees", JSON.stringify(["Tiago-0liveira"])); const got: any[] = []; h.events.subscribe((e) => got.push(e));
-  const r = await h.call("POST", "/issues", h.tokens.write, { fields: { title: "Other" } }); // jma isn't assignable
+  const r = await h.call("POST", "/issues", h.tokens.write, { fields: { title: "Other" } }); // alex isn't assignable
   expect(r.status).toBe(422); expect(r.body.field).toBe("assignees"); expect(r.body.scope).toEqual(["Tiago-0liveira"]); expect(got).toEqual([]);
   expect((await h.call("POST", "/issues", h.tokens.write, { fields: { title: "Other", assignees: ["Tiago-0liveira"] } })).status).toBe(201);
 });

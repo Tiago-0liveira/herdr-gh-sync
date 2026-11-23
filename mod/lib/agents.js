@@ -27,7 +27,7 @@ export function agentChip(claim, agent) {
   return { text: claim.worker, state, label: LABEL[state] ?? "Claimed" };
 }
 
-/** "vps/codex-2 · @jma's agent · since 12:31" for others' agents; my own say their live state. */
+/** "vps/codex-2 · @alex's agent · since 12:31" for others' agents; my own say their live state. */
 export function agentTooltip(claim, me, agent) {
   const who = claim.owner !== me ? `@${claim.owner}'s agent` : agentChip(claim, agent).label;
   return `${claim.worker} · ${who} · since ${clock(claim.since)}`;

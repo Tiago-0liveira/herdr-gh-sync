@@ -2,7 +2,7 @@
 
 Source of truth for building the pane mod (`mods/herdr-gh-sync/`). It covers design only: the look, the layout rules, states, motion, keys and overlays. Hub behaviour is in `herdr-gh-sync-spec.md`.
 
-- **Design canvas (private):** https://claude.ai/artifact/DPzadWx9ZWaexxdyV2VdLU
+- **Design canvas:** kept privately, not in the repo.
   - `#artboard-Main`: the board at 340 px in graphite, paper, win98 and atom-one-dark
   - `#artboard-Tokens`: every element's token in all six themes
   - `#artboard-Breakpoints`: narrow 240, default 340, wide 600, short 340×380, and the board at 1680 with columns
@@ -419,14 +419,14 @@ An in-pane stack: `board → issue → (back)`, and `board → settings → (bac
   - Keys: type to filter, ↑↓, ↵ picks, Space toggles (labels), Esc closes.
 - **Assignee, single-select** (GitHub's assignee filter is one person): rows h32 with a 20 px initials avatar + login (+ a dim "you"). "Assigned to nobody" (dashed avatar) comes first, then everyone with access to the repo. A pick closes the menu.
 - **Label, multi-select, AND** (as GitHub: every checked label must be on the issue): rows h44 with a 12 px dot in `L` (ringed per the label rule) + name 13 medium + description 11.5 `muted` truncating. "No labels" comes first (a hollow dot). Space toggles and keeps the menu open; ↵ or clicking outside applies. The search matches name and description.
-- **Worker, single-select**: "Any agent" first (claimed by anyone), then the agents that hold a claim now, yours first. Rows h44: agent icon in `working` + "mbp/claude-1" (+ "yours") / "@jma · #9 title · 3h".
+- **Worker, single-select**: "Any agent" first (claimed by anyone), then the agents that hold a claim now, yours first. Rows h44: agent icon in `working` + "mbp/claude-1" (+ "yours") / "@alex · #9 title · 3h".
 - The query is `GET /issues?assignee=<login|none>&label=<a>&label=<b>&label_none=1&worker=<name|any>&q=` (§16). Saved per person with `setShared("herdr-gh-sync.filters/<hub-url>/<user>", {...})`, which persists in shared.json and is shared by the docked copy and any splits. Do not use `localStorage`, which is per copy.
 
 **Status section** (stacked) · chevron, dot, name, count. A click on the header folds it. Done is folded by default and shows "11 done · show". An empty section shows its header with count 0, and when unfolded a "No issues" line. Order is the board's option order. Every section always shows, because the spec has no status filter.
 
 **Board column** · header: dot, name, count, and a "+" on the right (new issue in this status). Empty column: a centered "No issues" + a plain "+ New in <Status>" button.
 
-**Issue row / card** · anatomy in §6. Click opens the issue. Right-click opens the row menu popup. Hover shows the tooltip on the sync glyph. The selected row (keyboard cursor, or the issue open in the stack) gets the selected fill. A claimed issue shows the Worker chip, the same for everyone. For other people's agents the chip's tooltip names the owner ("vps/codex-2 · @jma's agent · since 12:31").
+**Issue row / card** · anatomy in §6. Click opens the issue. Right-click opens the row menu popup. Hover shows the tooltip on the sync glyph. The selected row (keyboard cursor, or the issue open in the stack) gets the selected fill. A claimed issue shows the Worker chip, the same for everyone. For other people's agents the chip's tooltip names the owner ("vps/codex-2 · @alex's agent · since 12:31").
 
 **Hub-born `L-<n>`** · the id shows as `L-3` in the same id style. The sync glyph is Pending. In default width and wider, line 2 ends with "not on GitHub yet" (sec). Tooltip: "Created in the hub · gets a number at 12:46". When GitHub returns #125, only the id text changes: no move and no flash.
 
@@ -442,7 +442,7 @@ An in-pane stack: `board → issue → (back)`, and `board → settings → (bac
 5. **Milestone**: only when set.
 6. **Relationships**: only when present. Parent (status dot, id, title, sub-issue progress "3/5"), sub-issues, blocked by, blocks, relates to: rows h24 with a kind label w62 dim.
 7. **Agents** (v2.6, §6d): only when Herdr sees agents in the issue, right before Development. Kicker "Agents n"; rows min h28: icon with its dot, the session name (mono 12), a Lead / Reviewer tag, the status in words on the right, and a terminal button (same rules as the Agents popup).
-8. **Development**: when there are linked PRs or a local branch (read-only). v2.6: each PR row adds its state word and an open button, then a review line ("Changes requested by @jma · 1 review since the last commit") and a checks line ("2 of 5 checks failed · lint, test (bun)"). A matching local branch adds the branch icon, the branch in mono, "on this Mac", and "3 files changed +42 −7 · 1 ahead, 0 behind main".
+8. **Development**: when there are linked PRs or a local branch (read-only). v2.6: each PR row adds its state word and an open button, then a review line ("Changes requested by @alex · 1 review since the last commit") and a checks line ("2 of 5 checks failed · lint, test (bun)"). A matching local branch adds the branch icon, the branch in mono, "on this Mac", and "3 files changed +42 −7 · 1 ahead, 0 behind main".
 
 Empty Type, Milestone and Relationships are added from the header's ⋯ menu ("Add milestone", "Add parent", "Add blocked by…"), so they cost no space until used. In the Board tab's and split's 280 px fields sidebar the same sections stack, separated by 1 px `border` lines, as on GitHub.
 
@@ -458,7 +458,7 @@ After the properties come the Description (§8a), Comments and the composer. The
 9. Comments "N": avatar initials, login, a "via hub" tag for comments posted through the hub, the time, a "pending" tag until posted, and ⋯ on your own comments (Edit, Copy text, Delete…). A comment deleted on GitHub shows dim italic "Deleted on GitHub". The `Overwritten by hub` comment shows author "hub" (a server icon avatar), a `working` "Overwritten by hub" tag and an `alpha(working, 7%)` wash. The conflict notice's link scrolls to it with `ScrollHandle.scroll_to_item` and gives it the live-update wash once.
 10. Composer, pinned at the bottom (§9).
 
-**Conflict notice** · icon + "Status: the hub's value won" + "Changed on both sides in one cycle. GitHub had **In review** (@jma on github.com, 12:38); the hub pushed **Ready**." + the link "See the “Overwritten by hub” comment". One notice per conflicted field, stacked. It stays as long as the hub reports the issue as Conflict.
+**Conflict notice** · icon + "Status: the hub's value won" + "Changed on both sides in one cycle. GitHub had **In review** (@alex on github.com, 12:38); the hub pushed **Ready**." + the link "See the “Overwritten by hub” comment". One notice per conflicted field, stacked. It stays as long as the hub reports the issue as Conflict.
 
 **Error notice** · "!" + "<Field> didn't reach GitHub" + GitHub's reason + the retry state: "The hub retries every cycle: failed 3 times since 12:20, next try 12:46." + "Your other changes here were pushed." + the queued change ("Queued: Assignees + @ana · by @tiago 12:19"). There is no retry button: the person fixes the field, and the next cycle carries the new value.
 
@@ -557,7 +557,7 @@ Comments use the same scale. In the narrow breakpoint, code and tables scroll ra
 - **Worker**: a text popup (`machine/agent`) + "Clear claim". **Created by**, **author**, **created** and **updated** are read-only.
 - **Parent / sub-issues / links**: a popup that searches issues by id or title, as in the filter search.
 - **Comment composer**: a `TextareaState`, auto-grow 1–8 rows, 13/19. The border is `input`, and `accent` when focused. Footer line (sec 11.5): "Posts to GitHub at the next cycle as “@<user> via hub”". "Comment" is the primary button, disabled when empty. ⌘↵ sends. The new comment appears at once with a pending tag.
-- **409 (stale version)**: the editor stays open with your draft and a `working` note: "@jma changed this issue while you were editing" / "Title and Labels changed at 12:47. Your text is kept here; nothing was saved." + their value in a `hover` block. Buttons: "Use theirs" (secondary) and "Save mine" (primary, which re-sends against the new version from the 409 body). The rest of the view refreshes from the 409 body at once. A 409 on a picker change (no draft to keep) re-applies the pick against the new version only if that field didn't change. Otherwise it shows a toast ("#115 Status changed by @jma; your change wasn't saved") and opens nothing.
+- **409 (stale version)**: the editor stays open with your draft and a `working` note: "@alex changed this issue while you were editing" / "Title and Labels changed at 12:47. Your text is kept here; nothing was saved." + their value in a `hover` block. Buttons: "Use theirs" (secondary) and "Save mine" (primary, which re-sends against the new version from the 409 body). The rest of the view refreshes from the 409 body at once. A 409 on a picker change (no draft to keep) re-applies the pick against the new version only if that field didn't change. Otherwise it shows a toast ("#115 Status changed by @alex; your change wasn't saved") and opens nothing.
 - **Hub unreachable**: every editor is disabled (values not clickable, composer hidden), and a draft already being typed is kept.
 
 ## 10. Overlays per action
@@ -677,7 +677,7 @@ New, in `docs/pane-icons/` (copy them into `mods/herdr-gh-sync/icons/`): `filter
 These are not new features, only fields the views above display. Check that the hub API returns them:
 - Per issue: `sync_state` (synced, pending, conflict, error), `matched_at` (when it last matched GitHub), pending field names, and per conflicted field: GitHub's value, who changed it on github.com and when, and the id of the "Overwritten by hub" comment. Per failed change: field, GitHub's message, attempts, first failure, next try.
 - Per comment: hub user, whether it was posted via hub, its pending or posted state, and deleted on GitHub.
-- `Worker` plus the claim time, and which hub user owns each machine token (this drives My agents and "@jma's agent").
+- `Worker` plus the claim time, and which hub user owns each machine token (this drives My agents and "@alex's agent").
 - `GET /sync`: last cycle (time, duration, points), next cycle, queue length, errors, budget, paused flag + since + reason, repo and Project name. Cycle and paused events on `/events`.
 - Board metadata: the Status options in order with their GitHub colors, plus the Priority, Size and Iteration options.
 
@@ -705,7 +705,7 @@ These are not new features, only fields the views above display. Check that the 
 
 ## Agent runs (v2.5, 20 Nov)
 
-Start an issue with an agent and see its progress. Spec: `docs/superpowers/specs/2026-11-20-agent-runs-design.md`; plan: `docs/superpowers/plans/2026-11-20-agent-runs.md`; design: canvas artboards [`#artboard-V2AgentSidebar`](https://claude.ai/artifact/DPzadWx9ZWaexxdyV2VdLU#artboard-V2AgentSidebar) and [`#artboard-V2AgentRuns`](https://claude.ai/artifact/DPzadWx9ZWaexxdyV2VdLU#artboard-V2AgentRuns).
+Start an issue with an agent and see its progress. Spec: `docs/superpowers/specs/2026-11-20-agent-runs-design.md`; plan: `docs/superpowers/plans/2026-11-20-agent-runs.md`; design: canvas artboards [`#artboard-V2AgentSidebar`]the private design canvas and [`#artboard-V2AgentRuns`]the private design canvas.
 
 **Progress bar.** `total` segments, the first `index` filled in `working`, on a faint track. It turns `blocked` while the agent needs you. Label: "6/11 Implement", plus " · round 2" when round > 1. A claim with no progress reads "claimed". Never `ansi5` (that stays Sub-issues). With no live agent the bar is dim and the tooltip says "Stopped at <n>/<total> <Label> · no live agent".
 

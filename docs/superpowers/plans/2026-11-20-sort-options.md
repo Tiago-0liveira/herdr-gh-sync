@@ -8,7 +8,7 @@
 
 **Tech Stack:** Plain JS on Herdr gpui-kit/gpui-base (`mod/`), `bun:test`, `bun run check` (tsc + tests + `herdr-app check`).
 
-**Spec:** `docs/superpowers/specs/2026-11-20-sort-options-design.md`; design: canvas artboard `#artboard-V2Sort` (https://claude.ai/artifact/DPzadWx9ZWaexxdyV2VdLU#artboard-V2Sort).
+**Spec:** `docs/superpowers/specs/2026-11-20-sort-options-design.md`; design: canvas artboard `#artboard-V2Sort` on the private design canvas.
 
 ## Global Constraints
 - Sorting never calls the hub or GitHub. Tests never touch the network.
@@ -233,7 +233,7 @@ test("sections honour sort, Done keeps order", () => {
 });
 test("a live Priority change re-sorts", () => {
   const { m } = model([hubIssue(1, { fields: { Priority: "P1" } }), hubIssue(2, { fields: { Priority: "P2" } })]);
-  m.applyEvent(ev(1, "issue.updated", hubIssue(2, { fields: { Priority: "P0" } }), "jma"));
+  m.applyEvent(ev(1, "issue.updated", hubIssue(2, { fields: { Priority: "P0" } }), "alex"));
   expect(m.sections({}, parseSort("priority:asc"))[0].issues.map((i) => i.id)).toEqual(["2", "1"]);
 });
 // view.test.js

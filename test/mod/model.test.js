@@ -33,7 +33,7 @@ test("an issue with a Status the board doesn't list goes to a trailing 'No Statu
 
 test("an issue.updated from someone else marks it fresh; my own does not", () => {
   const { m } = model([hubIssue(1), hubIssue(2)]);
-  expect(m.applyEvent(ev(5, "issue.updated", hubIssue(1, { version: 2 }), "jma"))).toEqual({ changedIds: ["1"] });
+  expect(m.applyEvent(ev(5, "issue.updated", hubIssue(1, { version: 2 }), "alex"))).toEqual({ changedIds: ["1"] });
   m.applyEvent(ev(6, "issue.updated", hubIssue(2, { version: 2 }), "tiago"));
   expect(m.isFresh("1")).toBe(true);
   expect(m.isFresh("2")).toBe(false);
@@ -44,8 +44,8 @@ test("an issue.updated from someone else marks it fresh; my own does not", () =>
 
 test("fresh clears on clearFresh and expires at the tick after 60 s", () => {
   const { m, advance } = model([hubIssue(1), hubIssue(2)]);
-  m.applyEvent(ev(1, "issue.updated", hubIssue(1, { version: 2 }), "jma"));
-  m.applyEvent(ev(2, "issue.updated", hubIssue(2, { version: 2 }), "jma"));
+  m.applyEvent(ev(1, "issue.updated", hubIssue(1, { version: 2 }), "alex"));
+  m.applyEvent(ev(2, "issue.updated", hubIssue(2, { version: 2 }), "alex"));
   m.clearFresh("2");
   expect(m.isFresh("2")).toBe(false);
   advance(59_000); m.tick();
@@ -56,17 +56,17 @@ test("fresh clears on clearFresh and expires at the tick after 60 s", () => {
 
 test("a status move updates both sections' counts", () => {
   const { m } = model([hubIssue(1), hubIssue(2)]);
-  m.applyEvent(ev(1, "issue.updated", hubIssue(1, { version: 2, fields: { Status: "In progress" } }), "jma"));
+  m.applyEvent(ev(1, "issue.updated", hubIssue(1, { version: 2, fields: { Status: "In progress" } }), "alex"));
   expect(m.sections({}).map((x) => x.count)).toEqual([1, 0, 1, 0, 0]);
 });
 
 test("issue.created adds it; a gone issue leaves the board; events don't go backwards", () => {
   const { m } = model([hubIssue(1)]);
-  m.applyEvent(ev(3, "issue.created", hubIssue("L-1", { number: null }), "jma"));
+  m.applyEvent(ev(3, "issue.created", hubIssue("L-1", { number: null }), "alex"));
   expect(m.issue("L-1")).toBeTruthy();
   m.applyEvent(ev(4, "issue.updated", hubIssue(1, { gone: "deleted on GitHub" }), null));
   expect(m.issue("1")).toBeNull();
-  expect(m.applyEvent(ev(2, "issue.updated", hubIssue("L-1", { number: null, version: 9 }), "jma"))).toEqual({ changedIds: [] });
+  expect(m.applyEvent(ev(2, "issue.updated", hubIssue("L-1", { number: null, version: 9 }), "alex"))).toEqual({ changedIds: [] });
   expect(m.issue("L-1").version).toBe(1);
 });
 
@@ -118,8 +118,8 @@ test("filters combine: label bug + worker any + q 'slug'", () => {
 
 test("matches: assignee, unassigned, exact worker, and q over the id", () => {
   const { m } = model([]);
-  const a = hubIssue(108, { fields: { assignees: ["jma"], Worker: "mbp/claude-1" } }), b = hubIssue("L-3", { number: null });
-  expect(m.matches(a, { assignee: "jma" })).toBe(true);
+  const a = hubIssue(108, { fields: { assignees: ["alex"], Worker: "mbp/claude-1" } }), b = hubIssue("L-3", { number: null });
+  expect(m.matches(a, { assignee: "alex" })).toBe(true);
   expect(m.matches(a, { assignee: "none" })).toBe(false);
   expect(m.matches(b, { assignee: "none" })).toBe(true);
   expect(m.matches(a, { worker: "mbp/claude-1" })).toBe(true);
@@ -142,7 +142,7 @@ test("myClaims returns my claims, newest first", () => {
   const claim = (owner, since, worker) => ({ worker, owner, since, host: "mbp", terminal: "t1" });
   const { m } = model([
     hubIssue(1, { claim: claim("tiago", "2026-11-19T11:00:00Z", "mbp/claude-1") }),
-    hubIssue(2, { claim: claim("jma", "2026-11-19T11:30:00Z", "vps/codex") }),
+    hubIssue(2, { claim: claim("alex", "2026-11-19T11:30:00Z", "vps/codex") }),
     hubIssue(3, { claim: claim("tiago", "2026-11-19T11:45:00Z", "mbp/claude-2") }),
   ]);
   expect(m.myClaims().map((i) => i.id)).toEqual(["3", "1"]);
@@ -213,7 +213,7 @@ test("sections honour sort, Done keeps order", () => {
 
 test("a live Priority change re-sorts", () => {
   const { m } = model([hubIssue(1, { fields: { Priority: "P1" } }), hubIssue(2, { fields: { Priority: "P2" } })]);
-  m.applyEvent(ev(1, "issue.updated", hubIssue(2, { fields: { Priority: "P0" } }), "jma"));
+  m.applyEvent(ev(1, "issue.updated", hubIssue(2, { fields: { Priority: "P0" } }), "alex"));
   expect(m.sections({}, parseSort("priority:asc"))[0].issues.map((i) => i.id)).toEqual(["2", "1"]);
 });
 
@@ -230,10 +230,10 @@ test("events that arrive while a snapshot loads survive it: newer ones re-apply,
   const m = createModel({ me: "tiago" });
   m.seq = 40; // from a hub that has since restarted
   m.beginSnapshot(10); // hello said seq 10
-  m.applyEvent(ev(11, "issue.updated", hubIssue(1, { version: 3, fields: { title: "new" } }), "jma"));
-  m.applyEvent(ev(12, "issue.created", hubIssue(9), "jma"));
-  m.applyEvent(ev(13, "issue.updated", hubIssue(2, { version: 2, gone: true }), "jma"));
-  m.applyEvent(ev(14, "issue.updated", hubIssue(4, { version: 2, fields: { title: "older" } }), "jma"));
+  m.applyEvent(ev(11, "issue.updated", hubIssue(1, { version: 3, fields: { title: "new" } }), "alex"));
+  m.applyEvent(ev(12, "issue.created", hubIssue(9), "alex"));
+  m.applyEvent(ev(13, "issue.updated", hubIssue(2, { version: 2, gone: true }), "alex"));
+  m.applyEvent(ev(14, "issue.updated", hubIssue(4, { version: 2, fields: { title: "older" } }), "alex"));
   // The body was read before 11..13 happened, but after 14 and a later edit of #4.
   m.applySnapshot([hubIssue(1, { version: 2 }), hubIssue(2), hubIssue(4, { version: 3, fields: { title: "newest" } })], META, 10);
   expect(m.issue("1").fields.title).toBe("new");
@@ -252,7 +252,7 @@ test("events that arrive while a snapshot loads survive it: newer ones re-apply,
 test("a snapshot that fails to load drops its buffer", () => {
   const m = createModel({ me: "tiago" });
   m.beginSnapshot(5);
-  m.applyEvent(ev(6, "issue.created", hubIssue(1), "jma"));
+  m.applyEvent(ev(6, "issue.created", hubIssue(1), "alex"));
   m.cancelSnapshot();
   m.applySnapshot([], META, 6);
   expect(m.issue("1")).toBeNull();

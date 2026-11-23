@@ -44,7 +44,7 @@ export function makeHub(opts: { sync?: Partial<SyncControl> } = {}) {
     ...opts.sync,
   };
   const handle = createApi({ store, auth, events, sync, options: new StoreOptions(store) });
-  const tokens = { admin: auth.issue("tiago", "admin"), write: auth.issue("jma", "write"), read: auth.issue("viewer", "read"), mbp: auth.issue("mbp", "write", "tiago") };
+  const tokens = { admin: auth.issue("tiago", "admin"), write: auth.issue("alex", "write"), read: auth.issue("viewer", "read"), mbp: auth.issue("mbp", "write", "tiago") };
   const call = async (method: string, path: string, token: string | null, body?: unknown) => {
     const headers: Record<string, string> = { "content-type": "application/json" };
     if (token) headers.authorization = `Bearer ${token}`;

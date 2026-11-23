@@ -42,8 +42,8 @@ test("blocked agent → 'Needs you'", () => {
 });
 
 test("other people's agents name their owner in the tooltip", () => {
-  const c = { ...claim("vps-1", "t7", "vps/codex-2"), owner: "jma" };
-  expect(agentTooltip(c, "tiago", null)).toMatch(/^vps\/codex-2 · @jma's agent · since \d\d:\d\d$/);
+  const c = { ...claim("vps-1", "t7", "vps/codex-2"), owner: "alex" };
+  expect(agentTooltip(c, "tiago", null)).toMatch(/^vps\/codex-2 · @alex's agent · since \d\d:\d\d$/);
   expect(agentTooltip(claim("x", "t1"), "tiago", { status: "working" })).toMatch(/^mbp\/claude-1 · Working · since \d\d:\d\d$/);
 });
 

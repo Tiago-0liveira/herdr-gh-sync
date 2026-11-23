@@ -124,13 +124,13 @@ class Pane extends View {
     this.sampleStale = { issue: "13", heading: "This issue changed while you were editing", text: "Title changed at 12:47. Your text is kept here; nothing was saved.", theirs: "Their body", version: 2, field: "body" };
     this.samplePopups = [
       new PopupCopy(null, this.handle, { menu: "field", kind: "select", title: "Status", digits: true, groups: [{ options: [{ value: "Ready", text: "Ready", dot: "BLUE", hint: "1", on: true }] }] }),
-      new PopupCopy(null, this.handle, { menu: "field", kind: "select", multi: true, search: true, footnote: "Only people with access", groups: [{ options: [{ value: "jma", text: "@jma", avatar: "JM", on: true }] }] }),
+      new PopupCopy(null, this.handle, { menu: "field", kind: "select", multi: true, search: true, footnote: "Only people with access", groups: [{ options: [{ value: "alex", text: "@alex", avatar: "AL", on: true }] }] }),
       new PopupCopy(null, this.handle, { menu: "cycle", title: "Sync cycle", lines: [["Next", "12:46"]], groups: [] }),
       new TextPopup(this.handle, { menu: "text", kind: "text", title: "Worker", value: "mbp/claude-1", clear: "Clear claim" }),
       new NewIssueDialog(this.handle, { dialog: "new", status: "Ready", statuses: SAMPLE_META.fields[0].options, me: "tiago" }),
       new SortPopup(this.handle, { menu: "sort", current: "priority:asc" }),
       new AgentsPopup(this.handle, { menu: "issueAgents", ...agentsPopup(this.model.issue("108"), SAMPLE_AGENTS["108"]) }),
-      ...FILTER_KINDS.map((kind) => new FilterPopup(this.handle, { menu: "filter", kind, data: this.filterData(), current: { label: ["bug"], assignee: "jma" } })),
+      ...FILTER_KINDS.map((kind) => new FilterPopup(this.handle, { menu: "filter", kind, data: this.filterData(), current: { label: ["bug"], assignee: "alex" } })),
     ];
   }
 

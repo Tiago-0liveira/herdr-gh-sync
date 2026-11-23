@@ -8,11 +8,11 @@
 
 **Tech Stack:** TypeScript on Bun (`bun:test`, `bun:sqlite`); the pane and the sidebar copy are plain JS on gpui-kit and the `herdr` module.
 
-**Spec:** `docs/superpowers/specs/2026-11-20-agent-runs-design.md`. The canvas artboards are `#artboard-V2AgentSidebar` and `#artboard-V2AgentRuns` in https://claude.ai/artifact/DPzadWx9ZWaexxdyV2VdLU. Read both before Task 9.
+**Spec:** `docs/superpowers/specs/2026-11-20-agent-runs-design.md`. The canvas artboards are `#artboard-V2AgentSidebar` and `#artboard-V2AgentRuns` in the private design canvas. Read both before Task 9.
 
 ## Global Constraints
 
-- Sandbox only. `src/sync/scope.ts` keeps refusing every other repo and Project. Never write to `syncroPro/syncropro-one`.
+- Sandbox only. `src/sync/scope.ts` keeps refusing every other repo and Project. Never write to `acme/production-repo`.
 - No new GitHub reads or writes. Progress, reviewers and agent state never reach GitHub.
 - Unit and integration tests never touch the network or start `git`, `hc` or `herdr-app`. They use the injected runner (Task 6) and fakes.
 - Module rules (`docs/project-structure.md`): `mod/lib` and `mod-agents/lib` import nothing; `src/cli` reaches the hub only through the API; only `src/cli/main.ts` and `src/hub/main.ts` read env, files or the real clock.
@@ -185,7 +185,7 @@ import { mkdtempSync } from "node:fs"; import { tmpdir } from "node:os"; import 
 import { Store } from "../../src/store/store.ts";
 import { DEFAULT_STEPS, nextProgress } from "../../src/shared/agent-runs.ts";
 import { ghIssue } from "../fakes/factory.ts";
-const mk = () => { const s = new Store(":memory:", { now: () => new Date("2026-11-20T10:00:00Z") }); s.upsertFromGitHub(ghIssue(24, { assignees: ["Tiago-0liveira"] }), { asBase: true }); s.upsertFromGitHub(ghIssue(25, { assignees: ["jma"] }), { asBase: true }); return s; };
+const mk = () => { const s = new Store(":memory:", { now: () => new Date("2026-11-20T10:00:00Z") }); s.upsertFromGitHub(ghIssue(24, { assignees: ["Tiago-0liveira"] }), { asBase: true }); s.upsertFromGitHub(ghIssue(25, { assignees: ["alex"] }), { asBase: true }); return s; };
 const P = nextProgress(DEFAULT_STEPS, null, "implement", { at: "2026-11-20T10:00:00.000Z", by: "tiago/lead-24" });
 
 test("setProgress stores progress, bumps the version and writes history", () => {
@@ -206,7 +206,7 @@ test("with no scope every issue is listed; with a scope only assigned ones", () 
 test("view marks an out-of-scope issue gone, and a claimed one stays visible", () => {
   const s = mk(); s.meta.set("assignees", JSON.stringify(["Tiago-0liveira"]));
   expect(s.view(s.getIssue("25")!).gone).toBe("not assigned to Tiago-0liveira");
-  s.claim("25", { worker: "jma/lead-25", owner: "jma", since: "2026-11-20T10:00:00.000Z", host: null, terminal: null });
+  s.claim("25", { worker: "alex/lead-25", owner: "alex", since: "2026-11-20T10:00:00.000Z", host: null, terminal: null });
   expect(s.view(s.getIssue("25")!).gone).toBeUndefined();
   expect(s.isGone("25")).toBeNull(); // the real column is untouched
 });
@@ -273,7 +273,7 @@ git commit -m "feat(store): hub-only progress column and assignee scope"
 // test/integration/scope.test.ts (setupCycle from cycle-helpers.ts; makeHub from helpers.ts)
 test("a pull skips a new issue assigned to someone else", async () => {
   const c = await setupCycle(); c.store.meta.set("assignees", JSON.stringify(["Tiago-0liveira"]));
-  const gi = c.fake.createOnGitHub("Tiago-0liveira", "Theirs", ""); c.fake.editOnGitHub(gi.number, { assignees: ["jma"] });
+  const gi = c.fake.createOnGitHub("Tiago-0liveira", "Theirs", ""); c.fake.editOnGitHub(gi.number, { assignees: ["alex"] });
   await c.run();
   expect(c.store.getIssue(String(gi.number))).toBeNull();
 });
@@ -306,7 +306,7 @@ test("POST /issues gives a hub-born issue its creator as assignee when a scope i
   const me = h.auth.issue("Tiago-0liveira", "write"); // a person's hub name is their GitHub login
   const r = await h.call("POST", "/issues", me, { fields: { title: "Local" } });
   expect(r.body.fields.assignees).toEqual(["Tiago-0liveira"]);
-  expect((await h.call("POST", "/issues", h.tokens.write, { fields: { title: "Other" } })).body.fields.assignees ?? []).toEqual([]); // jma isn't assignable: left empty
+  expect((await h.call("POST", "/issues", h.tokens.write, { fields: { title: "Other" } })).body.fields.assignees ?? []).toEqual([]); // alex isn't assignable: left empty
 });
 test("GET /meta lists the steps", async () => {
   const h = makeHub(); expect((await h.call("GET", "/meta", h.tokens.read)).body.steps.map((s: any) => s.id)).toContain("verify");
@@ -738,7 +738,7 @@ test("runView for a live agent: 6/11 Implement, amber segments", () => {
 });
 test("runView: my blocked agent turns the segments blocked; someone else's never does", () => {
   expect(R.runView(iss(), { status: "blocked" }, "tiago").segs[0]).toBe("blk");
-  expect(R.runView(iss({ claim: { ...iss().claim, owner: "jma" } }), { status: "blocked" }, "tiago").blocked).toBe(false);
+  expect(R.runView(iss({ claim: { ...iss().claim, owner: "alex" } }), { status: "blocked" }, "tiago").blocked).toBe(false);
 });
 test("runView with no live agent is dim and says so", () => {
   const v = R.runView(iss(), null, "tiago"); expect(v.segs[0]).toBe("dim"); expect(v.tooltip.endsWith(" · no live agent here")).toBe(true);
@@ -770,7 +770,7 @@ test("startSubtitle and launchArgs", () => {
   expect(R.launchArgs({ id: "7", number: 7 }, "/r/sandbox")).toEqual(["launch", "7", "--focus", "--cwd", "/r/sandbox"]);
 });
 test("runsShared has my matched claims only, keyed by address, in stable order", () => {
-  const out = R.runsShared([{ issue: iss({ id: "31", number: 31 }), agent: { address: "t9" } }, { issue: iss(), agent: { address: "t11", status: "blocked" } }, { issue: iss({ claim: { ...iss().claim, owner: "jma" } }), agent: { address: "t5" } }], "tiago");
+  const out = R.runsShared([{ issue: iss({ id: "31", number: 31 }), agent: { address: "t9" } }, { issue: iss(), agent: { address: "t11", status: "blocked" } }, { issue: iss({ claim: { ...iss().claim, owner: "alex" } }), agent: { address: "t5" } }], "tiago");
   expect(Object.keys(out)).toEqual(["t11", "t9"]); expect(out.t11).toEqual({ issue: "#24", title: "Add slugify(text)", label: "Implement", index: 6, total: 11, round: 1, blocked: true });
 });
 test("startingText lasts two minutes", () => { expect(R.startingText(0, 119_999)).toBe("starting…"); expect(R.startingText(0, 120_000)).toBeNull(); });

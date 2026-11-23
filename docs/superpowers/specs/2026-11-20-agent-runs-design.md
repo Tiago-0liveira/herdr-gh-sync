@@ -4,8 +4,7 @@ Nov 20, 2026 · brainstormed with the author · status: draft for approval
 
 ## Intent
 
-The team is moving to one loop per issue: the `factory-lead` skill from
-syncroPro/syncropro-one PR #1825. A lead agent takes one issue from Ready to a
+The team is moving to one loop per issue: the `factory-lead` skill. A lead agent takes one issue from Ready to a
 merged PR in 11 steps: intake, design, plan, issue tree, assign, implement, PR,
 verify, review, merge queue, close. Verify-and-fix repeats until the read-only
 `verifier` passes. The author wants three things:
@@ -77,7 +76,7 @@ not built here. This design is the plumbing and the display around it.
   nothing in the pane edits it yet.
 - Teammates' agents' "Needs you" state. Herdr knows it only for agents on this
   computer and the machines Herdr is connected to.
-- Writing to `syncroPro/syncropro-one`. Everything runs against the sandbox.
+- Writing to `acme/production-repo`. Everything runs against the sandbox.
 
 ## Anti-goals (a failure even if it technically works)
 
@@ -391,7 +390,7 @@ matched to a claim.
 ### 8. Design canvas
 
 Two artboards in the existing canvas
-(https://claude.ai/artifact/DPzadWx9ZWaexxdyV2VdLU), under v2.4:
+the private design canvas, under v2.4:
 
 - `#artboard-V2AgentSidebar`: Herdr's Agents sidebar, comparing 30 px and
   34 px rows, the paper theme, and a row's anatomy at 3×.

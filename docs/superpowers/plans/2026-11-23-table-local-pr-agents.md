@@ -15,7 +15,7 @@
 - Work only in this worktree (`.worktrees/table-local-pr-agents`, branch `table-local-pr-agents`, cut from `pane-mod` at `45a32c1`). Never touch the main checkout, never merge, never push.
 - Tests never touch the network or a real git repository. Do not run `bun run test:live` or anything under `test/live`.
 - Do not run `scripts/link-mod.sh` or `scripts/install-layout.ts`, do not restart or stop the hub, and do not type into or change anything in the running Herdr window. `herdr-app check` (inside `bun run check`) is allowed.
-- No GitHub writes of any kind. Never touch `syncroPro/syncropro-one`.
+- No GitHub writes of any kind. Never touch `acme/production-repo`.
 - Every git command the pane runs in a worktree carries `--no-optional-locks`. The only git command that writes is the fetch of the base branch.
 - No git or `exec` call from `render`; work started from render goes through `afterRender` (`mod/lib/nav.js`). `cx.notify()` throws in render.
 - `line_height` takes px strings. Colours are `theme()` tokens only (spec §7).
@@ -65,11 +65,11 @@
   - `failedChecks`: names of failed ones (`name` or `context`), at most 5.
   - `headAt` is the head commit's `committedDate`; `branch` is `headRefName`; `review` is `reviewDecision ?? null`.
 
-- [ ] **Step 1: Write the fixture and the failing tests.** `PullStatus.json` uses the recorded-fixture shape (`{ "response": { "data": { "rateLimit": {...}, "nodes": [...] } } }`) with two PRs written by hand in the shape above: PR 33 (open, `reviewDecision: "CHANGES_REQUESTED"`, head `aaa`, three reviews: one `APPROVED` on commit `old`, one `CHANGES_REQUESTED` on `aaa` by `jma`, one `PENDING` on `aaa`; five contexts: `lint` FAILURE, `test (bun)` FAILURE, `build` SUCCESS, `typecheck` SUCCESS, a StatusContext `deploy` SUCCESS) and PR 35 (draft, no reviews, `statusCheckRollup: null`).
+- [ ] **Step 1: Write the fixture and the failing tests.** `PullStatus.json` uses the recorded-fixture shape (`{ "response": { "data": { "rateLimit": {...}, "nodes": [...] } } }`) with two PRs written by hand in the shape above: PR 33 (open, `reviewDecision: "CHANGES_REQUESTED"`, head `aaa`, three reviews: one `APPROVED` on commit `old`, one `CHANGES_REQUESTED` on `aaa` by `alex`, one `PENDING` on `aaa`; five contexts: `lint` FAILURE, `test (bun)` FAILURE, `build` SUCCESS, `typecheck` SUCCESS, a StatusContext `deploy` SUCCESS) and PR 35 (draft, no reviews, `statusCheckRollup: null`).
   ```ts
   test("pull request status parses", () => {
     const [a, b] = fixture.response.data.nodes.map(parsePr);
-    expect(a).toMatchObject({ number: 33, state: "OPEN", draft: false, review: "CHANGES_REQUESTED", reviewsOnHead: 1, reviewers: ["jma"], headOid: "aaa",
+    expect(a).toMatchObject({ number: 33, state: "OPEN", draft: false, review: "CHANGES_REQUESTED", reviewsOnHead: 1, reviewers: ["alex"], headOid: "aaa",
       checks: { passed: 3, failed: 2, running: 0, total: 5 }, failedChecks: ["lint", "test (bun)"], branch: "10-cli-parse-arguments" });
     expect(b).toMatchObject({ number: 35, draft: true, review: null, reviewsOnHead: 0, reviewers: [], checks: null, failedChecks: [] });
   });
@@ -114,7 +114,7 @@
     await t.run();                                    // the issue pull brings the PR in
     expect(t.store.getIssue("8")!.prs[0]).toMatchObject({ id: "PR_1", state: "OPEN" });
     t.got.length = 0; t.fake.calls = [];
-    t.fake.setPrOnGitHub(8, { ...PR, review: "APPROVED", reviewsOnHead: 1, reviewers: ["jma"] });
+    t.fake.setPrOnGitHub(8, { ...PR, review: "APPROVED", reviewsOnHead: 1, reviewers: ["alex"] });
     await t.run();
     expect(statusCalls(t)).toHaveLength(1);
     expect(statusCalls(t)[0].args).toEqual(["PR_1"]);
@@ -304,7 +304,7 @@
   - `prCell` state: icon `git-pull-request-draft` / `git-pull-request` / `git-merge` / `git-pull-request-closed`; tone `muted` / `ansi2` / `ansi5` / `ansi1`; `word` `"Draft"` / `"Open"` / `"Merged"` / `"Closed"`, null in compact.
   - `prCell` review: icon `user-check` / `user-x` / `user`; tone `ansi2` / `blocked` / `dim`, and `dim` whenever `stale`; `count` as a string; `word` only in words mode: `"Approved"`, `"Changes requested"`, `"No review yet"`.
   - `prCell` checks: icon `circle-x` / `clock` / `circle-check`; tone `blocked` / `working` / `muted`. `text` and `of`: failed full `"2"` + `"/5"`, compact `"2"` + null, words `"2 of 5 failed"` + null; running full `"2"` + `"/4"`, compact `"2"`, words `"2 of 4 done"`; passed `"5"`, words `"5 passed"`.
-  - `prLines`: `"Changes requested by @jma · 1 review since the last commit"` (or `"Approved by @jma · 2 reviews since the last commit"`, `"No review since the last commit"`); `"2 of 5 checks failed · lint, test (bun)"`, `"2 of 4 checks done"`, `"All 5 checks passed"`. Null for a part without data.
+  - `prLines`: `"Changes requested by @alex · 1 review since the last commit"` (or `"Approved by @alex · 2 reviews since the last commit"`, `"No review since the last commit"`); `"2 of 5 checks failed · lint, test (bun)"`, `"2 of 4 checks done"`, `"All 5 checks passed"`. Null for a part without data.
 - Produces, `mod/lib/table.js`: `tableView(…, { …, localOf = () => null, agentsOf = () => [] })`. Each row gains `local` (`Local | null`), `agents` (`AgentRow[]`), `prUrl` (first PR's url or null), and `prs` becomes `{ first: prView(prs[0]), more } | null`. The sort context is `{ progress, local: localOf }`.
 
 - [ ] **Step 1: Write the failing tests.** `pr.test.js` › "linked pr cell": one case per row of the artboard's "Linked PRs cell" list with exact `prCell` output for each mode, including the stale approval (`review: { icon: "user-check", tone: "dim", count: "0" }`), no checks (`checks: null`), merged and closed (`review: null, checks: null`). `pr.test.js` › "old pr rows": `prView({ number: 57, url: "", title: "t", state: "OPEN" })` → `{ state: "open", review: null, checks: null }`, and `prCell` of it does not throw. `table.test.js` › "rows carry local, agents and the pr view": `tableView` with `localOf` and `agentsOf` stubs puts their results on the row and `prs.first.state` is `"draft"` for a draft PR; "orders by local" through `tableView` with `sort = parseSort("local:desc")`.

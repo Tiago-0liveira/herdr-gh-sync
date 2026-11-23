@@ -37,19 +37,19 @@ test("sections follow GitHub's order; Milestone, Relationships and Development o
   expect(bare.sections[0]).toMatchObject({ items: [], empty: "No one assigned" });
   expect(bare.sections[1]).toMatchObject({ items: [], empty: "None yet" });
   const full = hubIssue(1, {
-    fields: { assignees: ["jma"], labels: ["bug"], milestone: "v0.1", issueType: "Bug" },
+    fields: { assignees: ["alex"], labels: ["bug"], milestone: "v0.1", issueType: "Bug" },
     links: [{ kind: "blocked_by", other: "7" }], prs: [{ number: 31, title: "Fix", state: "OPEN", url: "u" }],
   });
   const v = issueView(full, { bp: "default", h: 900, meta: META });
   expect(v.sections.map((s) => s.key)).toEqual(["assignees", "labels", "type", "project", "milestone", "relationships", "development"]);
-  expect(v.sections[0].items).toEqual([{ login: "jma", initials: "JM" }]);
+  expect(v.sections[0].items).toEqual([{ login: "alex", initials: "AL" }]);
   expect(v.sections.find((s) => s.key === "milestone").value).toBe("v0.1");
   expect(v.sections.find((s) => s.key === "development").prs).toHaveLength(1);
   expect(issueView(hubIssue(3), { bp: "default", h: 900, meta: META, parent: { id: "#1", title: "Epic" } }).sections.map((s) => s.key)).toContain("relationships");
 });
 
 test("field marks: pending clock, conflict compare, failed '!' on project rows and sections", () => {
-  const i = hubIssue(1, { fields: { Priority: "P1", labels: ["bug"], assignees: ["jma"] } });
+  const i = hubIssue(1, { fields: { Priority: "P1", labels: ["bug"], assignees: ["alex"] } });
   i.sync = { state: "error", matchedAt: null, pendingFields: ["Priority"], conflicts: [{ field: "labels", ghValue: [], detectedAt: "x", commentId: null }], errors: [{ field: "assignees", message: "m", attempts: 1, firstFailedAt: "x", nextTryAt: null, permanent: false }] };
   const v = issueView(i, { bp: "default", h: 900, meta: META });
   const by = Object.fromEntries(v.sections.map((s) => [s.key, s]));
@@ -87,8 +87,8 @@ test("event text reads like GitHub's", () => {
   expect(eventText(ev(0, "Status", "Ready", "In progress"))).toMatchObject({ actor: "@tiago", text: "changed Status from Ready to In progress" });
   expect(eventText(ev(0, "labels", [], ["bug"]))).toMatchObject({ text: "added bug" });
   expect(eventText(ev(0, "labels", ["bug", "ui"], ["docs"])).text).toBe("added docs and removed bug, ui");
-  expect(eventText(ev(0, "assignees", [], ["jma"])).text).toBe("assigned @jma");
-  expect(eventText(ev(0, "assignees", ["jma"], [])).text).toBe("unassigned @jma");
+  expect(eventText(ev(0, "assignees", [], ["alex"])).text).toBe("assigned @alex");
+  expect(eventText(ev(0, "assignees", ["alex"], [])).text).toBe("unassigned @alex");
   expect(eventText(ev(0, "state", "OPEN", "CLOSED", null), { reason: "COMPLETED" })).toMatchObject({ actor: "on GitHub", text: "closed this as completed", glyph: "circle-check" });
   expect(eventText(ev(0, "state", "CLOSED", "OPEN")).text).toBe("reopened this");
   expect(eventText(ev(0, "title", "a", "b")).text).toBe("changed the title from a to b");
@@ -120,7 +120,7 @@ test("4 consecutive events by one person within 10 minutes fold into one line th
 
 test("two events, another actor, a comment or a gap over 10 minutes break a run", () => {
   expect(timelineItems([], [ev(0, "Status", "a", "b"), ev(1, "Priority", null, "P1")], { now: NOW }).map((x) => x.kind)).toEqual(["event", "event"]);
-  const mixed = [ev(0, "Status", "a", "b"), ev(1, "Priority", null, "P1"), ev(2, "Size", null, "S", "jma"), ev(3, "Estimate", null, 3)];
+  const mixed = [ev(0, "Status", "a", "b"), ev(1, "Priority", null, "P1"), ev(2, "Size", null, "S", "alex"), ev(3, "Estimate", null, 3)];
   expect(timelineItems([], mixed, { now: NOW }).every((x) => x.kind === "event")).toBe(true);
   const split = [ev(0, "Status", "a", "b"), ev(1, "Priority", null, "P1"), ev(2, "Size", null, "S")];
   expect(timelineItems([{ id: 9, createdAt: at(1.5) }], split, { now: NOW }).map((x) => x.kind)).toEqual(["event", "event", "comment", "event"]);
@@ -131,7 +131,7 @@ test("two events, another actor, a comment or a gap over 10 minutes break a run"
 // ------------------------------------------------------------------ agents and development (v2.6)
 
 test("an Agents section sits right before Development; Development carries the PR view, its lines and the local branch", () => {
-  const pr = { id: "PR_1", number: 33, url: "u", title: "t", state: "OPEN", draft: false, review: "CHANGES_REQUESTED", reviewsOnHead: 1, deciders: ["jma"], decidedOnHead: true, checks: { passed: 3, failed: 2, running: 0, total: 5 }, failedChecks: ["lint"] };
+  const pr = { id: "PR_1", number: 33, url: "u", title: "t", state: "OPEN", draft: false, review: "CHANGES_REQUESTED", reviewsOnHead: 1, deciders: ["alex"], decidedOnHead: true, checks: { passed: 3, failed: 2, running: 0, total: 5 }, failedChecks: ["lint"] };
   const i = hubIssue(10, { prs: [pr] });
   const agents = [{ key: "lead:t1", name: "lead-10", role: "lead", status: "blocked" }];
   const local = { kind: "dirty", branch: "10-x", files: 3 };
@@ -141,7 +141,7 @@ test("an Agents section sits right before Development; Development carries the P
   expect(s.find((x) => x.key === "agents").rows).toBe(agents);
   const dev = s.find((x) => x.key === "development");
   expect(dev.local).toBe(local);
-  expect(dev.prs[0]).toMatchObject({ number: 33, view: { state: "open", review: { kind: "changes", count: 1 } }, lines: { review: "Changes requested by @jma · 1 review since the last commit", checks: "2 of 5 checks failed · lint" } });
+  expect(dev.prs[0]).toMatchObject({ number: 33, view: { state: "open", review: { kind: "changes", count: 1 } }, lines: { review: "Changes requested by @alex · 1 review since the last commit", checks: "2 of 5 checks failed · lint" } });
   const bare = issueView(hubIssue(11), { bp: "default", h: 900, meta: META, local }).sections;
   expect(bare.map((x) => x.key)).toContain("development");
   expect(bare.find((x) => x.key === "development")).toMatchObject({ prs: [], local });

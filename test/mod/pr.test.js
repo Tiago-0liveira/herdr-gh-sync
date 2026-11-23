@@ -2,7 +2,7 @@ import { test, expect } from "bun:test";
 import { prView, prCell, prLines, prTooltip } from "../../mod/lib/pr.js";
 
 const pr = (o = {}) => ({ id: "PR_33", number: 33, url: "https://github.com/o/r/pull/33", title: "CLI: parse arguments (#10)", state: "OPEN", draft: false,
-  review: "CHANGES_REQUESTED", reviewsOnHead: 1, deciders: ["jma"], decidedOnHead: true, headOid: "879ea7d0000", headAt: "2026-11-23T09:46:00Z",
+  review: "CHANGES_REQUESTED", reviewsOnHead: 1, deciders: ["alex"], decidedOnHead: true, headOid: "879ea7d0000", headAt: "2026-11-23T09:46:00Z",
   checks: { passed: 3, failed: 2, running: 0, total: 5 }, failedChecks: ["lint", "test (bun)"], branch: "10-cli-parse-arguments", ...o });
 const cell = (o, mode) => prCell(prView(pr(o)), mode);
 
@@ -22,7 +22,7 @@ test("linked pr cell", () => {
   expect(cell(draft, "words").checks).toEqual({ icon: "clock", tone: "working", text: "2 of 4 done", of: null });
   expect(cell(draft, "compact").checks).toEqual({ icon: "clock", tone: "working", text: "2", of: null });
   // Approved on the newest commit, all checks passed.
-  const ok = { review: "APPROVED", reviewsOnHead: 2, deciders: ["jma", "ana"], decidedOnHead: true, checks: { passed: 5, failed: 0, running: 0, total: 5 }, failedChecks: [] };
+  const ok = { review: "APPROVED", reviewsOnHead: 2, deciders: ["alex", "ana"], decidedOnHead: true, checks: { passed: 5, failed: 0, running: 0, total: 5 }, failedChecks: [] };
   expect(cell(ok, "full")).toMatchObject({ review: { icon: "user-check", tone: "ansi2", count: "2", countTone: "ansi2", word: null, text: "2" }, checks: { icon: "circle-check", tone: "muted", text: "5", of: null } });
   expect(cell(ok, "words")).toMatchObject({ review: { word: "Approved" }, checks: { text: "5 passed", of: null } });
   // An approval from before the last commit: nobody reviewed the newest one, so dim and 0.
@@ -55,19 +55,19 @@ test("old pr rows", () => {
 });
 
 test("development lines and tooltip", () => {
-  expect(prLines(pr())).toEqual({ review: "Changes requested by @jma · 1 review since the last commit", checks: "2 of 5 checks failed · lint, test (bun)" });
-  expect(prLines(pr({ review: "APPROVED", reviewsOnHead: 2, deciders: ["jma"], decidedOnHead: true })).review).toBe("Approved by @jma · 2 reviews since the last commit");
+  expect(prLines(pr())).toEqual({ review: "Changes requested by @alex · 1 review since the last commit", checks: "2 of 5 checks failed · lint, test (bun)" });
+  expect(prLines(pr({ review: "APPROVED", reviewsOnHead: 2, deciders: ["alex"], decidedOnHead: true })).review).toBe("Approved by @alex · 2 reviews since the last commit");
   expect(prLines(pr({ review: null, reviewsOnHead: 0, deciders: [], decidedOnHead: false })).review).toBe("No review yet");
   expect(prLines(pr({ review: null, reviewsOnHead: 2, deciders: [], decidedOnHead: false })).review).toBe("2 reviews since the last commit");
-  // The reviewer's case: jma approved an older commit; only the PR's author has commented since.
-  expect(prLines(pr({ review: "APPROVED", reviewsOnHead: 0, deciders: ["jma"], decidedOnHead: false })).review).toBe("Approved by @jma before the last commit");
-  expect(prLines(pr({ review: "APPROVED", reviewsOnHead: 1, deciders: ["jma"], decidedOnHead: false })).review).toBe("Approved by @jma before the last commit · 1 review since");
+  // The reviewer's case: alex approved an older commit; only the PR's author has commented since.
+  expect(prLines(pr({ review: "APPROVED", reviewsOnHead: 0, deciders: ["alex"], decidedOnHead: false })).review).toBe("Approved by @alex before the last commit");
+  expect(prLines(pr({ review: "APPROVED", reviewsOnHead: 1, deciders: ["alex"], decidedOnHead: false })).review).toBe("Approved by @alex before the last commit · 1 review since");
   expect(prLines(pr({ checks: { passed: 2, failed: 0, running: 2, total: 4 } })).checks).toBe("2 of 4 checks done");
   expect(prLines(pr({ checks: { passed: 5, failed: 0, running: 0, total: 5 } })).checks).toBe("All 5 checks passed");
   expect(prLines(pr({ checks: null })).checks).toBeNull();
   expect(prLines(pr({ state: "MERGED" }))).toEqual({ review: null, checks: null });
   const now = Date.parse("2026-11-23T10:00:00Z");
-  expect(prTooltip(pr(), now)).toBe("#33 CLI: parse arguments (#10) · Open · Changes requested by @jma · 1 review since the last commit (879ea7d, 14 min ago) · 2 of 5 checks failed: lint, test (bun)");
+  expect(prTooltip(pr(), now)).toBe("#33 CLI: parse arguments (#10) · Open · Changes requested by @alex · 1 review since the last commit (879ea7d, 14 min ago) · 2 of 5 checks failed: lint, test (bun)");
 });
 
 test("words mode shows the review word and the count", () => {
