@@ -559,8 +559,14 @@ export class Store {
    *  so the PRs get their ids and the review and check fields; after that the open-PR refresh keeps them current. */
   prsWithoutIds(): string[] {
     const rows = this.db.query("SELECT id, node_id, prs FROM issues WHERE gone IS NULL AND node_id IS NOT NULL").all() as { id: string; node_id: string; prs: string }[];
-    return rows.filter((r) => (JSON.parse(r.prs) as GhPr[]).some((x) => x.state === "OPEN" && !x.id)).sort((a, b) => byIdStr(a.id, b.id)).map((r) => r.node_id);
+    const missed = new Set(this.prsWithoutIdsMissed());
+    return rows.filter((r) => !missed.has(r.node_id) && (JSON.parse(r.prs) as GhPr[]).some((x) => x.state === "OPEN" && !x.id)).sort((a, b) => byIdStr(a.id, b.id)).map((r) => r.node_id);
   }
+  /** Asked for by prsWithoutIds but not returned by the details (transferred out, another repo): not asked for again. */
+  missedPrsWithoutIds(nodes: string[]) {
+    if (nodes.length) this.meta.set("prsWithoutIdsMissed", JSON.stringify([...new Set([...this.prsWithoutIdsMissed(), ...nodes])]));
+  }
+  private prsWithoutIdsMissed(): string[] { return JSON.parse(this.meta.get("prsWithoutIdsMissed") ?? "[]") as string[]; }
   /** Stores an issue's PRs; true when the stored JSON changed. */
   setPrs(id: IssueId, prs: GhPr[]): boolean {
     const r = this.mustRow(id);

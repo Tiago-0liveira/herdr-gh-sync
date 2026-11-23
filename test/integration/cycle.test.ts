@@ -519,6 +519,17 @@ test("pr status refresh: an open PR saved before ids existed is re-read once, th
   expect(statusCalls(t)).toHaveLength(1);
 });
 
+test("pr status refresh: an id-less PR's issue that details never return (transferred out) is not asked for again", async () => {
+  const t = await setupCycle();
+  t.store.setPrs("8", [{ number: 57, url: "u", title: "t", state: "OPEN" }]);
+  const node = t.store.getIssue("8")!.nodeId!, orig = t.fake.issueDetails.bind(t.fake);
+  t.fake.issueDetails = async (ids) => (await orig(ids)).filter((s) => s.nodeId !== node);
+  const detailed = () => t.fake.calls.filter((c) => c.op === "issueDetails").flatMap((c) => c.args as string[]);
+  t.fake.calls = []; await t.run();
+  expect(detailed()).toContain(node);
+  t.fake.calls = []; await t.run();
+  expect(detailed()).not.toContain(node);
+});
 test("pr status refresh: a permanent error is logged and the cycle carries on; a refreshed issue counts as pulled", async () => {
   const t = await setupCycle();
   t.fake.setPrOnGitHub(8, { ...PR }); t.fake.editOnGitHub(8, { title: "Touched" }); await t.run(); await drain(t);

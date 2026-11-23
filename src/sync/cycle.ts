@@ -92,7 +92,8 @@ export async function runCycle(deps: CycleDeps, opts: { force?: boolean; dryRun?
       after = page.endCursor;
     } while (after);
     // Open PRs saved before they carried a node id are never in the refresh: detail their issues once (converges).
-    for (const n of store.prsWithoutIds()) want.add(n);
+    const noIds = store.prsWithoutIds();
+    for (const n of noIds) want.add(n);
     if (lastSearch) {
       let sAfter: string | null = null;
       do {
@@ -102,6 +103,8 @@ export async function runCycle(deps: CycleDeps, opts: { force?: boolean; dryRun?
       } while (sAfter);
     }
     const snaps = want.size ? await gh.issueDetails([...want]) : [];
+    const back = new Set(snaps.map((s) => s.nodeId));
+    store.missedPrsWithoutIds(noIds.filter((n) => !back.has(n)));
     for (const s of snaps) {
       while (s.commentsEndCursor) {
         const more = await gh.moreComments(s.nodeId, s.commentsEndCursor);
