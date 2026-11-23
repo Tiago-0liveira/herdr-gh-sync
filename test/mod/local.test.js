@@ -1,0 +1,227 @@
+import { test, expect } from "bun:test";
+import * as L from "../../mod/lib/local.js";
+import { ARGV, readLocal, fetchBase } from "../../mod/lib/local-read.js";
+
+test("branch to issue", () => {
+  expect(L.branchIssue("10-cli")).toBe(10);
+  expect(L.branchIssue("10_fix")).toBe(10);
+  expect(L.branchIssue("10")).toBe(10);
+  expect(L.branchIssue("100-x")).toBe(100);
+  expect(L.branchIssue("feature/10-x")).toBeNull();
+  expect(L.branchIssue("x-10")).toBeNull();
+  expect(L.branchIssue("")).toBeNull();
+  expect(L.branchIssue(null)).toBeNull();
+});
+
+const WORKTREES = `worktree /r
+HEAD 1111111111111111111111111111111111111111
+branch refs/heads/main
+
+worktree /r/worktrees/10-cli
+HEAD 2222222222222222222222222222222222222222
+branch refs/heads/10-cli-parse-arguments
+
+worktree /r/worktrees/detached
+HEAD 3333333333333333333333333333333333333333
+detached
+`;
+
+test("parses git output", () => {
+  expect(L.parseWorktrees(WORKTREES)).toEqual([
+    { path: "/r", branch: "main" },
+    { path: "/r/worktrees/10-cli", branch: "10-cli-parse-arguments" },
+    { path: "/r/worktrees/detached", branch: null },
+  ]);
+  expect(L.parseStatus(" M src/a.ts\nA  src/b.ts\n?? test/c.ts\n")).toEqual({ files: 3, untracked: 1, modified: 2 });
+  expect(L.parseNumstat("30\t5\tsrc/a.ts\n12\t2\tsrc/b.ts\n")).toEqual({ added: 42, removed: 7 });
+  expect(L.parseAheadBehind("0\t1\n")).toEqual({ behind: 0, ahead: 1 });
+  expect(L.parseRefs("main\t1700000000\n10-cli-parse-arguments\t1700000600\n")).toEqual([
+    { name: "main", committedAt: 1700000000000 }, { name: "10-cli-parse-arguments", committedAt: 1700000600000 },
+  ]);
+});
+
+test("parses odd output", () => {
+  expect(L.parseWorktrees("worktree /Users/me/My Repo/wt 10\nHEAD abc\nbranch refs/heads/feat/10/x\n\nworktree /bare\nbare\n")).toEqual([
+    { path: "/Users/me/My Repo/wt 10", branch: "feat/10/x" }, { path: "/bare", branch: null },
+  ]);
+  expect(L.parseNumstat("-\t-\timg.png\n3\t1\ta b.txt\n")).toEqual({ added: 3, removed: 1 });
+  expect(L.parseStatus("R  old -> new\n")).toEqual({ files: 1, untracked: 0, modified: 1 });
+  expect(L.parseStatus("!! ignored\n")).toEqual({ files: 0, untracked: 0, modified: 0 });
+  expect(L.parseStatus("")).toEqual({ files: 0, untracked: 0, modified: 0 });
+  expect(L.parseNumstat("")).toEqual({ added: 0, removed: 0 });
+  expect(L.parseWorktrees("")).toEqual([]);
+  expect(L.parseRefs("")).toEqual([]);
+  expect(L.parseRefs("garbage\n")).toEqual([]);
+  expect(L.parseAheadBehind("garbage")).toBeNull();
+  expect(L.parseAheadBehind("")).toBeNull();
+  expect(() => L.parseStatus(null)).not.toThrow();
+});
+
+const tree = (files, untracked, added = 0, removed = 0) => ({ files, untracked, modified: files - untracked, added, removed });
+const br = (o) => ({ name: "10-x", path: "/r/wt/10-x", committedAt: 1000, ahead: 1, behind: 0, tree: tree(0, 0), ...o });
+
+test("picks the branch", () => {
+  const dirty = br({ name: "10-old", committedAt: 1000, tree: tree(2, 0, 4, 1) });
+  const cleanNew = br({ name: "10-new", committedAt: 5000 });
+  expect(L.pickBranch([cleanNew, dirty])).toEqual({ branch: dirty, more: 1 });
+  const cleanOld = br({ name: "10-older", committedAt: 10 });
+  expect(L.pickBranch([cleanOld, cleanNew])).toEqual({ branch: cleanNew, more: 1 });
+  expect(L.pickBranch([])).toBeNull();
+  expect(L.pickBranch([br({ path: null, tree: null })]).more).toBe(0);
+});
+
+const snap = (branches) => ({ at: 0, base: "origin/main", fetchedAt: null, fetchFailed: false, byIssue: { 10: branches } });
+const local = (b) => L.localFor({ number: 10 }, snap([br(b)]));
+
+test("cell states", () => {
+  const dirty = local({ ahead: 1, behind: 0, tree: tree(3, 1, 42, 7) });
+  expect(dirty).toMatchObject({ kind: "dirty", files: 3, untracked: 1, modified: 2, added: 42, removed: 7, ahead: 1, behind: 0, more: 0, branch: "10-x", path: "/r/wt/10-x", branches: ["10-x"] });
+  expect(L.localCell(dirty, "full")).toEqual({ kind: "dirty", dot: true, files: "3 files", added: "+42", removed: "−7", word: null, ahead: { text: "1", zero: false }, behind: { text: "0", zero: true }, more: null });
+  const untracked = local({ tree: tree(2, 2) });
+  expect(L.localCell(untracked, "full")).toMatchObject({ kind: "dirty", dot: true, files: "2 files", added: null, removed: null });
+  expect(L.localCell(local({ tree: tree(1, 0, 1, 0) }), "full").files).toBe("1 file");
+  const clean = local({ ahead: 2 });
+  expect(L.localCell(clean, "full")).toMatchObject({ kind: "clean", dot: false, files: null, word: "clean", ahead: { text: "2", zero: false } });
+  const noWt = local({ path: null, tree: null });
+  expect(noWt.kind).toBe("branch");
+  expect(L.localCell(noWt, "full")).toMatchObject({ kind: "branch", dot: false, word: "not checked out" });
+  expect(L.localCell(dirty, "compact")).toMatchObject({ dot: true, files: "3", added: null, removed: null, word: null });
+  expect(L.localCell(clean, "compact")).toMatchObject({ word: null });
+  expect(L.localCell(null, "full")).toBeNull();
+  expect(L.localFor({ number: 10 }, null)).toBeNull();
+  expect(L.localFor({ number: null, id: "L-3" }, snap([br({})]))).toBeNull();
+  expect(L.localFor({ number: 11 }, snap([br({})]))).toBeNull();
+  const two = L.localFor({ number: 10 }, snap([br({ name: "10-a" }), br({ name: "10-b", committedAt: 9000 })]));
+  expect(L.localCell(two, "full").more).toBe("+1");
+  expect(two.branches).toEqual(["10-b", "10-a"]);
+  expect(L.shortCount(999)).toBe("999");
+  expect(L.shortCount(1000)).toBe("1k");
+  expect(L.shortCount(1204)).toBe("1.2k");
+  expect(L.shortCount(12345)).toBe("12.3k");
+  expect(L.localCell(local({ tree: tree(1200, 0, 1204, 3) }), "full")).toMatchObject({ files: "1.2k files", added: "+1.2k" });
+  expect(L.localSortValue(dirty)).toBe(300001);
+  expect(L.localSortValue(null)).toBeNull();
+});
+
+test("tooltip", () => {
+  const s = { ...snap([br({ ahead: 1, behind: 0, tree: tree(3, 1, 42, 7) })]), fetchedAt: 1_000_000 };
+  const l = L.localFor({ number: 10 }, s);
+  expect(L.localTooltip(l, s, 1_000_000 + 2 * 60_000)).toBe("10-x · /r/wt/10-x · 2 modified · 1 untracked · 1 ahead of origin/main, 0 behind · fetched 2 min ago");
+  const failed = { ...s, fetchFailed: true, fetchedAt: 1_000_000 };
+  expect(L.localTooltip(l, failed, 1_000_000 + 2 * 3600_000)).toEndWith("couldn't fetch · last fetched 2 h ago");
+  const clean = L.localFor({ number: 10 }, snap([br({ path: null, tree: null }), br({ name: "10-b", committedAt: 0 })]));
+  expect(L.localTooltip(clean, snap([]), 0)).toBe("10-x · not checked out · 1 ahead of origin/main, 0 behind · also 10-b");
+  expect(L.localTooltip(null, s, 0)).toBe("");
+});
+
+// ---------------------------------------------------------------- the reader
+
+/** A fake `run` answering by the joined argv; records every call. */
+function fakeRun(answers, { throwAll = false } = {}) {
+  const calls = [];
+  const run = async (command, args, opts) => {
+    calls.push({ command, args, opts });
+    if (throwAll) throw new Error("git: not found");
+    const key = `${command} ${args.join(" ")}`;
+    for (const [k, v] of Object.entries(answers)) if (key === k) return typeof v === "string" ? { code: 0, stdout: v, stderr: "" } : v;
+    return { code: 128, stdout: "", stderr: "fatal" };
+  };
+  return { run, calls };
+}
+const M = "/r";
+const ANSWERS = {
+  [`git ${ARGV.base(M, "origin/HEAD").join(" ")}`]: "origin/main\n",
+  [`git ${ARGV.worktrees(M).join(" ")}`]: WORKTREES,
+  [`git ${ARGV.refs(M).join(" ")}`]: "main\t1700000000\n10-cli-parse-arguments\t1700000600\n12-other\t1700000300\n33-skip\t1\n",
+  [`git ${ARGV.commonDir(M).join(" ")}`]: "/r/.git\n",
+  ["stat -f %m /r/.git/FETCH_HEAD"]: "1700000900\n",
+  [`git ${ARGV.count(M, "origin/main", "10-cli-parse-arguments").join(" ")}`]: "0\t1\n",
+  [`git ${ARGV.count(M, "origin/main", "12-other").join(" ")}`]: "3\t0\n",
+  [`git ${ARGV.status("/r/worktrees/10-cli").join(" ")}`]: " M src/a.ts\nA  src/b.ts\n?? test/c.ts\n",
+  [`git ${ARGV.numstat("/r/worktrees/10-cli").join(" ")}`]: "30\t5\tsrc/a.ts\n12\t2\tsrc/b.ts\n",
+};
+
+test("argv lists", () => {
+  expect(ARGV.status("/p")).toEqual(["-C", "/p", "--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=all"]);
+  expect(ARGV.numstat("/p")).toEqual(["-C", "/p", "--no-optional-locks", "diff", "--numstat", "HEAD"]);
+  expect(ARGV.count("/r", "origin/main", "10-x")).toEqual(["-C", "/r", "rev-list", "--left-right", "--count", "origin/main...10-x"]);
+  expect(ARGV.refs("/r")).toEqual(["-C", "/r", "for-each-ref", "--format=%(refname:short)%09%(committerdate:unix)", "refs/heads"]);
+  expect(ARGV.worktrees("/r")).toEqual(["-C", "/r", "worktree", "list", "--porcelain"]);
+  expect(ARGV.base("/r", "origin/HEAD")).toEqual(["-C", "/r", "rev-parse", "--abbrev-ref", "origin/HEAD"]);
+});
+
+test("reads only", async () => {
+  const { run, calls } = fakeRun(ANSWERS);
+  const s = await readLocal(run, M, "origin/HEAD", new Set([10, 12]), { now: 5 });
+  const READS = ["worktree", "for-each-ref", "rev-parse", "rev-list", "status", "diff"];
+  for (const c of calls) {
+    expect(["git", "stat"]).toContain(c.command);
+    if (c.command !== "git") continue;
+    const sub = c.args.find((a, i) => i >= 2 && !a.startsWith("-"));
+    expect(READS).toContain(sub);
+    if (sub === "status" || sub === "diff") expect(c.args).toContain("--no-optional-locks");
+    expect(c.args.join(" ")).not.toContain("33-skip");
+  }
+  expect(s).toEqual({
+    at: 5, base: "origin/main", fetchedAt: 1700000900000, fetchFailed: false,
+    byIssue: {
+      10: [{ name: "10-cli-parse-arguments", path: "/r/worktrees/10-cli", committedAt: 1700000600000, ahead: 1, behind: 0, tree: { files: 3, untracked: 1, modified: 2, added: 42, removed: 7 } }],
+      12: [{ name: "12-other", path: null, committedAt: 1700000300000, ahead: 0, behind: 3, tree: null }],
+    },
+  });
+  expect(calls.some((c) => c.args.includes("status") && c.args.includes("/r"))).toBe(false);
+});
+
+test("reader survives failures", async () => {
+  expect(await readLocal(fakeRun({}, { throwAll: true }).run, M, "origin/HEAD", new Set([10]), { now: 0 })).toBeNull();
+  const noWt = { ...ANSWERS, [`git ${ARGV.worktrees(M).join(" ")}`]: { code: 128, stdout: "", stderr: "not a git repository" } };
+  expect(await readLocal(fakeRun(noWt).run, M, "origin/HEAD", new Set([10]), { now: 0 })).toBeNull();
+  const noRefs = { ...ANSWERS }; delete noRefs[`git ${ARGV.refs(M).join(" ")}`];
+  expect(await readLocal(fakeRun(noRefs).run, M, "origin/HEAD", new Set([10]), { now: 0 })).toBeNull();
+  const badStatus = { ...ANSWERS }; delete badStatus[`git ${ARGV.status("/r/worktrees/10-cli").join(" ")}`];
+  const s = await readLocal(fakeRun(badStatus).run, M, "origin/HEAD", new Set([10, 12]), { now: 0 });
+  expect(s.byIssue[10]).toBeUndefined();
+  expect(s.byIssue[12]).toHaveLength(1);
+  const noStat = { ...ANSWERS }; delete noStat["stat -f %m /r/.git/FETCH_HEAD"];
+  expect((await readLocal(fakeRun(noStat).run, M, "origin/HEAD", new Set([10]), { now: 0 })).fetchedAt).toBeNull();
+  // A run that resolves to junk instead of { code, stdout } is a failure too.
+  expect(await readLocal(async () => undefined, M, "origin/HEAD", new Set([10]), { now: 0 })).toBeNull();
+});
+
+test("fetch", () => {
+  expect(L.fetchArgv("/r", "origin/main")).toEqual({ command: "env", args: ["GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o BatchMode=yes", "git", "-C", "/r", "fetch", "--quiet", "--no-tags", "--no-auto-maintenance", "origin", "main"] });
+  expect(L.fetchArgv("/r", "upstream/release/2.0").args.slice(-2)).toEqual(["upstream", "release/2.0"]);
+  expect(L.fetchArgv("/r", "main")).toBeNull();
+  expect(L.fetchArgv("/r", "")).toBeNull();
+  const now = 1_000_000;
+  const due = (o) => L.fetchDue({ now, fetchedAt: null, lastTryAt: null, running: false, enabled: true, ...o });
+  expect(due({ fetchedAt: now - 300000 })).toBe(true);
+  expect(due({ fetchedAt: now - 299999 })).toBe(false);
+  expect(due({})).toBe(true);
+  expect(due({ running: true })).toBe(false);
+  expect(due({ enabled: false })).toBe(false);
+  expect(due({ lastTryAt: now - 1000 })).toBe(false);
+  expect(due({ lastTryAt: now - 300000, fetchedAt: now - 400000 })).toBe(true);
+});
+
+test("single flight and fetch timing", async () => {
+  const calls = [];
+  const rejecting = async (c, a, o) => { calls.push(o); throw new Error("timed out"); };
+  expect(await fetchBase(rejecting, "/r", "origin/main")).toEqual({ ok: false });
+  expect(calls[0]).toEqual({ timeout: 20000 });
+  expect(await fetchBase(async () => ({ code: 0, stdout: "" }), "/r", "origin/main")).toEqual({ ok: true });
+  expect(await fetchBase(async () => ({ code: 1, stdout: "" }), "/r", "origin/main")).toEqual({ ok: false });
+  let n = 0;
+  expect(await fetchBase(async () => { n++; return { code: 0 }; }, "/r", "main")).toEqual({ ok: false });
+  expect(n).toBe(0);
+});
+
+test("shared snapshot", () => {
+  const s = { at: 1_000_000, base: "origin/main", fetchedAt: 5, fetchFailed: false, byIssue: { 10: [br({})] } };
+  expect(L.localFromShared(L.localToShared(s), s.at + 89000)).toEqual(s);
+  expect(L.localFromShared(JSON.parse(JSON.stringify(L.localToShared(s))), s.at + 89000)).toEqual(JSON.parse(JSON.stringify(s)));
+  expect(L.localFromShared(L.localToShared(s), s.at + 91000)).toBeNull();
+  expect(L.localFromShared("x", 0)).toBeNull();
+  expect(L.localFromShared(null, 0)).toBeNull();
+  expect(L.localFromShared({ at: 0, snapshot: { byIssue: null } }, 0)).toBeNull();
+});
