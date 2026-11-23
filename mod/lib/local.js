@@ -265,3 +265,9 @@ export function localNext({ now, prev, mine = {}, snapshot = null, enabled = fal
 export const CHECKOUT_MS = 300000;
 export function checkoutCache(folder, now) { return folder ? { folder, at: now } : null; }
 export function cachedCheckout(cache, now) { return cache && now - cache.at < CHECKOUT_MS ? cache.folder : null; }
+/** The cache after a read of its folder: the main worktree in place of a linked one (which can be removed under it),
+ *  and nothing when the read failed, so the next read looks for the checkout again instead of for up to 5 min. */
+export function checkoutAfterRead(cache, snap) {
+  if (!cache || !snap) return null;
+  return typeof snap.main === "string" && snap.main ? { ...cache, folder: snap.main } : cache;
+}

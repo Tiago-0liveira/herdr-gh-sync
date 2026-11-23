@@ -3,7 +3,7 @@
 // One read at a time per copy; copies share the snapshot through LOCAL_KEY, so a copy skips a read another one just made.
 import { exec, shared, setShared, checking, focused, panes, spaces, layout } from "herdr";
 import { copyShown, BOARDS_KEY } from "./lib/board-tab.js";
-import { LOCAL_KEY, READ_MS, localNext, localValue, localPublishNeeded, canFetch, localToShared, checkoutCache, cachedCheckout } from "./lib/local.js";
+import { LOCAL_KEY, READ_MS, localNext, localValue, localPublishNeeded, canFetch, localToShared, checkoutCache, cachedCheckout, checkoutAfterRead } from "./lib/local.js";
 import { readLocal, fetchBase } from "./lib/local-read.js";
 import { startCandidates, isCheckoutOf } from "./lib/runs.js";
 import { parsePrefs, PREFS_KEY } from "./lib/settings.js";
@@ -87,6 +87,7 @@ export const localReader = {
       const numbers = new Set(this.model.all().map((i) => i.number).filter((n) => n != null));
       const base = this.launch?.base ?? "origin/HEAD";
       let snap = await readLocal(exec, folder, base, numbers, { now });
+      this.localMain = checkoutAfterRead(this.localMain, snap);
       if (!snap) { if (shared(LOCAL_KEY) != null) { setShared(LOCAL_KEY, null); cx.notify(); } return; } // unknown looks unknown
       const enabled = parsePrefs(shared(PREFS_KEY)).fetchBase;
       let step = localNext({ now, prev: shared(LOCAL_KEY), mine: mine(), snapshot: snap, enabled, canFetch: canFetch(snap) });

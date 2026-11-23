@@ -373,3 +373,12 @@ test("only a found checkout is cached, for 5 minutes", () => {
   expect(L.cachedCheckout(c, 1000 + 300_000)).toBeNull();
   expect(L.cachedCheckout(null, 0)).toBeNull();
 });
+
+test("after a read the checkout cache holds the main worktree, and a failed read clears it", () => {
+  const c = L.checkoutCache("/r/.worktrees/10-x", 1000); // the focused pane's linked worktree, found as Start finds it
+  expect(L.checkoutAfterRead(c, { main: "/r" })).toEqual({ folder: "/r", at: 1000 }); // keeps its age: a Space opened later is still seen within 5 min
+  expect(L.checkoutAfterRead(c, { main: null })).toBe(c);
+  expect(L.checkoutAfterRead(c, {})).toBe(c);
+  expect(L.checkoutAfterRead(c, null)).toBeNull(); // the worktree was removed: look again on the next read
+  expect(L.checkoutAfterRead(null, { main: "/r" })).toBeNull();
+});
