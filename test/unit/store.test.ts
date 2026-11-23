@@ -284,3 +284,16 @@ test("setPrs reports a change only when the stored list differs; openPrs lists o
   s.markGone("14", "deleted");
   expect(s.openPrs()).toEqual([{ issue: "12", prs: [{ ...open, review: "APPROVED" }, { number: 2, url: "u", title: "t", state: "OPEN" }] }]);
 });
+
+test("prsWithoutIds lists the node ids of live issues with an open PR saved without an id", () => {
+  const s = seeded();
+  s.upsertFromGitHub(ghIssue(13), { asBase: true });
+  s.upsertFromGitHub(ghIssue(14), { asBase: true });
+  s.setPrs("12", [{ number: 1, url: "u", title: "t", state: "OPEN" }]);
+  s.setPrs("13", [{ number: 2, url: "u", title: "t", state: "MERGED" }, { id: "PR_x", number: 3, url: "u", title: "t", state: "OPEN" }]);
+  s.setPrs("14", [{ number: 4, url: "u", title: "t", state: "OPEN" }]);
+  s.markGone("14", "deleted");
+  const local = s.createIssue({ title: "hub born" }, "tiago");
+  s.setPrs(local.id, [{ number: 5, url: "u", title: "t", state: "OPEN" }]);
+  expect(s.prsWithoutIds()).toEqual(["I_12"]);
+});

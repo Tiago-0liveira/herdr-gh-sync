@@ -494,3 +494,18 @@ test("pr status refresh: a PR change seen by the issue pull itself is published"
   expect(t.store.getIssue("8")!.prs[0]!.checks).toEqual({ passed: 1, failed: 1, running: 0, total: 2 });
   expect(updatedFor(t, "8")).toHaveLength(1);
 });
+
+test("pr status refresh: an open PR saved before ids existed is re-read once, then left to the refresh", async () => {
+  const t = await setupCycle();
+  t.fake.setPrOnGitHub(8, { ...PR, review: "APPROVED", reviewsOnHead: 1 });
+  t.store.setPrs("8", [{ number: 57, url: "u", title: "t", state: "OPEN" }]); // an old row: no id, no review fields
+  t.fake.calls = [];
+  await t.run();
+  const detailed = () => t.fake.calls.filter((c) => c.op === "issueDetails").flatMap((c) => c.args as string[]);
+  expect(detailed()).toContain(t.store.getIssue("8")!.nodeId!);
+  expect(t.store.getIssue("8")!.prs[0]).toMatchObject({ id: "PR_1", review: "APPROVED", reviewsOnHead: 1 });
+  t.fake.calls = [];
+  await t.run();
+  expect(detailed()).not.toContain(t.store.getIssue("8")!.nodeId!);
+  expect(statusCalls(t)).toHaveLength(1);
+});

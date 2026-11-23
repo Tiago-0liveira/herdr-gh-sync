@@ -555,6 +555,12 @@ export class Store {
     }
     return out.sort((a, b) => byIdStr(a.issue, b.issue));
   }
+  /** Node ids of live issues holding an open PR saved without a node id (before 23 Nov): the cycle details them once
+   *  so the PRs get their ids and the review and check fields; after that the open-PR refresh keeps them current. */
+  prsWithoutIds(): string[] {
+    const rows = this.db.query("SELECT id, node_id, prs FROM issues WHERE gone IS NULL AND node_id IS NOT NULL").all() as { id: string; node_id: string; prs: string }[];
+    return rows.filter((r) => (JSON.parse(r.prs) as GhPr[]).some((x) => x.state === "OPEN" && !x.id)).sort((a, b) => byIdStr(a.id, b.id)).map((r) => r.node_id);
+  }
   /** Stores an issue's PRs; true when the stored JSON changed. */
   setPrs(id: IssueId, prs: GhPr[]): boolean {
     const r = this.mustRow(id);

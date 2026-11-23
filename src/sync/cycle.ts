@@ -90,6 +90,8 @@ export async function runCycle(deps: CycleDeps, opts: { force?: boolean; dryRun?
       }
       after = page.endCursor;
     } while (after);
+    // Open PRs saved before they carried a node id are never in the refresh: detail their issues once (converges).
+    for (const n of store.prsWithoutIds()) want.add(n);
     if (lastSearch) {
       let sAfter: string | null = null;
       do {
