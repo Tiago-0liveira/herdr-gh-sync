@@ -28,13 +28,13 @@ export function columns(A, n, { min = 220, max = 480, gap = 8, pad = 8 } = {}) {
   return { widths, width: each, scroll: false, lead: 0 };
 }
 
-export const DROP_ORDER = ["review", "labels", "parent", "age", "size", "progress", "priority", "worker", "step", "avatar"];
+export const DROP_ORDER = ["review", "labels", "parent", "age", "size", "progress", "priority", "worker", "agents", "step", "avatar"];
 export const NEVER_DROP = ["id", "sync", "errorPill"];
 const GAP = 6, DOT = 5;
 
 /**
  * Which row parts fit in `available` px. Parts are { key, w, p0? } in display order; they drop in
- * DROP_ORDER, except the never-drop ones and a P0 priority. A dropped Worker chip becomes "workerDot".
+ * DROP_ORDER, except the never-drop ones and a P0 priority. A dropped Worker chip or agent stack becomes "workerDot".
  * Narrow rows keep only the never-drop parts and the dot.
  */
 export function fitRow(bp, parts, available) {
@@ -46,7 +46,7 @@ export function fitRow(bp, parts, available) {
     if (i < 0 || keep(shown[i])) return;
     shown.splice(i, 1);
     dropped.push(key);
-    if (key === "worker") shown.splice(i, 0, { key: "workerDot", w: DOT });
+    if (key === "worker" || key === "agents") shown.splice(i, 0, { key: "workerDot", w: DOT });
   };
   const width = () => shown.reduce((n, p) => n + p.w, 0) + GAP * Math.max(0, shown.length - 1);
   if (bp === "narrow") for (const k of DROP_ORDER) drop(k);

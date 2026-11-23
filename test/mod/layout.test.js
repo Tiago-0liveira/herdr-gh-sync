@@ -55,8 +55,8 @@ test("labels drop first and the sync glyph never drops", () => {
   expect(tiny.dropped).toEqual(DROP_ORDER.filter((k) => parts.some((p) => p.key === k)));
 });
 
-test("the drop order is review, labels, parent, age, size, progress, priority, worker, step, avatar", () => {
-  expect(DROP_ORDER).toEqual(["review", "labels", "parent", "age", "size", "progress", "priority", "worker", "step", "avatar"]);
+test("the drop order is review, labels, parent, age, size, progress, priority, worker (or the agent stack in its place), step, avatar", () => {
+  expect(DROP_ORDER).toEqual(["review", "labels", "parent", "age", "size", "progress", "priority", "worker", "agents", "step", "avatar"]);
   const r = fitRow("default", parts, total(parts) - 229);
   expect(r.dropped).toEqual(["labels", "parent", "age", "size"]);
 });

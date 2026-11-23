@@ -377,3 +377,39 @@ test("cardView shows the Start button only on a startable card that is hovered o
   expect(cardView(ready, { bp: "board", now: 0, startable: true }).showStart).toBe(false);
   expect(cardView(ready, { bp: "board", now: 0, hovered: true }).showStart).toBe(false);
 });
+
+// ------------------------------------------------------------------ agent stack (v2.6)
+
+const agentRow = (status, role = null, i = 0) => ({ key: `k${i}`, name: `a${i}`, role, program: { key: role === "lead" ? "claude" : "codex" }, status, pane: null, terminal: `t${i}`, address: `t${i}`, step: null, round: null });
+
+test("agent stack on rows and cards", () => {
+  const three = [agentRow("blocked", null, 0), agentRow("working", "lead", 1), agentRow("idle", null, 2)];
+  const r = rowView(claimed(), ctx({ agents: three }));
+  const part = r.line2.find((p) => p.key === "agents");
+  expect(part.stack).toMatchObject({ count: 3, urgent: "blocked" });
+  expect(part.stack.icons).toEqual([{ program: { key: "claude" }, status: "blocked" }]);
+  expect(part.tip).toBe("a0 needs you · a1 working · a2 idle");
+  expect(keys(r.line2)).not.toContain("worker");
+  expect(keys(r.line2).indexOf("agents")).toBe(1); // the worker chip's place
+  expect(rowView(claimed(), ctx({ agents: [agentRow("idle", "lead")] })).line2.find((p) => p.key === "agents").stack.count).toBeNull();
+  // No agents here: the Worker chip as before.
+  expect(keys(rowView(claimed(), ctx({ agents: [] })).line2)).toContain("worker");
+  // Narrow rows: the dot takes the most urgent status.
+  const n = rowView(claimed(), ctx({ bp: "narrow", width: 240, agents: three }));
+  expect(n).toMatchObject({ workerDot: true, workerTone: "blocked" });
+  expect(n.line1).toContain("workerDot");
+  expect(rowView(claimed(), ctx({ bp: "narrow", width: 240 })).workerTone).toBeNull();
+  // A hand-started agent on an unclaimed issue still shows.
+  const free = hubIssue(12, { fields: { title: "x" } });
+  expect(keys(rowView(free, ctx({ agents: [agentRow("idle")] })).line2)).toContain("agents");
+  expect(rowView(free, ctx({ bp: "narrow", width: 240, agents: [agentRow("working")] }))).toMatchObject({ workerDot: true, workerTone: "working" });
+  // Tight rows drop the stack where they dropped the chip, and the dot keeps its tone.
+  const tight = rowView(claimed({ fields: { Priority: "P2" } }), ctx({ width: 80, progress: { done: 1, total: 3 }, agents: three }));
+  expect(tight.dropped).toContain("agents");
+  expect(tight).toMatchObject({ workerDot: true, workerTone: "blocked" });
+  // Cards: the stack in the worker's position.
+  const c = cardView(claimed(), { bp: "board", now: NOW, progress: { done: 1, total: 2 }, agents: three });
+  expect(keys(c.bottom)).toEqual(["avatar", "agents", "progress"]);
+  expect(c.bottom[1]).toMatchObject({ key: "agents", stack: { count: 3, urgent: "blocked" }, tip: "a0 needs you · a1 working · a2 idle" });
+  expect(keys(cardView(claimed(), { bp: "board", now: NOW }).bottom)).toContain("worker");
+});

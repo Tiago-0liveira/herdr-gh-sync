@@ -3,6 +3,7 @@
 import { BOARD_SORT } from "./sort.js";
 import { fitRow } from "./layout.js";
 import { settingsModel } from "./settings.js";
+import { agentStack, stackTooltip } from "./issue-agents.js";
 import { ago, clock, errorRetry, fieldLabel, issueId, pausedBanner, short, syncMeta } from "./format.js";
 
 /** Rough text width at a size: wide (CJK, emoji) characters count double. */
@@ -18,7 +19,16 @@ const ageOf = (i, now) => short(i.statusChangedAt ?? i.updatedAt, now);
 const syncOf = (i) => (i.sync.state === "error" ? { syncGlyph: null, errorPill: true } : { syncGlyph: i.sync.state, errorPill: false });
 const hubBorn = (i) => i.number == null;
 
-function workerPart(i, agent) {
+/** The collapsed agent stack in the Worker chip's place, when Herdr sees one of the issue's agents here (spec 2026-11-23 §4). */
+function agentsPart(rows) {
+  if (!rows?.length) return null;
+  const stack = agentStack(rows, "one");
+  return { key: "agents", stack, tip: stackTooltip(rows), w: 18 + (stack.count ? 14 : 0) };
+}
+
+function workerPart(i, agent, rows) {
+  const ap = agentsPart(rows);
+  if (ap) return ap;
   const w = workerOf(i);
   if (!w) return null;
   return { key: "worker", text: w, state: agent?.status ?? "claim", w: textW(w) + 19 };
@@ -35,13 +45,15 @@ export function rowView(issue, ctx) {
   const { bp, width, agent = null, now } = ctx;
   const f = issue.fields, id = issueId(issue), wide = bp === "wide" || bp === "board";
   const base = { id: issue.id, idText: id, title: f.title ?? "", closed: f.state === "CLOSED", ...syncOf(issue), fresh: !!ctx.fresh, selected: !!ctx.selected , showStart: showStart(ctx) };
-  const claimed = !!workerOf(issue);
+  const agents = ctx.agents ?? [];
+  const claimed = !!workerOf(issue) || agents.length > 0;
+  const workerTone = agents.length ? agents[0].status : null;
   if (bp === "narrow") {
-    return { ...base, lines: 1, line1: ["id", ...(claimed ? ["workerDot"] : []), "title", "sync"], line2: [], ...runBits(ctx), workerDot: claimed, avatar: null, dropped: [], age: null };
+    return { ...base, lines: 1, line1: ["id", ...(claimed ? ["workerDot"] : []), "title", "sync"], line2: [], ...runBits(ctx), workerDot: claimed, workerTone, avatar: null, dropped: [], age: null };
   }
   const parts = [];
   if (!wide) parts.push({ key: "id", text: id, w: textW(id) });
-  const wp = workerPart(issue, agent);
+  const wp = workerPart(issue, agent, agents);
   if (wp) parts.push(wp);
   const step = stepText(ctx);
   if (step) parts.push({ key: "step", text: step, w: textW(step) + 8 });
@@ -62,7 +74,7 @@ export function rowView(issue, ctx) {
   const as = f.assignees ?? [];
   return {
     ...base, ...runBits(ctx), lines: 2, line1: wide ? ["id", "title", "age", "sync"] : ["title", "sync"], line2,
-    workerDot: fit.shown.includes("workerDot"), avatar: { initials: initials(as[0]) }, dropped: fit.dropped, age: wide ? ageOf(issue, now) : null,
+    workerDot: fit.shown.includes("workerDot"), workerTone, avatar: { initials: initials(as[0]) }, dropped: fit.dropped, age: wide ? ageOf(issue, now) : null,
   };
 }
 
@@ -79,7 +91,7 @@ export function cardView(issue, ctx) {
   else if (sk === "created") meta.push({ key: "age", text: `created ${short(issue.createdAt, ctx.now)}`, sorted: true });
   else meta.push({ key: "age", text: `⟶ ${ageOf(issue, ctx.now)}` });
   const bottom = [{ key: "avatar", initials: initials((f.assignees ?? [])[0]) }];
-  const wp = workerPart(issue, ctx.agent);
+  const wp = workerPart(issue, ctx.agent, ctx.agents);
   if (wp) { const { w, ...p } = wp; bottom.push(p); }
   if (ctx.progress?.total) bottom.push({ key: "progress", text: `${ctx.progress.done}/${ctx.progress.total}`, ...ctx.progress });
   if (f.labels?.length) bottom.push({ key: "label", text: f.labels[0] });
