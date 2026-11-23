@@ -188,7 +188,10 @@ const TABLE: Route[] = [
       throw new StateError(`issue is already claimed by ${cur.claim.worker}`, { worker: cur.claim.worker });
     if (status !== "Ready" && !rerun && !(c.body?.force === true && c.me.role === "admin"))
       throw new StateError(`issue is not Ready (status: ${status ?? "none"})`, { status });
-    const patch = validateFields(d, { Worker: worker, Status: "In progress" });
+    const want: Record<string, unknown> = {};
+    if (cur.fields.Worker !== worker) want.Worker = worker;
+    if (!rerun || status === "Ready") want.Status = "In progress";
+    const patch = validateFields(d, want);
     const i = d.store.tx(() => {
       d.store.editIssue(cur.id, patch, c.me.name, cur.version);
       d.store.claim(cur.id, { worker, owner: c.me.owner, since: d.store.now().toISOString(), host, terminal });

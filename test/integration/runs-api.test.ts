@@ -16,6 +16,13 @@ test("start re-run from the same host and terminal passes and keeps progress", a
   const r = await h.call("POST", "/issues/12/start", h.tokens.mbp, { agent: "lead-12", host: "mbp", terminal: "t11" });
   expect(r.status).toBe(200); expect(r.body.progress.step).toBe("design");
 });
+test("start re-run keeps a Status past Ready (In review stays put)", async () => {
+  const h = makeHub(); const s = await h.call("POST", "/issues/12/start", h.tokens.mbp, { agent: "lead-12", host: "mbp", terminal: "t11" });
+  await h.call("PATCH", "/issues/12", h.tokens.mbp, { version: s.body.version, fields: { Status: "In review" } });
+  const r = await h.call("POST", "/issues/12/start", h.tokens.mbp, { agent: "lead-12", host: "mbp", terminal: "t11" });
+  expect(r.status).toBe(200); expect(r.body.fields.Status).toBe("In review"); expect(r.body.fields.Worker).toBe("mbp/lead-12");
+  expect(r.body.claim).toMatchObject({ worker: "mbp/lead-12", host: "mbp", terminal: "t11" });
+});
 test("a second lead in another terminal is refused even with the same claim name", async () => {
   const h = makeHub(); await h.call("POST", "/issues/12/start", h.tokens.mbp, { agent: "lead-12", host: "mbp", terminal: "t11" });
   expect((await h.call("POST", "/issues/12/start", h.tokens.mbp, { agent: "lead-12", host: "mbp", terminal: "t99" })).status).toBe(409);
