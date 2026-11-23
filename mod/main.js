@@ -339,15 +339,16 @@ class Pane extends View {
       this.filters = {}; this.editor = null; this.stale = null; this.styleOverride = undefined;
       return el;
     };
+    // Only the first shot draws every row (over 60: the virtual list); the others show four (#108, #12, #13, L-3).
+    const few = () => { this.filters = { q: "u" }; };
     // One shot per distinct screen/state: the check renders the whole gallery in one pass under Herdr's
     // time limit, and duplicates only made it flaky ("interrupted").
     const panes = [
-      shot(340, 800), shot(240, 500), shot(600, 380),
+      shot(340, 800), shot(240, 500, null, "live", few), shot(600, 380, null, "live", few),
       shot(340, 800, { kind: "issue", id: "108" }), shot(240, 600, { kind: "issue", id: "L-3" }),
       shot(960, 700, { kind: "issue", id: "13" }, "live", () => { this.editor = this.sampleEditors[1]; this.stale = this.sampleStale; }),
       shot(340, 600, { kind: "settings" }),
-      shot(340, 600, { kind: "issue", id: "108" }, "unreachable"),
-      shot(340, 800, null, "live", () => { this.styleOverride = { win98: true }; }),
+      shot(340, 400, null, "unreachable", few),
       shot(340, 400, null, "signedOut"), shot(340, 400, null, "refused"), shot(340, 400, null, "live", () => { this.filters = { q: "zzz" }; }),
     ];
     const tab = (width, height, view, detailId = null, sel = detailId) => {
@@ -357,15 +358,15 @@ class Pane extends View {
       this.role = "main"; this.detailId = null;
       return el;
     };
-    panes.push(tab(1500, 800, null, "108"), tab(900, 700, { kind: "issue", id: "13" }));
-    this.viewOverride = "board"; panes.push(tab(900, 700, null)); this.viewOverride = undefined;
-    // A customised table that overflows sideways, mid-move (the lifted header and drop marker mod/ui/table.js draws; one shot, the check has a time limit).
-    // Its rows are few (a plain list, so the check materializes every cell): #108 draws the v2.6 Local, Linked PRs and
-    // Agent cells and, selected, both open buttons.
+    few(); panes.push(tab(720, 520, { kind: "issue", id: "13" }));
+    this.viewOverride = "board"; panes.push(tab(760, 520, null)); this.viewOverride = undefined;
+    // A customised table that overflows sideways, mid-move (the lifted header and drop marker mod/ui/table.js draws), with
+    // #108's detail beside it: one shot, the check has a time limit. Its rows are few (a plain list, so the check
+    // materializes every cell): #108 draws the v2.6 Local, Linked PRs and Agent cells and, selected, both open buttons.
     this.layoutOverride = { v: 1, order: ["local", "status", "progress", "agent", "assignees", "prs", "sort"], widths: { progress: 260, assignees: 220, prs: 380 }, titleMin: 280, statusDir: "desc" };
     this.colDrag = { kind: "move", id: "progress", x0: 700, x: 560, start: 260, slot: 1, live: true };
     this.filters = { q: "u" }; // four rows (#108 dirty, #12 clean, #13, L-3) keep the check inside its time limit
-    panes.push(tab(1300, 500, null, null, "108"));
+    panes.push(tab(1100, 460, null, "108"));
     this.filters = {}; this.layoutOverride = this.colDrag = this.colPreview = undefined;
     Object.assign(this, keep);
     const s = style();
