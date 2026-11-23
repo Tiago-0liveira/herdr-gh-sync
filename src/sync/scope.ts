@@ -49,7 +49,14 @@ export class ScopedGitHub implements GitHubClient {
       return false;
     });
   }
-  pullStatus(ids: string[]) { return this.inner.pullStatus(ids); }
+  async pullStatus(ids: string[]) {
+    const out = await this.inner.pullStatus(ids), base = `https://github.com/${this.scope.repo}/`;
+    return out.filter((p) => {
+      if (p.url.startsWith(base)) return true;
+      this.log({ level: "warn", msg: "dropped pull request from another repo", url: p.url, id: p.id });
+      return false;
+    });
+  }
   moreComments(nodeId: string, after: string) { return this.inner.moreComments(nodeId, after); }
   recentIssues(n: number) { return this.inner.recentIssues(n); }
   createIssue(i: { title: string; body: string }) { return this.inner.createIssue(i); }

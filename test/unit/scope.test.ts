@@ -43,6 +43,16 @@ test("details returning an issue with repo syncroPro/syncropro-one → dropped",
   expect(logs[0].msg).toContain("dropped");
 });
 
+test("pull status returning a PR of another repo → dropped", async () => {
+  const fake = new FakeGitHub();
+  const inner = Object.create(fake) as FakeGitHub;
+  const pr = (id: string, url: string) => ({ id, number: 1, url, title: "t", state: "OPEN" as const });
+  inner.pullStatus = async () => [pr("PR_1", `https://github.com/${SANDBOX.repo}/pull/1`), pr("PR_2", "https://github.com/syncroPro/syncropro-one/pull/1")];
+  const logs: any[] = [];
+  const gh = new ScopedGitHub(inner, SANDBOX, { issue: () => true }, { log: (l) => logs.push(l) });
+  expect((await gh.pullStatus(["PR_1", "PR_2"])).map((p) => p.id)).toEqual(["PR_1"]);
+  expect(logs[0].msg).toContain("dropped");
+});
 test("a link to an issue outside the repo → ScopeError", async () => {
   const { gh, fake } = scoped();
   await expect(gh.addLink({ kind: "blocked_by", from: fake.issue(8).nodeId, to: "I_outside" })).rejects.toBeInstanceOf(ScopeError);
