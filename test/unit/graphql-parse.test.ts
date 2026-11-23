@@ -196,3 +196,10 @@ test("PR_FIELDS selects the PR's author", async () => {
   const { PR_FIELDS } = await import("../../src/sync/queries.ts");
   expect(PR_FIELDS).toMatch(/title author \{ login \} state/);
 });
+
+test("more checks than were read: the unread ones count as running", async () => {
+  const { parsePr } = await import("../../src/sync/graphql.ts");
+  const nodes = Array.from({ length: 50 }, (_, i) => ({ __typename: "CheckRun", name: `c${i}`, status: "COMPLETED", conclusion: i < 2 ? "FAILURE" : "SUCCESS" }));
+  const p = parsePr({ number: 1, url: "u", title: "t", state: "OPEN", commits: { nodes: [{ commit: { oid: "a", statusCheckRollup: { contexts: { totalCount: 60, nodes } } } }] } });
+  expect(p.checks).toEqual({ passed: 48, failed: 2, running: 10, total: 60 });
+});

@@ -297,6 +297,8 @@ export function parsePr(p: any): GhPr {
       checks[kind]++;
       if (kind === "failed" && failedChecks.length < 5) failedChecks.push(String(c.name ?? c.context ?? "?"));
     }
+    // Past the 50 read, nothing is known about the rest: count them as still running.
+    checks.running += Math.max(0, checks.total - checks.passed - checks.failed - checks.running);
   }
   const out: GhPr = { number: p.number, url: p.url, title: p.title, state: p.state,
     draft: !!p.isDraft, review: p.reviewDecision ?? null, reviewsOnHead: onHead.length, deciders, decidedOnHead,
