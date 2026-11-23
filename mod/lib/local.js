@@ -222,14 +222,22 @@ const maxOf = (...xs) => { const v = xs.filter((x) => Number.isFinite(x)); retur
 /**
  * The snapshot this copy publishes: its read, with the newest fetch-try time any copy has recorded (never an older
  * one) and the fetch outcome: mine.fetchFailed when this copy just fetched, else the shared failure, which clears once
- * FETCH_HEAD is newer than the last try (someone fetched since).
+ * FETCH_HEAD is from the last try's second or later (someone fetched since; stat gives whole seconds, tries are ms).
  */
 export function localValue(snapshot, prev, mine = {}) {
   const p = prev?.snapshot ?? null;
   const fetchTryAt = maxOf(snapshot.fetchTryAt, p?.fetchTryAt, mine.tryAt);
   const failed = typeof mine.fetchFailed === "boolean" ? mine.fetchFailed
-    : !!(p?.fetchFailed && fetchTryAt != null && !(snapshot.fetchedAt != null && snapshot.fetchedAt >= fetchTryAt));
+    : !!(p?.fetchFailed && fetchTryAt != null && !(snapshot.fetchedAt != null && snapshot.fetchedAt >= Math.floor(fetchTryAt / 1000) * 1000));
   return { ...snapshot, fetchTryAt, fetchFailed: failed };
+}
+
+/** Right before its fetch runs: does this copy still fetch? Not when another copy that passed localNext at the same
+ *  moment published a later try (localValue keeps the newest, so that one sees its own and goes ahead). Needs no
+ *  read-your-own-write: an older shared value means go. */
+export function fetchStillMine(prev, tryAt) {
+  const t = prev?.snapshot?.fetchTryAt;
+  return !(Number.isFinite(t) && t > tryAt);
 }
 
 const body = (s) => { if (!s) return null; const { at, ...rest } = s; return JSON.stringify(rest); };

@@ -3,7 +3,7 @@
 // One read at a time per copy; copies share the snapshot through LOCAL_KEY, so a copy skips a read another one just made.
 import { exec, shared, setShared, checking, focused, panes, spaces, layout } from "herdr";
 import { copyShown, BOARDS_KEY } from "./lib/board-tab.js";
-import { LOCAL_KEY, READ_MS, localNext, localValue, localPublishNeeded, canFetch, localToShared, checkoutCache, cachedCheckout, checkoutAfterRead } from "./lib/local.js";
+import { LOCAL_KEY, READ_MS, localNext, localValue, localPublishNeeded, canFetch, localToShared, checkoutCache, cachedCheckout, checkoutAfterRead, fetchStillMine } from "./lib/local.js";
 import { readLocal, fetchBase } from "./lib/local-read.js";
 import { startCandidates, isCheckoutOf } from "./lib/runs.js";
 import { parsePrefs, PREFS_KEY } from "./lib/settings.js";
@@ -96,12 +96,13 @@ export const localReader = {
         this.fetchTryAt = step.tryAt;
         // Publish the try time before fetching, so another copy's fetchDue sees it and doesn't fetch too.
         setShared(LOCAL_KEY, localToShared(localValue(snap, shared(LOCAL_KEY), { tryAt: step.tryAt })));
-        let ok = false;
+        let r = { ok: false };
         try {
-          ok = (await fetchBase(exec, snap.main ?? folder, snap.base)).ok; // the main worktree: its FETCH_HEAD is the one read
-          if (ok) snap = (await readLocal(exec, folder, base, numbers, { now: Date.now() })) ?? snap;
+          // The main worktree: its FETCH_HEAD is the one read. Another copy that tried at the same moment fetches instead.
+          r = await fetchBase(exec, snap.main ?? folder, snap.base, { proceed: () => fetchStillMine(shared(LOCAL_KEY), step.tryAt) });
+          if (r.ok) snap = (await readLocal(exec, folder, base, numbers, { now: Date.now() })) ?? snap;
         } finally { this.fetching = false; }
-        step = { kind: "publish", value: localValue(snap, shared(LOCAL_KEY), { tryAt: this.fetchTryAt, fetchFailed: !ok }) };
+        step = { kind: "publish", value: localValue(snap, shared(LOCAL_KEY), r.skipped ? { tryAt: this.fetchTryAt } : { tryAt: this.fetchTryAt, fetchFailed: !r.ok }) };
       }
       if (step.kind === "publish") { setShared(LOCAL_KEY, localToShared(step.value)); cx.notify(); }
     } catch { /* exec or shared state failed: keep what was there, try again next round */ }

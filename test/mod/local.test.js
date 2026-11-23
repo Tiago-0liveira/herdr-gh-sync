@@ -382,3 +382,25 @@ test("after a read the checkout cache holds the main worktree, and a failed read
   expect(L.checkoutAfterRead(c, null)).toBeNull(); // the worktree was removed: look again on the next read
   expect(L.checkoutAfterRead(null, { main: "/r" })).toBeNull();
 });
+
+test("schedule: a shared fetch failure clears once FETCH_HEAD is from the try's second or later (stat gives whole seconds)", () => {
+  const prev = L.localToShared(snapAt(100, { fetchTryAt: 1_700_000_000_600, fetchFailed: true })); // the losing copy's try, 0.6 s into the second
+  expect(L.localValue(snapAt(200, { fetchedAt: 1_700_000_000_000 }), prev, {}).fetchFailed).toBe(false); // the winner's FETCH_HEAD, that same second
+  expect(L.localValue(snapAt(200, { fetchedAt: 1_699_999_999_000 }), prev, {}).fetchFailed).toBe(true);
+  expect(L.localValue(snapAt(200, { fetchedAt: null }), prev, {}).fetchFailed).toBe(true);
+});
+
+test("schedule: of two copies that tried at once, the later try fetches (the shared try time is the newest one)", () => {
+  expect(L.fetchStillMine(L.localToShared(snapAt(0, { fetchTryAt: 5000 })), 5000)).toBe(true);
+  expect(L.fetchStillMine(L.localToShared(snapAt(0, { fetchTryAt: 5004 })), 5000)).toBe(false); // another copy tried after us: it fetches
+  expect(L.fetchStillMine(L.localToShared(snapAt(0, { fetchTryAt: 4990 })), 5000)).toBe(true); // ours is the later one (or our write isn't visible yet)
+  expect(L.fetchStillMine(null, 5000)).toBe(true);
+});
+
+test("fetchBase asks `proceed` right before the fetch and skips it when that says no", async () => {
+  const seen = [];
+  const run = async (c, a) => { seen.push(a); return { code: 0, stdout: "" }; };
+  expect(await fetchBase(run, "/r", "origin/main", { proceed: () => false })).toEqual({ ok: false, skipped: true });
+  expect(seen.some((a) => a.includes("fetch"))).toBe(false);
+  expect(await fetchBase(run, "/r", "origin/main", { proceed: () => true })).toEqual({ ok: true });
+});
