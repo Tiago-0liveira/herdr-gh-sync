@@ -97,3 +97,9 @@ test("fieldLabel names fields the way the board does", () => {
   expect(fieldLabel("Status")).toBe("Status");
   expect(fieldLabel("Start date")).toBe("Start date");
 });
+
+test("only https://github.com/ links are opened from the issue and PR buttons", async () => {
+  const { githubLink } = await import("../../mod/lib/format.js");
+  expect(githubLink("https://github.com/o/r/pull/33")).toBe("https://github.com/o/r/pull/33");
+  for (const bad of ["", null, "http://github.com/o/r", "https://github.com.evil.example/x", "file:///etc/passwd", "-a Calculator", "https://gist.github.com/x", "https://github.com"]) expect(githubLink(bad)).toBeNull();
+});

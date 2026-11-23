@@ -14,7 +14,7 @@ import { startAllowed, blockedIds, needsYouFirst, runView, reviewChips, parseLau
 import { matchAgent, agentTooltip, myAgentsView } from "./lib/agents.js";
 import { breakpoint, heightMode, logicalSize, columns as columnWidth, screenBreakpoint } from "./lib/layout.js";
 import { filterBarHeight, bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterButtons, filterMenu, filterMenuHeight, filterButtonText, menuLabels, FILTER_KINDS, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText, settingsView } from "./lib/view.js";
-import { cycleStrip as cycleText, syncTooltip, syncBadge, issueId, clock, ago, fieldLabel } from "./lib/format.js";
+import { cycleStrip as cycleText, syncTooltip, syncBadge, issueId, clock, ago, fieldLabel, githubLink } from "./lib/format.js";
 import { timelineItems } from "./lib/timeline.js";
 import { statusColor } from "./lib/tokens.js";
 import { SAMPLE_ISSUES, SAMPLE_META, SAMPLE_SYNC, SAMPLE_TIMELINE, SAMPLE_LOCAL, SAMPLE_AGENTS } from "./lib/sample.js";
@@ -903,7 +903,7 @@ class Pane extends View {
       scroll: this.ivScroll,
       onOpen: (oid, e, cx) => { if (e?.modifiers?.shift) this.open(oid, cx, true); else { this.nav.push({ kind: "issue", id: oid }); cx.notify(); } },
       onField: (key, e, cx) => this.editField?.(i, key, false, cx), onStart: (e, cx) => this.startWithAgent(i, cx), onChip: (chip, e, cx) => this.openChip?.(chip, cx),
-      onAgent: (row, how, cx) => { void this.agentGo?.(row, how, cx); }, onUrl: (url) => { exec("open", [url]).catch(() => {}); },
+      onAgent: (row, how, cx) => { void this.agentGo?.(row, how, cx); }, onUrl: (url) => { const u = githubLink(url); if (u) exec("open", [u]).catch(() => {}); },
       onEditTitle: (e, cx) => this.startEdit?.(i, "title", cx), onEditBody: (e, cx) => this.startEdit?.(i, "body", cx),
       onMoreFields: (e, cx) => { this.ivState.expanded = true; cx.notify(); }, onFieldsOpen: (e, cx) => { this.ivState.fieldsOpen = true; cx.notify(); },
       onFold: (key, cx) => { const f = (this.ivState.folds ??= new Set()); if (f.has(key)) f.delete(key); else f.add(key); cx.notify(); },

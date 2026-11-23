@@ -99,3 +99,8 @@ export function errorRetry(err, _now) {
   const next = err.nextTryAt ? `next try ${clock(err.nextTryAt)}` : "next try at the next cycle";
   return `The hub retries every cycle: failed ${times} since ${clock(err.firstFailedAt)}, ${next}.`;
 }
+
+/** The URL when it is a github.com page, else null: the open buttons, g / ⇧G and the menu items hand it to `open`. */
+export function githubLink(url) {
+  return typeof url === "string" && url.startsWith("https://github.com/") && url.length > "https://github.com/".length ? url : null;
+}

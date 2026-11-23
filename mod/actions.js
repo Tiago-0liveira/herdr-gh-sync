@@ -4,7 +4,7 @@ import { InputState, TextareaState } from "gpui-base";
 import { openOverlay, notify, exec, run, focused, panes, spaces, terminals } from "herdr";
 import { StaleError, UnreachableError, HubError } from "./lib/api.js";
 import { pickerSpec, pickPatch, resolveStale, staleNote, rowMenuSpec, linkKinds, issueSearchSpec, workerAction, openAction } from "./lib/nav.js";
-import { issueId } from "./lib/format.js";
+import { issueId, githubLink } from "./lib/format.js";
 import { startAllowed, startCandidates, isCheckoutOf, launchArgs, startSubtitle, parseLaunch, chipAction, outputTail } from "./lib/runs.js";
 import { popupHeight } from "./lib/view.js";
 import { agentsPopup, agentAction } from "./lib/issue-agents.js";
@@ -101,7 +101,7 @@ export const actions = {
   /** g / ⇧G, the open buttons and the row menu: the issue or its first PR in the macOS default browser. */
   async openOnGithub(i, kind) {
     if (!i) return;
-    const url = kind === "pr" ? i.prs?.[0]?.url : i.number != null && this.model.meta?.repo ? githubUrl(this.model.meta.repo, i) : null;
+    const url = githubLink(kind === "pr" ? i.prs?.[0]?.url : i.number != null && this.model.meta?.repo ? githubUrl(this.model.meta.repo, i) : null);
     if (url) await exec("open", [url]).catch(() => {});
   },
 
