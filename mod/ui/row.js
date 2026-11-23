@@ -1,6 +1,7 @@
 // One issue row of the stacked board (pane-design.md §5, §6): one line under 300 px, two lines above.
 import { alpha } from "../lib/tokens.js";
-import { div, h_flex, v_flex, avatar, dot, idText, pill, priority, progress, pulse, reviewChip, segments, sizeTag, startButton, syncGlyph, workerChip, agentStackEl } from "./kit.js";
+import { dotTone } from "../lib/view.js";
+import { div, h_flex, v_flex, avatar, dot, idText, pill, priority, progress, pulse, reviewChip, segments, sizeTag, startButton, syncGlyph, workerChip, agentStackEl, tone } from "./kit.js";
 import { label } from "./label.js";
 
 export const ROW_H = { 1: 30, 2: 52 };
@@ -23,7 +24,7 @@ function part(s, rv, p, tips, onChip, onAgents) {
 }
 
 /** The 5 px dot before the title (narrow rows, or a dropped chip): the most urgent agent status when Herdr sees one here. */
-const workerDotColor = (s, rv) => (rv.workerTone === "blocked" ? s.t.blocked : rv.workerTone === "idle" ? s.r.textMuted : s.t.working);
+const workerDotColor = (s, rv) => tone(s, dotTone(rv.workerTone));
 
 export const needsPill = (s) => pill(s, "Needs you", alpha(s.t.blocked, 15), s.t.blocked);
 

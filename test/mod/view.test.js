@@ -388,7 +388,7 @@ test("agent stack on rows and cards", () => {
   const part = r.line2.find((p) => p.key === "agents");
   expect(part.stack).toMatchObject({ count: 3, urgent: "blocked" });
   expect(part.stack.icons).toEqual([{ program: { key: "claude" }, status: "blocked" }]);
-  expect(part.tip).toBe("a0 needs you · a1 working · a2 idle");
+  expect(part.tip).toBe("mbp/claude-1 · a0 needs you · a1 working · a2 idle");
   expect(keys(r.line2)).not.toContain("worker");
   expect(keys(r.line2).indexOf("agents")).toBe(1); // the worker chip's place
   expect(rowView(claimed(), ctx({ agents: [agentRow("idle", "lead")] })).line2.find((p) => p.key === "agents").stack.count).toBeNull();
@@ -410,6 +410,24 @@ test("agent stack on rows and cards", () => {
   // Cards: the stack in the worker's position.
   const c = cardView(claimed(), { bp: "board", now: NOW, progress: { done: 1, total: 2 }, agents: three });
   expect(keys(c.bottom)).toEqual(["avatar", "agents", "progress"]);
-  expect(c.bottom[1]).toMatchObject({ key: "agents", stack: { count: 3, urgent: "blocked" }, tip: "a0 needs you · a1 working · a2 idle" });
+  expect(c.bottom[1]).toMatchObject({ key: "agents", stack: { count: 3, urgent: "blocked" }, tip: "mbp/claude-1 · a0 needs you · a1 working · a2 idle" });
   expect(keys(cardView(claimed(), { bp: "board", now: NOW }).bottom)).toContain("worker");
+});
+
+test("the stack's tooltip starts with the claim's worker", () => {
+  const rows = [agentRow("blocked", "lead", 0)];
+  expect(rowView(claimed(), ctx({ agents: rows })).line2.find((p) => p.key === "agents").tip).toBe("mbp/claude-1 · a0 needs you");
+  expect(cardView(claimed(), { bp: "board", now: NOW, agents: rows }).bottom.find((p) => p.key === "agents").tip).toBe("mbp/claude-1 · a0 needs you");
+  expect(rowView(hubIssue(12, { fields: { title: "x" } }), ctx({ agents: rows })).line2.find((p) => p.key === "agents").tip).toBe("a0 needs you");
+});
+
+test("the 5 px dot: never working-coloured for agents that all finished", async () => {
+  const { dotTone } = await import("../../mod/lib/view.js");
+  expect(dotTone(null)).toBe("working"); // a claim, no agent here: as v2.5
+  expect(dotTone("blocked")).toBe("blocked");
+  expect(dotTone("working")).toBe("working");
+  expect(dotTone("idle")).toBe("muted");
+  expect(dotTone("finished")).toBe("dim");
+  const done = rowView(claimed(), ctx({ bp: "narrow", width: 240, agents: [agentRow("finished", null, 0), agentRow("finished", null, 1)] }));
+  expect(dotTone(done.workerTone)).toBe("dim");
 });

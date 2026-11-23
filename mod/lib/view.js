@@ -20,14 +20,21 @@ const syncOf = (i) => (i.sync.state === "error" ? { syncGlyph: null, errorPill: 
 const hubBorn = (i) => i.number == null;
 
 /** The collapsed agent stack in the Worker chip's place, when Herdr sees one of the issue's agents here (spec 2026-11-23 §4). */
-function agentsPart(rows) {
+function agentsPart(rows, worker) {
   if (!rows?.length) return null;
   const stack = agentStack(rows, "one");
-  return { key: "agents", stack, tip: stackTooltip(rows), w: 18 + (stack.count ? 14 : 0) };
+  // The stack takes the Worker chip's place, so the claim's name moves to its tooltip.
+  return { key: "agents", stack, tip: `${worker ? `${worker} · ` : ""}${stackTooltip(rows)}`, w: 18 + (stack.count ? 14 : 0) };
+}
+
+/** The 5 px dot's tone from the most urgent agent status (null: a claim with no agent here, as v2.5). */
+export function dotTone(workerTone) {
+  if (workerTone == null) return "working";
+  return workerTone === "blocked" ? "blocked" : workerTone === "working" ? "working" : workerTone === "idle" ? "muted" : "dim";
 }
 
 function workerPart(i, agent, rows) {
-  const ap = agentsPart(rows);
+  const ap = agentsPart(rows, workerOf(i));
   if (ap) return ap;
   const w = workerOf(i);
   if (!w) return null;
