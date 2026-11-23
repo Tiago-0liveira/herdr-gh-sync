@@ -3,12 +3,14 @@
 // state machine. Pure: mod/ui/table.js only draws what this returns.
 import { HEADER_KEY, SORT_KEYS, sortColumn, sortedHeader } from "./sort.js";
 
-export const MOVABLE = ["sort", "assignees", "status", "agent", "prs", "progress"];
+export const MOVABLE = ["sort", "local", "assignees", "status", "agent", "prs", "progress"];
 export const DEFAULT_LAYOUT = { v: 1, order: [...MOVABLE], widths: {}, titleMin: 280, statusDir: "asc" };
 export const CLICK_PX = 4;
 
-const W = { num: 40, sort: 104, assignees: 168, status: 132, prs: 120, agent: 200, progress: 156, add: 36 };
-const LABEL = { assignees: "Assignees", status: "Status", agent: "Agent", prs: "Linked PRs", progress: "Sub-issues", title: "Title" };
+const W = { num: 40, sort: 104, local: 200, assignees: 168, status: 132, prs: 236, agent: 240, progress: 156, add: 36 };
+/** v2.6 narrow rules (spec 2026-11-23 §6): table widths below which a column goes compact, avatar-only or away. */
+const LOCAL_COMPACT = 940, WIDE_COLS = 1240, PRS_DROP = 800, PRS_WORDS = 360, PRS_SELF_COMPACT = 200;
+const LABEL = { local: "Local", assignees: "Assignees", status: "Status", agent: "Agent", prs: "Linked PRs", progress: "Sub-issues", title: "Title" };
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : null);
 
@@ -19,6 +21,8 @@ export function parseLayout(v) {
   if (!v || typeof v !== "object" || v.v !== 1) return fresh();
   const order = [];
   for (const id of Array.isArray(v.order) ? v.order : []) if (MOVABLE.includes(id) && !order.includes(id)) order.push(id);
+  // A layout saved before the Local column existed gets it first, so it stays in view when the table scrolls.
+  if (order.length && !order.includes("local")) order.unshift("local");
   for (const id of MOVABLE) if (!order.includes(id)) order.push(id);
   const widths = {};
   if (v.widths && typeof v.widths === "object") for (const id of MOVABLE) { const n = num(v.widths[id]); if (n != null) widths[id] = clamp(n, 60, 480); }
@@ -34,9 +38,16 @@ export function layoutColumns(T, layout, sort) {
   for (const id of layout.order) {
     const w = layout.widths[id];
     if (id === "sort") { if (sc && T >= 1040) movable.push({ id, label: sc.label, width: w ?? W.sort, dir: sc.dir }); }
-    else if (id === "assignees") movable.push(wide ? { id, label: LABEL[id], width: w ?? W.assignees, mode: "full" } : { id, label: "Who", width: 48, mode: "avatar" });
-    else if (id === "agent") movable.push(T >= 800 ? { id, label: LABEL[id], width: w ?? W.agent, mode: "full" } : { id, label: LABEL[id], width: 96, mode: "compact" });
-    else if (id === "prs") { if (T >= 940) movable.push({ id, label: LABEL[id], width: w ?? W.prs }); }
+    else if (id === "local") movable.push(T >= LOCAL_COMPACT ? { id, label: LABEL[id], width: w ?? W.local, mode: "full" } : { id, label: LABEL[id], width: 104, mode: "compact" });
+    else if (id === "assignees") movable.push(T >= WIDE_COLS ? { id, label: LABEL[id], width: w ?? W.assignees, mode: "full" } : { id, label: "Who", width: 48, mode: "avatar" });
+    else if (id === "agent") movable.push(T >= WIDE_COLS ? { id, label: LABEL[id], width: w ?? W.agent, mode: "full" } : { id, label: LABEL[id], width: 88, mode: "compact" });
+    else if (id === "prs") {
+      if (T < PRS_DROP) continue;
+      if (T < WIDE_COLS) { movable.push({ id, label: LABEL[id], width: 156, mode: "compact" }); continue; }
+      const width = w ?? W.prs;
+      // The cell picks its own form from its width; a user-chosen narrow width stays resizable.
+      movable.push({ id, label: LABEL[id], width, mode: width >= PRS_WORDS ? "words" : width >= PRS_SELF_COMPACT ? "full" : "compact", self: true });
+    }
     else if (id === "progress") movable.push(T >= 800 ? { id, label: LABEL[id], width: w ?? W.progress, mode: "full" } : { id, label: LABEL[id], width: 96, mode: "compact" });
     else if (id === "status") movable.push({ id, label: LABEL[id], width: w ?? W.status, ...(layout.statusDir === "desc" ? { sorted: "desc" } : {}) });
   }
@@ -47,7 +58,8 @@ export function layoutColumns(T, layout, sort) {
   const all = [...left, { id: "title", label: LABEL.title, width: titleWidth, fill: T - others }, ...movable, ...right];
   let x = 0;
   const columns = all.map((c) => {
-    const col = { ...c, x, movable: MOVABLE.includes(c.id), resizable: !(c.id === "num" || c.id === "add" || c.mode === "avatar" || c.mode === "compact") };
+    const { self, ...rest } = c;
+    const col = { ...rest, x, movable: MOVABLE.includes(c.id), resizable: !(c.id === "num" || c.id === "add" || c.mode === "avatar" || (c.mode === "compact" && !self)) };
     if (sh && sh.column === c.id) col.sorted = sh.dir;
     x += c.width;
     return col;

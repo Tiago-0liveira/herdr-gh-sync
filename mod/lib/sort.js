@@ -1,6 +1,7 @@
 // Sorting issues within a Status: keys, parsing, the comparator and the view models for the
 // button, menu and table cell (docs/superpowers/specs/2026-11-20-sort-options-design.md). Pure.
 import { short } from "./format.js";
+import { localSortValue } from "./local.js";
 
 const TIME = { asc: "Oldest first", desc: "Newest first" };
 const AZ = { asc: "A → Z", desc: "Z → A" };
@@ -18,6 +19,7 @@ export const SORT_KEYS = [
   { id: "prs", text: "Linked PRs", dir: "asc", labels: { asc: "Lowest first", desc: "Highest first" } },
   { id: "progress", text: "Sub-issues", dir: "desc", labels: { asc: "Least done first", desc: "Most done first" } },
   { id: "agent", text: "Agent step", dir: "desc", labels: { asc: "Earliest step first", desc: "Furthest step first" } },
+  { id: "local", text: "Local changes", dir: "desc", labels: { asc: "Fewest changes first", desc: "Most changes first" } },
 ];
 
 export const BOARD_SORT = { key: "board", dir: null };
@@ -64,6 +66,7 @@ function valueOf(key, issue, meta, ctx) {
       const p = ctx?.progress?.(issue);
       return p && p.total ? p.done / p.total : null;
     }
+    case "local": return localSortValue(ctx?.local?.(issue) ?? null);
     case "agent": return issue.claim && issue.progress ? issue.progress.index + (issue.progress.round ?? 1) / 100 : null;
     default: return null;
   }
@@ -139,10 +142,10 @@ export function sortChoice(current, row) {
   return { value: formatSort({ key: def.id, dir: def.dir }), close: def.id === "board" };
 }
 
-const OWN_COLUMN = { title: "title", number: "num", assignee: "assignees", prs: "prs", progress: "progress", agent: "agent" };
+const OWN_COLUMN = { title: "title", number: "num", assignee: "assignees", prs: "prs", progress: "progress", agent: "agent", local: "local" };
 
 /** Which sort a click on a header starts. */
-export const HEADER_KEY = { num: "number", title: "title", assignees: "assignee", prs: "prs", progress: "progress", agent: "agent" };
+export const HEADER_KEY = { num: "number", title: "title", assignees: "assignee", prs: "prs", progress: "progress", agent: "agent", local: "local" };
 
 export function sortColumn(sort) {
   if (sort.key === "board" || OWN_COLUMN[sort.key]) return null;

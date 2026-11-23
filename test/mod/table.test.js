@@ -69,15 +69,17 @@ test("cells: status with its board color, assignees, no PRs", () => {
 
 test("the column set follows the table's own width", () => {
   const ids = (w) => view({ width: w }).columns.map((c) => c.id);
-  expect(ids(1004)).toEqual(["num", "title", "assignees", "status", "agent", "prs", "progress", "add"]);
-  expect(ids(930)).toEqual(["num", "title", "assignees", "status", "agent", "progress", "add"]);
+  expect(ids(1004)).toEqual(["num", "title", "local", "assignees", "status", "agent", "prs", "progress", "add"]);
+  expect(ids(930)).toEqual(["num", "title", "local", "assignees", "status", "agent", "prs", "progress", "add"]);
+  expect(view({ width: 930 }).columns.find((c) => c.id === "local")).toMatchObject({ width: 104, mode: "compact" });
   const c790 = view({ width: 790 }).columns;
   expect(c790.find((c) => c.id === "progress")).toMatchObject({ width: 96, mode: "compact" });
-  expect(c790.map((c) => c.id)).toEqual(["num", "title", "assignees", "status", "agent", "progress", "add"]);
+  expect(c790.map((c) => c.id)).toEqual(["num", "title", "local", "assignees", "status", "agent", "progress", "add"]);
   const c670 = view({ width: 670 }).columns;
-  expect(c670.map((c) => c.id)).toEqual(["title", "assignees", "status", "agent", "progress", "add"]);
+  expect(c670.map((c) => c.id)).toEqual(["title", "local", "assignees", "status", "agent", "progress", "add"]);
   expect(c670.find((c) => c.id === "assignees")).toMatchObject({ width: 48, mode: "avatar", label: "Who" });
-  expect(view().columns.find((c) => c.id === "title")).toMatchObject({ width: 348, resizable: true });
+  expect(view({ width: 1004 }).columns.find((c) => c.id === "assignees")).toMatchObject({ width: 48, mode: "avatar", label: "Who" });
+  expect(view().columns.find((c) => c.id === "title")).toMatchObject({ width: 344, resizable: true });
   expect(view().columns.find((c) => c.id === "progress")).toMatchObject({ width: 156, mode: "full" });
 });
 
@@ -149,9 +151,9 @@ test("tableView sorts within status and per level", () => {
 
 test("sort column", () => {
   const cols = (T, s) => tableColumns(T, [], parseSort(s)).map((c) => c.id);
-  expect(cols(1200, "priority:asc")).toEqual(["num", "title", "sort", "assignees", "status", "agent", "prs", "progress", "add"]);
-  expect(cols(1000, "priority:asc")).toEqual(["num", "title", "assignees", "status", "agent", "prs", "progress", "add"]);
-  expect(cols(1200, "title:asc")).toEqual(["num", "title", "assignees", "status", "agent", "prs", "progress", "add"]);
+  expect(cols(1200, "priority:asc")).toEqual(["num", "title", "sort", "local", "assignees", "status", "agent", "prs", "progress", "add"]);
+  expect(cols(1000, "priority:asc")).toEqual(["num", "title", "local", "assignees", "status", "agent", "prs", "progress", "add"]);
+  expect(cols(1200, "title:asc")).toEqual(["num", "title", "local", "assignees", "status", "agent", "prs", "progress", "add"]);
   expect(tableColumns(1200, [], parseSort("title:desc")).find((c) => c.id === "title").sorted).toBe("desc");
   expect(cols(1200, "board")).not.toContain("sort");
 });
@@ -182,8 +184,11 @@ test("status order flips in the table only", () => {
 
 test("the table takes its columns and content width from the layout", () => {
   const v = view({ width: 900, layout: parseLayout({ ...DEFAULT_LAYOUT, widths: { progress: 260, assignees: 220 } }) });
-  expect(v.contentWidth).toBe(40 + 280 + 220 + 132 + 200 + 260 + 36);
-  expect(v.columns.map((c) => c.id)).toEqual(["num", "title", "assignees", "status", "agent", "progress", "add"]);
+  // At 900 Local is compact (104), Assignees avatar-only (48, its saved width waits), Agent compact (88), Linked PRs compact (156).
+  expect(v.contentWidth).toBe(40 + 280 + 104 + 48 + 132 + 88 + 156 + 260 + 36);
+  expect(v.columns.map((c) => c.id)).toEqual(["num", "title", "local", "assignees", "status", "agent", "prs", "progress", "add"]);
+  const w = view({ width: 1400, layout: parseLayout({ ...DEFAULT_LAYOUT, widths: { progress: 260, assignees: 220 } }) });
+  expect(w.columns.find((c) => c.id === "assignees").width).toBe(220);
 });
 
 test("sorting by progress uses the table's own sub-issue counts", async () => {

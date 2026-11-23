@@ -87,15 +87,15 @@ test("sortButtonText", () => {
 });
 test("sortMenu rows", () => {
   const m = sortMenu(parseSort("updated:desc"));
-  expect(m.keys.map((k) => k.text)).toEqual(["Board order", "Priority", "Updated", "Created", "Number", "Title", "Size", "Assignee", "Target date", "Linked PRs", "Sub-issues", "Agent step"]);
+  expect(m.keys.map((k) => k.text)).toEqual(["Board order", "Priority", "Updated", "Created", "Number", "Title", "Size", "Assignee", "Target date", "Linked PRs", "Sub-issues", "Agent step", "Local changes"]);
   expect(m.keys.filter((k) => k.on).map((k) => k.value)).toEqual(["updated"]);
   expect(m.order.map((o) => [o.text, o.on])).toEqual([["Newest first", true], ["Oldest first", false]]);
   expect(m.reset).toBe(true);
   const b = sortMenu(BOARD_SORT);
   expect(b.order).toBeNull();
   expect(b.reset).toBe(false);
-  expect(sortMenuHeight(b)).toBe(440);
-  expect(sortMenuHeight(sortMenu(parseSort("priority:asc")))).toBe(538);
+  expect(sortMenuHeight(b)).toBe(471);
+  expect(sortMenuHeight(sortMenu(parseSort("priority:asc")))).toBe(569);
 });
 test("sortChoice: a key keeps the menu open with its default direction; a direction closes it", () => {
   const cur = parseSort("priority:asc");
@@ -121,8 +121,8 @@ test("a mixed list groups by Status first, so Done never sorts against open issu
 });
 
 test("the menu opens tall enough for the Order rows, whatever the sort", () => {
-  expect(sortMenuHeight(sortMenu(parseSort("priority:asc")))).toBe(538);
-  expect(SORT_MENU_MAX_HEIGHT).toBe(538);
+  expect(sortMenuHeight(sortMenu(parseSort("priority:asc")))).toBe(569);
+  expect(SORT_MENU_MAX_HEIGHT).toBe(569);
 });
 
 test("orders by prs / progress", () => {
@@ -138,7 +138,7 @@ test("orders by prs / progress", () => {
 test("prs and progress have their own column, so no sort column", () => {
   expect(sortColumn(parseSort("prs:asc"))).toBeNull();
   expect(sortedHeader(parseSort("progress:desc"))).toEqual({ column: "progress", dir: "desc" });
-  expect(sortMenu(parseSort("prs:asc")).keys.map((k) => k.text).slice(-3)).toEqual(["Linked PRs", "Sub-issues", "Agent step"]);
+  expect(sortMenu(parseSort("prs:asc")).keys.map((k) => k.text).slice(-4)).toEqual(["Linked PRs", "Sub-issues", "Agent step", "Local changes"]);
 });
 
 test("sorting by agent desc puts the furthest step first and issues with no agent last", () => {
@@ -149,4 +149,19 @@ test("sorting by agent desc puts the furthest step first and issues with no agen
   expect(sortIssues([none, r2, a, b], { key: "agent", dir: "asc" }, META).map((i) => i.id)).toEqual(["1", "2", "3", "4"]);
   expect(parseSort("agent:desc")).toEqual({ key: "agent", dir: "desc" });
   expect(sortColumn({ key: "agent", dir: "desc" })).toBeNull(); expect(sortedHeader({ key: "agent", dir: "desc" })).toEqual({ column: "agent", dir: "desc" });
+});
+
+test("orders by local", () => {
+  const loc = { A: { files: 3, ahead: 1 }, B: { files: 3, ahead: 4 }, C: null, D: { files: 0, ahead: 2 } };
+  const l = ["A", "B", "C", "D"].map((k, i) => hubIssue(i + 1, { fields: { title: k } }));
+  const ctx = { local: (i) => loc[i.fields.title] };
+  const byTitle = (s) => sortIssues(l, parseSort(s), META, ctx).map((i) => i.fields.title);
+  expect(byTitle("local:desc")).toEqual(["B", "A", "D", "C"]);
+  expect(byTitle("local:asc")).toEqual(["D", "A", "B", "C"]);
+  expect(sortedHeader(parseSort("local:desc"))).toEqual({ column: "local", dir: "desc" });
+  expect(sortColumn(parseSort("local:desc"))).toBeNull();
+  expect(sortButton(parseSort("local:desc")).text).toBe("Local changes");
+  expect(sortMenu(parseSort("local:desc")).order.map((o) => o.text)).toEqual(["Most changes first", "Fewest changes first"]);
+  expect(byTitle("board")).toEqual(["A", "B", "C", "D"]);
+  expect(sortIssues(l, parseSort("local:desc"), META).map((i) => i.fields.title)).toEqual(["A", "B", "C", "D"]);
 });
