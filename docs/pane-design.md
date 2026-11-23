@@ -28,6 +28,7 @@ Changes after the author used the built pane. Each section below is edited in pl
 8. **Title line height** (§4): line heights are pixel values, `line_height("21px")`. A bare number multiplies the font size.
 9. **Hub additions** (§16): label colors and descriptions, assignable users, multi-value filters, `none` and `any` filter values, recent cycle history, latency, and per-user "needs you" counts.
 10. **Board tab Table view** (§6a, v2.1): a GitHub-Projects-style table, the Board tab's default view, with a Table | Board switch. The design and source of truth are in §6a and on `#artboard-V2Table` / `#artboard-V2TableStates`. The width rules use the table's own width (940 / 800 / 680), Worker is a chip in the title cell, sync glyphs show only when not Synced, closed rows are muted, the blocked dot comes from GitHub, and there are no extra columns by default (an optional `+` column picker).
+11. **v2.6 (23 Nov): local changes, PR state, open in browser, agents in an issue** (§6a, §6d, §8, §10, §11, §14): a Local column (uncommitted files, +/− lines, ↑ ahead ↓ behind the base, from git on this Mac, with a 5-minute fetch of the base branch), a Linked PRs cell with draft, review on the newest commit and checks, open-in-browser buttons on the hovered and selected row, and the agents running in each issue with an "Agents on #n" popup that jumps to a terminal. Panel rows and board cards get a collapsed agent stack in the Worker chip's place. Spec `docs/superpowers/specs/2026-11-23-table-local-pr-agents-design.md`; plan `docs/superpowers/plans/2026-11-23-table-local-pr-agents.md`; design `#artboard-V2TableDev`.
 
 ## 1. Principles
 
@@ -283,7 +284,8 @@ The column set comes from `T`, **the table's own width**: the tab width, minus t
 | Title | flex, min 280 | "Title" (pl30) | See the anatomy below |
 | Assignees | 168 | "Assignees" | 18 px initials avatar + the first login (12.5 `foreground`, truncates) + "+n" (11.5 sec). Empty: blank. |
 | Status | 132 | "Status" | Status pill (below) |
-| Linked PRs | 120 | "Linked PRs" | PR icon 13 in its state color (open `ansi2`, merged `ansi5`, closed `ansi1`) + "#57" (12 mono `foreground`) + "+n" (sec). Empty: blank. |
+| Local (v2.6) | 200 | "Local" | §6d: the dirty dot, "3 files", "+42 −7", ↑ ↓. Empty when there is no matching branch or git can't be read. |
+| Linked PRs | 236 (v2.6; was 120) | "Linked PRs" | v2.6 (§6d): PR icon 13 in its state color (draft `muted`, open `ansi2`, merged `ansi5`, closed `ansi1`) + "#57" (12 mono `foreground`) + the state word, review and checks + "+n" (sec). Empty: blank. |
 | Sub-issues | 156 | "Sub-issues" | "1 / 4" (11.5 mono `muted`, w34) + a segmented bar + "25%" (11.5 sec, w34, right-aligned). Blank without sub-issues. |
 | `+` | 36 | a `plus` icon in `dim` | none. It opens the column picker (below). |
 
@@ -291,7 +293,7 @@ The column set comes from `T`, **the table's own width**: the tab width, minus t
 - **Body rows**: h36, cell px10, gap 6, the same dividers. A virtual `list` (all rows are 36 px, so `uniform_list` also works).
 - **Footer row**: h34, px14, gap 8: `plus` 13 + "New issue" 12 `muted` + an `n` key hint. It opens the new-issue dialog.
 
-**Width rules** (on `T`):
+**Width rules** (on `T`). v2.6 replaces these with the table in §6d (Local never drops; Linked PRs drops under 800; Agent, Linked PRs and Assignees compact under 1240); the v2.1 rules were:
 - `T ≥ 940`: every column at full width.
 - `800 ≤ T < 940`: **Linked PRs drops.**
 - `680 ≤ T < 800`: Linked PRs is gone and **Sub-issues compacts** to w96 (fraction + a 40 px bar, no %).
@@ -370,6 +372,24 @@ Drag a header's right edge to resize it (60-480 px; Title's edge sets its minimu
 Less than 4 px between press and release is a click. Widths and order are saved per person (`tableLayout`) on mouse-up only; when they don't fit, the header and rows scroll sideways together. The Linked PRs and Sub-issues keys also sit in the Sort menu.
 Spec: `docs/superpowers/specs/2026-11-20-table-columns-design.md`; plan: `docs/superpowers/plans/2026-11-20-table-columns.md`; design: canvas artboard `#artboard-V2TableColumns`.
 
+### 6d. Local, PR state, agents (v2.6, 23 Nov)
+Spec: `docs/superpowers/specs/2026-11-23-table-local-pr-agents-design.md` (the source of truth for every state and size); plan: `docs/superpowers/plans/2026-11-23-table-local-pr-agents.md`; design: canvas artboard `#artboard-V2TableDev`.
+
+| Column | Default | Narrow rules |
+|---|---|---|
+| Local (id `local`) | 200 | compact 104 when `T < 940`; never drops |
+| Linked PRs | 236 | compact 156 when `T < 1240`; drops when `T < 800`. By its own width: words from 360, compact under 200 (a narrow width you chose stays resizable) |
+| Agent | 240 | compact 88 when `T < 1240` |
+| Assignees | 168 | avatar only (48, "Who") when `T < 1240` |
+
+- **Default order:** Title, sort column, Local, Assignees, Status, Agent, Linked PRs, Sub-issues. A saved layout without `local` gets it first among the movable columns.
+- **Local sort** (`local`, "Local changes", default "Most changes first"): files changed, then commits ahead; no branch last; board order until the first read.
+- **Local changes and fetch.** A branch belongs to issue `n` when its name starts with `n` and then a non-digit or the end. The pane finds the project's checkout as Start does (this Mac's Spaces only) and reads it through `exec`, never from render: `worktree list`, `for-each-ref`, `rev-list --left-right --count`, and per worktree `--no-optional-locks status` and `--no-optional-locks diff --numstat HEAD`. Every 15 s while the Board tab's Table shows, or while a shown copy sorts by Local; once when that starts and after Start returns; one read at a time; the snapshot is shared (`herdr-gh-sync.local`, fresh for 90 s). The base branch is fetched every 5 minutes (`git fetch --quiet --no-tags --no-auto-maintenance <remote> <branch>` under `GIT_TERMINAL_PROMPT=0` and SSH `BatchMode=yes`, 20 s timeout), skipped when `FETCH_HEAD` is younger, off with the Settings switch "Fetch the base branch every 5 minutes". A failed fetch is quiet: the tooltip says "couldn't fetch · last fetched …". No checkout open: every Local cell is empty and the header tooltip says "Open <project> in Herdr to see local changes".
+- **Linked PRs cell:** the state word, the review on the PR's newest commit (person icon + count; dim with 0, whatever the decision), the checks (circle icon: failed count `blocked` + "/5", running `working`, all passed `muted`). Merged and closed show the state only, and so does a PR saved before v2.6.
+- **Open buttons:** 20×20 external-link on the hovered and the selected row, after the id (not on `L-n`) and at the right end of the Linked PRs cell; `exec("open", [url])`.
+- **Agent cell:** up to 3 program icons (18 px slots with a status dot: needs you, working, idle, finished), "+n", then the v2.5 count, a 48 px bar and the step. Compact: icons only (2 + n past 3). A click opens the Agents popup (§10); it replaces the v2.5 click on the first review chip.
+- **Panel rows and cards:** the collapsed stack (h16, the lead's icon, one dot for the most urgent status, the count above one) takes the Worker chip's place when Herdr sees one of the issue's agents here; otherwise the Worker chip stays. Narrow rows tint the 5 px dot with the most urgent status.
+
 ## 7. Views and navigation
 
 An in-pane stack: `board → issue → (back)`, and `board → settings → (back)`. Back is the header chevron, Esc, or ⌘[. The board keeps its scroll position, folds and selection while an issue is open. Opening an issue from My agents, a link, a sub-issue or a toast pushes it on the stack (issue → issue → back works). The new-issue form is a dialog, not a view (§10).
@@ -420,7 +440,8 @@ An in-pane stack: `board → issue → (back)`, and `board → settings → (bac
 4. **Project box**: 1 px `border`, radius 8, padding 8/10. Header: the Project name (11.5 sec). **Status** always, then **only the fields that have a value** (Priority, Size, Estimate, Iteration, Start, Target; Worker only when claimed, with its age). Rows min_h 26: label w72 `muted` 12, value 12.5. Under them a quiet "+ Show all fields" line (12 `muted`) that reveals the empty fields as dim "Add…" rows. Never a "None" row.
 5. **Milestone**: only when set.
 6. **Relationships**: only when present. Parent (status dot, id, title, sub-issue progress "3/5"), sub-issues, blocked by, blocks, relates to: rows h24 with a kind label w62 dim.
-7. **Development**: only when there are linked PRs (read-only).
+7. **Agents** (v2.6, §6d): only when Herdr sees agents in the issue, right before Development. Kicker "Agents n"; rows min h28: icon with its dot, the session name (mono 12), a Lead / Reviewer tag, the status in words on the right, and a terminal button (same rules as the Agents popup).
+8. **Development**: when there are linked PRs or a local branch (read-only). v2.6: each PR row adds its state word and an open button, then a review line ("Changes requested by @jma · 1 review since the last commit") and a checks line ("2 of 5 checks failed · lint, test (bun)"). A matching local branch adds the branch icon, the branch in mono, "on this Mac", and "3 files changed +42 −7 · 1 ahead, 0 behind main".
 
 Empty Type, Milestone and Relationships are added from the header's ⋯ menu ("Add milestone", "Add parent", "Add blocked by…"), so they cost no space until used. In the Board tab's and split's 280 px fields sidebar the same sections stack, separated by 1 px `border` lines, as on GitHub.
 
@@ -544,7 +565,8 @@ Comments use the same scale. In the narrow breakpoint, code and tables scroll ra
 |---|---|---|
 | Field picker opened with the mouse | `popup`, `at: "pointer"` | A separate mod copy. Pass `{menu, issue, version, field, options, current}` in props. It writes the result to `setShared("herdr-gh-sync.pick", {...nonce})`, and the main copy does the PATCH, so the main copy is the only writer and the only one handling 409. |
 | Field picker opened with a key | `dialog`, width 260, `modal: false` | A mod doesn't know its own window position, so a keyboard-opened popup can't anchor to the row. First try gpui-kit's in-tree `Popover` anchored to the field; if it clips inside the block, use the small dialog. |
-| Row right-click menu | `popup` at pointer | Open, Open beside, Status, Assignees, Labels, Priority, Copy link, Open on github.com (`exec("open", [url])`: a browser link, not an API call), Close issue |
+| Row right-click menu | `popup` at pointer | Open, Open beside, Status, Assignees, Labels, Priority, Copy link, Open issue on github.com (`g`; `exec("open", [url])`: a browser link, not an API call), Open PR #n on github.com (`⇧G`, only with a PR; v2.6), Close issue |
+| Agents on #n (v2.6) | `popup` at pointer, 380 wide (a `dialog` from `⇧A`) | Header h30 "Agents on #10" + count; rows min h46: icon with dot, session name mono 12.5 + role tag, the status line, an eye button. The most urgent row starts selected; ↑↓ move, ↵ or a click goes to the terminal (`pane.focus`; an agent without its own pane peeks), Space or the eye peeks (`terminal.peek`), a finished reviewer opens its saved output, Esc closes. A terminal that went away says "That terminal is gone". |
 | Filter menus (v2: Assignee, Label, Worker) | `popup` at the button, 300 wide | Search + checkmark rows (§8). It is the overlay copy's `props().menu = "filter-<group>"`. It writes `setShared("herdr-gh-sync.filters/…")` directly, because filters are per-person state, not a hub write. |
 | Issues button | a layout block, not an overlay | `props().button`: draws only the button (§2) |
 | Board tab | `tab.new { mod, props: { board: true } }`, one per space | §2 |
@@ -574,6 +596,8 @@ Comments use the same scale. In the narrow breakpoint, code and tables scroll ra
 | n | New issue (status = the selected row's section) |
 | B (⇧b) | Open or focus the Board tab (v2) |
 | s, a, l, p | Status, Assignees, Labels or Priority picker for the selected row |
+| g, ⇧G | Open the selected issue, or its first PR, on github.com (v2.6) |
+| ⇧A | The Agents popup for the selected row (v2.6) |
 | ⌘, (or the gear) | Settings |
 | Esc | Clear the search, then clear the selection |
 
@@ -587,6 +611,7 @@ Comments use the same scale. In the narrow breakpoint, code and tables scroll ra
 | c | Focus the composer |
 | s, a, l, p, z (size), i (iteration) | Field pickers |
 | ⇧↵ | Open beside |
+| g, ⇧G | Open the issue, or its first PR, on github.com (v2.6) |
 | ⌘↵ | Save the current editor, send the comment, or create (dialog) |
 | Esc while editing | Cancel that editor |
 
@@ -626,7 +651,7 @@ Data timers: a 60 s tick for relative times and `fresh` expiry, a reconnect back
 
 From `mods/workspace-chrome/` (tinted with `svg()`): `search`, `settings`, `plus`, `x`, `check` (Synced, selected options), `clock` (Pending), `git-compare` (Conflict, 409), `chevron-down` / `chevron-right` (folds, dropdowns), `chevron-left` (back), `spinner`, `panel-right` (open beside), `square-pen` (Edit body), `layers` (sub-issues kicker, optional), `server` (hub avatar, settings Hub), `terminal` (Run hgs login), `circle-check`.
 From `icons/`: `agent.svg` (any agent), plus the program icons through Herdr's program table when an agent name matches.
-New, in `docs/pane-icons/` (copy them into `mods/herdr-gh-sync/icons/`): `filter`, `git-pull-request` (linked PRs), `link` (Links kicker, "Link" button), `ban` (optional prefix on blocked-by rows), `more` (⋯), `key` (no token / refused), `unplug` (hub unreachable), `corner-down-right` (parent line on wide cards), `pause-circle` (paused banner); v2: `issues` (the Issues button), `board` (the panel's Board button and the Board tab), `image` (images in markdown); v2.1: `table` (the Table segment), `circle-slash` (closed as not planned). All are 24-unit viewBox, stroke 2, round caps and joins, drawn at 11–16 px, like Herdr's Lucide set (ISC, see `icons/LICENSE-Lucide.txt`).
+New, in `docs/pane-icons/` (copy them into `mods/herdr-gh-sync/icons/`): `filter`, `git-pull-request` (linked PRs), `link` (Links kicker, "Link" button), `ban` (optional prefix on blocked-by rows), `more` (⋯), `key` (no token / refused), `unplug` (hub unreachable), `corner-down-right` (parent line on wide cards), `pause-circle` (paused banner); v2: `issues` (the Issues button), `board` (the panel's Board button and the Board tab), `image` (images in markdown); v2.1: `table` (the Table segment), `circle-slash` (closed as not planned); v2.6: `external-link` (open buttons), `git-pull-request-draft`, `git-pull-request-closed`, `git-merge` (PR states), `user`, `user-check`, `user-x` (review), `circle-x` (failed checks), `square-terminal` (go to an agent's terminal), `eye` (peek). `git-branch`, `circle-check` and `clock` come from `workspace-chrome`. All are 24-unit viewBox, stroke 2, round caps and joins, drawn at 11–16 px, like Herdr's Lucide set (ISC, see `icons/LICENSE-Lucide.txt`).
 
 ## 15. Things GPUI can't do, so don't design them
 

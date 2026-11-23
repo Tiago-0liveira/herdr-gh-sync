@@ -388,4 +388,53 @@
 
 ## Deviations
 
-(The implementer fills this in.)
+**General**
+- Commit trailer: the commits end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`, the model that wrote them (the session's attribution rule), not the `Claude Fable 5.2` line in the Global Constraints.
+
+**Task 1 (hub PR fields)**
+- `test/fixtures/github/PullStatus.json` is written by hand in the `PR_FIELDS` shape (its `request.note` says so), not recorded; nothing here called GitHub. The fields themselves are as the plan states they were checked on 23 Nov; this build did not re-check them live.
+- `parsePr` sets `id` only when the node has one; a review with a null commit never counts as on the head; `reviewers` skips null authors and lists each login once, newest first. Extra test: a recorded `Details.json` without the new fields still parses.
+
+**Task 2 (open-PR refresh)**
+- The search window overlaps the last pull by 10 minutes, so an issue edited on GitHub is detailed again in the next cycle. The tests therefore run one "drain" cycle (clock +20 min) before setting the review, so the change can only arrive through `pullStatus`; the assertions are the plan's.
+- Added: `pullOne` now marks an issue changed (log `{ dir: "pull", field: "prs" }`, `issue.updated`) when a detailed snapshot's PR list differs from the stored one. Without it a PR change that arrived with the issue pull was stored silently. Test "a PR change seen by the issue pull itself is published".
+- Added a test that a transient `pullStatus` failure pauses the cycle (`paused: "unreachable"`). `FakeGitHub.pullStatus` costs `max(1, ceil(n / 50))`; `Store.openPrs` lists issues in id order; `ScopedGitHub` passes `pullStatus` through.
+
+**Task 3 (local git state)**
+- `ARGV` gains `commonDir(main)` (`rev-parse --path-format=absolute --git-common-dir`), which finds `FETCH_HEAD` for `stat -f %m`. `parseRefs` returns `committedAt` in ms. `readLocal` falls back to the base as given when `rev-parse --abbrev-ref` fails, and also leaves out a branch whose ahead/behind call fails.
+- `fetchBase` with a local base returns `{ ok: false }` without calling `run`.
+- The snapshot also carries `fetchTryAt` (so copies share the fetch schedule) and, when no Space has the checkout open, `noCheckout: true` with an empty `byIssue` (the header tooltip reads it).
+- `localCell`: `files` is null for the clean and not-checked-out states (they show the word in full mode, only the icon and arrows in compact). The tooltip adds "also <other branches>" when there are several, and leaves the fetch part out when nothing is known about it.
+- Added `localLine(local, base)` for the Development counts line, with a test.
+- Not built: "if the cell is still too tight, the +/− pair goes first". The cell keeps its parts and truncates the word; at the Local widths (200 / 104) the parts fit.
+
+**Task 4 (agents in an issue)**
+- `issueAgents` takes an optional `agents` (Herdr `agents()`) to find a hand-started pane's tab name, since `PaneInfo` has only the tab id. Reviewer rows carry `ended` ("Finished" / "Failed (exit 1)") for `agentLine`; popup rows carry their `AgentRow` as `agent`.
+- Herdr reports no times, so the artboard's "asked 4 min ago", "started 6 min ago" and "Idle for 12 min · codex · started by hand in the worktree" are left out: the lines are "Needs you · 9/11 Review", "Reviewing · round 1", "Idle".
+
+**Task 5 (columns and sort)**
+- A Linked PRs column you narrow below 200 px yourself goes compact but stays resizable at your width; only the `T < 1240` compact form (156) is fixed. Otherwise a narrow drag could never be undone by dragging.
+- The Sort menu has one more key, so its height grows from 538 to 569 (tests updated).
+- Older tests updated to the v2.6 widths and rules; none were removed. The Title-handle test moved from T 1500 to 1856 so that Title still fills 648 px.
+
+**Task 7 (keys, menu, sections, prefs)**
+- The row-menu assertions sit in `nav.test.js` (new) and the existing `edit.test.js`.
+
+**Task 8 (collapsed stack)**
+- `DROP_ORDER` gains `agents` right after `worker`; a dropped stack becomes the dot, like the chip. A hand-started agent on an unclaimed issue also shows the stack (and the narrow dot). `workerTone` is null when there are no agents.
+
+**Task 9 (drawing and wiring)**
+- The popup and pick kind is `issueAgents`, not `agents`: `agents` is already the My agents popup's pick kind (`applyPickAction`).
+- The reader is in a new mixin, `mod/local-reader.js` (`main.js` is over 900 lines). A copy counts as shown while it has rendered within the last 90 s; it reads while it wants Local, and skips a read when the shared snapshot is under 13 s old (another copy just read). The checkout search uses this Mac's Spaces only (Spaces with a `machine` are skipped). An unreadable repo publishes `null`, so every cell is empty; nothing is toasted.
+- Every Table row now reports hover (for the open buttons), not only startable rows.
+- The Agent cell keeps the v2.5 66 px bar when it has no agent icons; with icons the bar is 48 px. With agents present the Start button is not drawn over them.
+- The open button for the issue is also in the issue view's header and the detail pane's header; each Development PR row has one.
+- Gallery: the shots with more than 60 rows use the virtual list, whose cells `herdr-app check` never draws. So the customised-table shot changed to a layout that includes `local` and a 380 px Linked PRs column (words form), the filter `q: "slug"` (only #108), 1300 × 500, with #108 selected (open buttons). Checked by making each new cell, the stack, the sections and the popup throw in turn: the check failed each time, then passed once restored. Sample data: `SAMPLE_LOCAL`, `SAMPLE_AGENTS` and a full PR on #108; the sample program has no icon, so it draws `icons/agent.svg`.
+
+**Risks to check early**
+- GraphQL fields: as stated in Task 1 (checked by the plan's author on 23 Nov; not re-run here).
+- GitHub cost of a cycle with the wider selection and the refresh query: **waits for the author's live check.**
+- `pane.focus` across Spaces and tabs: **waits for the author's live check.**
+- Session names from `terminals()` for a lead started by `hgs launch` and for a hand-started agent: **waits for the author's live check.**
+- Fetch flags: this Mac has git 2.54.0 (`git --version`), so `--no-auto-maintenance` (git 2.29+) is there. Whether a credential helper or the keychain can still prompt: **waits for the author's live check.**
+- `exec` cost every 15 s (one timed read on the sandbox with three worktrees): **waits for the author's live check.**
