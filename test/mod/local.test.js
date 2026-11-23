@@ -191,7 +191,11 @@ test("reader survives failures", async () => {
 });
 
 test("fetch", () => {
-  expect(L.fetchArgv("/r", "origin/main")).toEqual({ command: "env", args: ["GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_SSH_COMMAND=ssh -o BatchMode=yes", "git", "-C", "/r", "fetch", "--quiet", "--no-tags", "--no-auto-maintenance", "--no-recurse-submodules", "origin", "main"] });
+  // BatchMode goes on git's own sshCommand (-c), so a user's GIT_SSH_COMMAND still wins and core.sshCommand is kept.
+  expect(L.fetchArgv("/r", "origin/main")).toEqual({ command: "env", args: ["GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "git", "-c", "core.sshCommand=ssh -o BatchMode=yes", "-C", "/r", "fetch", "--quiet", "--no-tags", "--no-auto-maintenance", "--no-recurse-submodules", "origin", "main"] });
+  expect(L.fetchArgv("/r", "origin/main", "ssh -i ~/.ssh/id_work\n").args).toContain("core.sshCommand=ssh -i ~/.ssh/id_work -o BatchMode=yes");
+  expect(L.fetchArgv("/r", "origin/main", "  ").args).toContain("core.sshCommand=ssh -o BatchMode=yes");
+  expect(L.fetchArgv("/r", "origin/main").args.some((a) => a.startsWith("GIT_SSH_COMMAND="))).toBe(false);
   expect(L.fetchArgv("/r", "upstream/release/2.0").args.slice(-2)).toEqual(["upstream", "release/2.0"]);
   expect(L.fetchArgv("/r", "main")).toBeNull();
   expect(L.fetchArgv("/r", "")).toBeNull();
@@ -210,9 +214,18 @@ test("single flight and fetch timing", async () => {
   const calls = [];
   const rejecting = async (c, a, o) => { calls.push(o); throw new Error("timed out"); };
   expect(await fetchBase(rejecting, "/r", "origin/main")).toEqual({ ok: false });
-  expect(calls[0]).toEqual({ timeout: 20000 });
+  expect(calls.at(-1)).toEqual({ timeout: 20000 }); // the fetch; the sshCommand read before it failing doesn't stop it
   expect(await fetchBase(async () => ({ code: 0, stdout: "" }), "/r", "origin/main")).toEqual({ ok: true });
   expect(await fetchBase(async () => ({ code: 1, stdout: "" }), "/r", "origin/main")).toEqual({ ok: false });
+  // The configured sshCommand is read first and kept; unset (exit 1) falls back to plain ssh.
+  const seen = [];
+  const withSsh = async (c, a) => { seen.push(a); return a.includes("config") ? { code: 0, stdout: "ssh -i ~/.ssh/id_work\n" } : { code: 0, stdout: "" }; };
+  expect(await fetchBase(withSsh, "/r", "origin/main")).toEqual({ ok: true });
+  expect(seen[0]).toEqual(["-C", "/r", "config", "--get", "core.sshCommand"]);
+  expect(seen[1]).toContain("core.sshCommand=ssh -i ~/.ssh/id_work -o BatchMode=yes");
+  const unset = [];
+  await fetchBase(async (c, a) => { unset.push(a); return { code: a.includes("config") ? 1 : 0, stdout: "" }; }, "/r", "origin/main");
+  expect(unset[1]).toContain("core.sshCommand=ssh -o BatchMode=yes");
   let n = 0;
   expect(await fetchBase(async () => { n++; return { code: 0 }; }, "/r", "main")).toEqual({ ok: false });
   expect(n).toBe(0);
@@ -359,4 +372,35 @@ test("only a found checkout is cached, for 5 minutes", () => {
   expect(L.cachedCheckout(c, 1000 + 299_999)).toBe("/r");
   expect(L.cachedCheckout(c, 1000 + 300_000)).toBeNull();
   expect(L.cachedCheckout(null, 0)).toBeNull();
+});
+
+test("after a read the checkout cache holds the main worktree, and a failed read clears it", () => {
+  const c = L.checkoutCache("/r/.worktrees/10-x", 1000); // the focused pane's linked worktree, found as Start finds it
+  expect(L.checkoutAfterRead(c, { main: "/r" })).toEqual({ folder: "/r", at: 1000 }); // keeps its age: a Space opened later is still seen within 5 min
+  expect(L.checkoutAfterRead(c, { main: null })).toBe(c);
+  expect(L.checkoutAfterRead(c, {})).toBe(c);
+  expect(L.checkoutAfterRead(c, null)).toBeNull(); // the worktree was removed: look again on the next read
+  expect(L.checkoutAfterRead(null, { main: "/r" })).toBeNull();
+});
+
+test("schedule: a shared fetch failure clears once FETCH_HEAD is from the try's second or later (stat gives whole seconds)", () => {
+  const prev = L.localToShared(snapAt(100, { fetchTryAt: 1_700_000_000_600, fetchFailed: true })); // the losing copy's try, 0.6 s into the second
+  expect(L.localValue(snapAt(200, { fetchedAt: 1_700_000_000_000 }), prev, {}).fetchFailed).toBe(false); // the winner's FETCH_HEAD, that same second
+  expect(L.localValue(snapAt(200, { fetchedAt: 1_699_999_999_000 }), prev, {}).fetchFailed).toBe(true);
+  expect(L.localValue(snapAt(200, { fetchedAt: null }), prev, {}).fetchFailed).toBe(true);
+});
+
+test("schedule: of two copies that tried at once, the later try fetches (the shared try time is the newest one)", () => {
+  expect(L.fetchStillMine(L.localToShared(snapAt(0, { fetchTryAt: 5000 })), 5000)).toBe(true);
+  expect(L.fetchStillMine(L.localToShared(snapAt(0, { fetchTryAt: 5004 })), 5000)).toBe(false); // another copy tried after us: it fetches
+  expect(L.fetchStillMine(L.localToShared(snapAt(0, { fetchTryAt: 4990 })), 5000)).toBe(true); // ours is the later one (or our write isn't visible yet)
+  expect(L.fetchStillMine(null, 5000)).toBe(true);
+});
+
+test("fetchBase asks `proceed` right before the fetch and skips it when that says no", async () => {
+  const seen = [];
+  const run = async (c, a) => { seen.push(a); return { code: 0, stdout: "" }; };
+  expect(await fetchBase(run, "/r", "origin/main", { proceed: () => false })).toEqual({ ok: false, skipped: true });
+  expect(seen.some((a) => a.includes("fetch"))).toBe(false);
+  expect(await fetchBase(run, "/r", "origin/main", { proceed: () => true })).toEqual({ ok: true });
 });

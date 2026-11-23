@@ -14,7 +14,7 @@ import { startAllowed, blockedIds, needsYouFirst, runView, reviewChips, parseLau
 import { matchAgent, agentTooltip, myAgentsView } from "./lib/agents.js";
 import { breakpoint, heightMode, logicalSize, columns as columnWidth, screenBreakpoint } from "./lib/layout.js";
 import { filterBarHeight, bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterButtons, filterMenu, filterMenuHeight, filterButtonText, menuLabels, FILTER_KINDS, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText, settingsView } from "./lib/view.js";
-import { cycleStrip as cycleText, syncTooltip, syncBadge, issueId, clock, ago, fieldLabel, githubLink } from "./lib/format.js";
+import { cycleStrip as cycleText, syncTooltip, syncBadge, issueId, clock, ago, fieldLabel, githubLink, webLink } from "./lib/format.js";
 import { timelineItems } from "./lib/timeline.js";
 import { statusColor } from "./lib/tokens.js";
 import { SAMPLE_ISSUES, SAMPLE_META, SAMPLE_SYNC, SAMPLE_TIMELINE, SAMPLE_LOCAL, SAMPLE_AGENTS } from "./lib/sample.js";
@@ -178,12 +178,12 @@ class Pane extends View {
   }
 
   async loadSnapshot(cx, seq) {
+    this.model.beginSnapshot(seq);
     try {
       const [meta, issues, sync] = await Promise.all([this.api.meta(), this.api.list({}), this.api.sync()]);
-      this.model.applySnapshot(issues, meta);
+      this.model.applySnapshot(issues, meta, seq);
       setLabelColors(meta.labelColors);
       this.model.setMe(meta.me);
-      this.model.seq = seq;
       this.model.sync = sync;
       this.copyAt = Date.now();
       if (!shared(this.doneSeenKey())) setShared(this.doneSeenKey(), new Date().toISOString());
@@ -191,6 +191,7 @@ class Pane extends View {
       if (saved && typeof saved === "object") { this.filters = { ...saved }; if (saved.q) this.search.set_value(saved.q); }
       void this.loadFilterData().then(() => cx.notify());
     } catch (e) {
+      this.model.cancelSnapshot();
       if (e instanceof AuthError) this.setConn("refused");
       else if (!(e instanceof UnreachableError)) console.log(`herdr-gh-sync: snapshot failed: ${e.message}`);
     }
@@ -338,15 +339,16 @@ class Pane extends View {
       this.filters = {}; this.editor = null; this.stale = null; this.styleOverride = undefined;
       return el;
     };
+    // Only the first shot draws every row (over 60: the virtual list); the others show four (#108, #12, #13, L-3).
+    const few = () => { this.filters = { q: "u" }; };
     // One shot per distinct screen/state: the check renders the whole gallery in one pass under Herdr's
     // time limit, and duplicates only made it flaky ("interrupted").
     const panes = [
-      shot(340, 800), shot(240, 500), shot(600, 380),
+      shot(340, 800), shot(240, 500, null, "live", few), shot(600, 380, null, "live", few),
       shot(340, 800, { kind: "issue", id: "108" }), shot(240, 600, { kind: "issue", id: "L-3" }),
       shot(960, 700, { kind: "issue", id: "13" }, "live", () => { this.editor = this.sampleEditors[1]; this.stale = this.sampleStale; }),
       shot(340, 600, { kind: "settings" }),
-      shot(340, 600, { kind: "issue", id: "108" }, "unreachable"),
-      shot(340, 800, null, "live", () => { this.styleOverride = { win98: true }; }),
+      shot(340, 400, null, "unreachable", few),
       shot(340, 400, null, "signedOut"), shot(340, 400, null, "refused"), shot(340, 400, null, "live", () => { this.filters = { q: "zzz" }; }),
     ];
     const tab = (width, height, view, detailId = null, sel = detailId) => {
@@ -356,15 +358,15 @@ class Pane extends View {
       this.role = "main"; this.detailId = null;
       return el;
     };
-    panes.push(tab(1500, 800, null, "108"), tab(900, 700, { kind: "issue", id: "13" }));
-    this.viewOverride = "board"; panes.push(tab(900, 700, null)); this.viewOverride = undefined;
-    // A customised table that overflows sideways, mid-move (the lifted header and drop marker mod/ui/table.js draws; one shot, the check has a time limit).
-    // Its rows are few (a plain list, so the check materializes every cell): #108 draws the v2.6 Local, Linked PRs and
-    // Agent cells and, selected, both open buttons.
+    few(); panes.push(tab(720, 520, { kind: "issue", id: "13" }));
+    this.viewOverride = "board"; panes.push(tab(760, 520, null)); this.viewOverride = undefined;
+    // A customised table that overflows sideways, mid-move (the lifted header and drop marker mod/ui/table.js draws), with
+    // #108's detail beside it: one shot, the check has a time limit. Its rows are few (a plain list, so the check
+    // materializes every cell): #108 draws the v2.6 Local, Linked PRs and Agent cells and, selected, both open buttons.
     this.layoutOverride = { v: 1, order: ["local", "status", "progress", "agent", "assignees", "prs", "sort"], widths: { progress: 260, assignees: 220, prs: 380 }, titleMin: 280, statusDir: "desc" };
     this.colDrag = { kind: "move", id: "progress", x0: 700, x: 560, start: 260, slot: 1, live: true };
     this.filters = { q: "u" }; // four rows (#108 dirty, #12 clean, #13, L-3) keep the check inside its time limit
-    panes.push(tab(1300, 500, null, null, "108"));
+    panes.push(tab(1100, 460, null, "108"));
     this.filters = {}; this.layoutOverride = this.colDrag = this.colPreview = undefined;
     Object.assign(this, keep);
     const s = style();
@@ -863,8 +865,8 @@ class Pane extends View {
       refTitle: (n) => this.model.issue(String(n))?.fields.title ?? null,
       isOpen: (k) => this.mdOpen.has(k),
       toggle: (k, cx) => { if (this.mdOpen.has(k)) this.mdOpen.delete(k); else this.mdOpen.add(k); cx.notify(); },
-      onRef: (n, cx) => { if (this.model.issue(String(n))) this.open(String(n), cx); else if (repo) exec("open", [`https://github.com/${repo}/issues/${n}`]); },
-      onLink: (url) => exec("open", [url]),
+      onRef: (n, cx) => { if (this.model.issue(String(n))) this.open(String(n), cx); else if (repo) exec("open", [`https://github.com/${repo}/issues/${n}`]).catch(() => {}); },
+      onLink: (url) => { const u = webLink(url); if (u) exec("open", [u]).catch(() => {}); },
     };
   }
 

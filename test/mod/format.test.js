@@ -103,3 +103,10 @@ test("only https://github.com/ links are opened from the issue and PR buttons", 
   expect(githubLink("https://github.com/o/r/pull/33")).toBe("https://github.com/o/r/pull/33");
   for (const bad of ["", null, "http://github.com/o/r", "https://github.com.evil.example/x", "file:///etc/passwd", "-a Calculator", "https://gist.github.com/x", "https://github.com"]) expect(githubLink(bad)).toBeNull();
 });
+
+test("webLink lets only http(s) URLs with a host reach `open`: no apps, files, shares, options or relative paths", async () => {
+  const { webLink } = await import("../../mod/lib/format.js");
+  for (const ok of ["https://example.com", "http://example.com/a?b=c#d", "HTTPS://Example.com/x", "https://github.com/o/r/issues/1"]) expect(webLink(ok)).toBe(ok);
+  for (const bad of ["", null, undefined, 42, "/System/Applications/Terminal.app", "file:///Users/me/run.command", "smb://host/share", "-R", "-a Calculator", "mailto:a@b.c",
+    "javascript:alert(1)", "./x", "x/y", "https://", "http:///etc/passwd", "https:// example.com", "https://example.com/a b", "ftp://host/x", " https://example.com"]) expect(webLink(bad)).toBeNull();
+});

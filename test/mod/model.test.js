@@ -225,3 +225,35 @@ test("sections sort by local: files, then ahead, an issue without a branch last"
   const ready = m.sections({}, parseSort("local:desc"), { local: (i) => loc[i.id] }).find((s) => s.status === "Ready");
   expect(ready.issues.map((i) => i.id)).toEqual(["2", "1", "4", "3"]);
 });
+
+test("events that arrive while a snapshot loads survive it: newer ones re-apply, older bodies don't win", () => {
+  const m = createModel({ me: "tiago" });
+  m.seq = 40; // from a hub that has since restarted
+  m.beginSnapshot(10); // hello said seq 10
+  m.applyEvent(ev(11, "issue.updated", hubIssue(1, { version: 3, fields: { title: "new" } }), "jma"));
+  m.applyEvent(ev(12, "issue.created", hubIssue(9), "jma"));
+  m.applyEvent(ev(13, "issue.updated", hubIssue(2, { version: 2, gone: true }), "jma"));
+  m.applyEvent(ev(14, "issue.updated", hubIssue(4, { version: 2, fields: { title: "older" } }), "jma"));
+  // The body was read before 11..13 happened, but after 14 and a later edit of #4.
+  m.applySnapshot([hubIssue(1, { version: 2 }), hubIssue(2), hubIssue(4, { version: 3, fields: { title: "newest" } })], META, 10);
+  expect(m.issue("1").fields.title).toBe("new");
+  expect(m.issue("9")).not.toBeNull();
+  expect(m.issue("2")).toBeNull();
+  expect(m.issue("4").fields.title).toBe("newest");
+  expect(m.seq).toBe(14);
+  // The buffer ends with the snapshot: a later snapshot doesn't replay these again.
+  m.beginSnapshot(20);
+  m.applySnapshot([hubIssue(1, { version: 1 })], META, 20);
+  expect(m.issue("1").fields.title).toBe("Issue 1");
+  expect(m.issue("9")).toBeNull();
+  expect(m.seq).toBe(20);
+});
+
+test("a snapshot that fails to load drops its buffer", () => {
+  const m = createModel({ me: "tiago" });
+  m.beginSnapshot(5);
+  m.applyEvent(ev(6, "issue.created", hubIssue(1), "jma"));
+  m.cancelSnapshot();
+  m.applySnapshot([], META, 6);
+  expect(m.issue("1")).toBeNull();
+});

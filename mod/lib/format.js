@@ -104,3 +104,8 @@ export function errorRetry(err, _now) {
 export function githubLink(url) {
   return typeof url === "string" && url.startsWith("https://github.com/") && url.length > "https://github.com/".length ? url : null;
 }
+
+/** The URL when it is an http(s) link with a host, else null: markdown links and image chips hand it to `open`, which would otherwise launch apps, files, shares or treat "-R" as an option. */
+export function webLink(url) {
+  return typeof url === "string" && /^https?:\/\/[^\s/?#]+[^\s]*$/i.test(url) ? url : null;
+}

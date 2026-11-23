@@ -181,8 +181,10 @@ export function fetchDue({ now, fetchedAt, lastTryAt, running, enabled }) {
   return !!enabled && !running && old(fetchedAt, now) && old(lastTryAt, now);
 }
 
-/** The fetch of the base's remote branch, never prompting; null for a base that is not remote-tracking. */
-export function fetchArgv(main, base) {
+/** The fetch of the base's remote branch, never prompting; null for a base that is not remote-tracking. `sshCommand` is
+ *  the repo's core.sshCommand (null when unset): BatchMode is added to it through -c, not GIT_SSH_COMMAND, which would
+ *  override it (and a user's own GIT_SSH_COMMAND). */
+export function fetchArgv(main, base, sshCommand = null) {
   const b = String(base ?? "");
   const slash = b.indexOf("/");
   if (slash <= 0 || slash === b.length - 1) return null;
@@ -190,7 +192,7 @@ export function fetchArgv(main, base) {
   return {
     command: "env",
     // No prompt of any kind: git's own, Git Credential Manager's, ssh's. No submodule fetches, no maintenance.
-    args: ["GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_SSH_COMMAND=ssh -o BatchMode=yes", "git", "-C", main, "fetch", "--quiet", "--no-tags", "--no-auto-maintenance", "--no-recurse-submodules", remote, branch],
+    args: ["GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "git", "-c", `core.sshCommand=${String(sshCommand ?? "").trim() || "ssh"} -o BatchMode=yes`, "-C", main, "fetch", "--quiet", "--no-tags", "--no-auto-maintenance", "--no-recurse-submodules", remote, branch],
   };
 }
 
@@ -220,14 +222,22 @@ const maxOf = (...xs) => { const v = xs.filter((x) => Number.isFinite(x)); retur
 /**
  * The snapshot this copy publishes: its read, with the newest fetch-try time any copy has recorded (never an older
  * one) and the fetch outcome: mine.fetchFailed when this copy just fetched, else the shared failure, which clears once
- * FETCH_HEAD is newer than the last try (someone fetched since).
+ * FETCH_HEAD is from the last try's second or later (someone fetched since; stat gives whole seconds, tries are ms).
  */
 export function localValue(snapshot, prev, mine = {}) {
   const p = prev?.snapshot ?? null;
   const fetchTryAt = maxOf(snapshot.fetchTryAt, p?.fetchTryAt, mine.tryAt);
   const failed = typeof mine.fetchFailed === "boolean" ? mine.fetchFailed
-    : !!(p?.fetchFailed && fetchTryAt != null && !(snapshot.fetchedAt != null && snapshot.fetchedAt >= fetchTryAt));
+    : !!(p?.fetchFailed && fetchTryAt != null && !(snapshot.fetchedAt != null && snapshot.fetchedAt >= Math.floor(fetchTryAt / 1000) * 1000));
   return { ...snapshot, fetchTryAt, fetchFailed: failed };
+}
+
+/** Right before its fetch runs: does this copy still fetch? Not when another copy that passed localNext at the same
+ *  moment published a later try (localValue keeps the newest, so that one sees its own and goes ahead). Needs no
+ *  read-your-own-write: an older shared value means go. */
+export function fetchStillMine(prev, tryAt) {
+  const t = prev?.snapshot?.fetchTryAt;
+  return !(Number.isFinite(t) && t > tryAt);
 }
 
 const body = (s) => { if (!s) return null; const { at, ...rest } = s; return JSON.stringify(rest); };
@@ -263,3 +273,9 @@ export function localNext({ now, prev, mine = {}, snapshot = null, enabled = fal
 export const CHECKOUT_MS = 300000;
 export function checkoutCache(folder, now) { return folder ? { folder, at: now } : null; }
 export function cachedCheckout(cache, now) { return cache && now - cache.at < CHECKOUT_MS ? cache.folder : null; }
+/** The cache after a read of its folder: the main worktree in place of a linked one (which can be removed under it),
+ *  and nothing when the read failed, so the next read looks for the checkout again instead of for up to 5 min. */
+export function checkoutAfterRead(cache, snap) {
+  if (!cache || !snap) return null;
+  return typeof snap.main === "string" && snap.main ? { ...cache, folder: snap.main } : cache;
+}

@@ -12,6 +12,7 @@ export const ARGV = {
   count: (main, base, branch) => ["-C", main, "rev-list", "--left-right", "--count", `${base}...${branch}`],
   status: (path) => ["-C", path, "--no-optional-locks", "status", "--porcelain=v1", "--untracked-files=all"],
   numstat: (path) => ["-C", path, "--no-optional-locks", "diff", "--numstat", "HEAD"],
+  sshCommand: (main) => ["-C", main, "config", "--get", "core.sshCommand"],
 };
 
 /** stdout of a successful call, or null (non-zero exit, a throw, or junk). */
@@ -79,10 +80,12 @@ export async function readLocal(run, main, base, numbers, { now }) {
   } catch { return null; }
 }
 
-/** Fetches the base's remote branch with a 20 s timeout; never throws. */
-export async function fetchBase(run, main, base) {
-  const argv = fetchArgv(main, base);
-  if (!argv) return { ok: false };
+/** Fetches the base's remote branch with a 20 s timeout, through the repo's own core.sshCommand; never throws.
+ *  `proceed()`, asked right before the fetch, can still call it off ({ skipped: true }). */
+export async function fetchBase(run, main, base, { proceed } = {}) {
+  if (!fetchArgv(main, base)) return { ok: false };
+  const argv = fetchArgv(main, base, await out(run, "git", ARGV.sshCommand(main)));
+  if (proceed && !proceed()) return { ok: false, skipped: true };
   try {
     const r = await run(argv.command, argv.args, { timeout: FETCH_TIMEOUT_MS });
     return { ok: !!r && r.code === 0 };
