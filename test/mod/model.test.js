@@ -216,3 +216,12 @@ test("a live Priority change re-sorts", () => {
   m.applyEvent(ev(1, "issue.updated", hubIssue(2, { fields: { Priority: "P0" } }), "jma"));
   expect(m.sections({}, parseSort("priority:asc"))[0].issues.map((i) => i.id)).toEqual(["2", "1"]);
 });
+
+test("sections sort by local: files, then ahead, an issue without a branch last", async () => {
+  const { parseSort } = await import("../../mod/lib/sort.js");
+  const st = { fields: { Status: "Ready" } };
+  const { m } = model([hubIssue(1, st), hubIssue(2, st), hubIssue(3, st), hubIssue(4, st)]);
+  const loc = { 1: { files: 3, ahead: 1 }, 2: { files: 3, ahead: 4 }, 3: null, 4: { files: 0, ahead: 2 } };
+  const ready = m.sections({}, parseSort("local:desc"), { local: (i) => loc[i.id] }).find((s) => s.status === "Ready");
+  expect(ready.issues.map((i) => i.id)).toEqual(["2", "1", "4", "3"]);
+});

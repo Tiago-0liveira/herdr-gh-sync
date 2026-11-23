@@ -75,7 +75,8 @@ export function createModel({ me = null, owner = me, now = () => Date.now() } = 
 
     matches: (issue, f) => matchesFilters(issue, f),
 
-    sections(f = {}, sort = BOARD_SORT) {
+    /** ctx: { local?(issue) → Local | null } for the Local sort (the same per-render lookup the Table uses). */
+    sections(f = {}, sort = BOARD_SORT, ctx = {}) {
       const opts = m.statusOptions();
       const out = opts.map((o) => ({ status: o.name, color: o.color, count: 0, issues: [] }));
       const by = new Map(out.map((s) => [s.status, s]));
@@ -88,7 +89,7 @@ export function createModel({ me = null, owner = me, now = () => Date.now() } = 
         s.count++;
       }
       if (none) out.push(none);
-      for (const s of out) if (s.status !== DONE) s.issues = sortIssues(s.issues, sort, meta, { progress: m.progress });
+      for (const s of out) if (s.status !== DONE) s.issues = sortIssues(s.issues, sort, meta, { progress: m.progress, local: ctx.local });
       return out;
     },
 

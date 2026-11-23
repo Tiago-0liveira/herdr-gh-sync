@@ -663,7 +663,7 @@ class Pane extends View {
 
   /** The sections as shown: Needs you first when on ("section": its own section; "top": first within each column). */
   sectionsNow(mode, runs = this.runsNow()) {
-    const secs = this.model.sections(this.filters ?? {}, this.sortNow());
+    const secs = this.model.sections(this.filters ?? {}, this.sortNow(), { local: runs.localOf });
     return runs.prefs.needsFirst ? needsYouFirst(secs, runs.blocked, mode) : secs;
   }
 
