@@ -209,7 +209,7 @@ function lifted(s, c, d) {
 }
 
 /**
- * tv: tableView(); o: { width, height, onOpen(key, e, cx), onFold(row, cx), onPick(key, field, e, cx), onMenu, onNew, syncTip(row), reviews?(key) → chips, rowHot, onRowHot(key, cx), onStart?(key, e, cx),
+ * tv: tableView(); o: { width, height, onOpen(key, e, cx), onFold(row, cx), onPick(key, field, e, cx), onMenu, onNew, syncTip(row), reviews?(key) → chips, rowHot, onRowHot(key, on, cx), onStart?(key, e, cx),
  * onGithub?(key, "issue" | "pr", cx), onAgents?(key, e, cx), agentsTip?(row), localTip?(row), prTip?(row), headTip?(columnId),
  * drag, hot, onHot(id, cx), onHeadDown(kind, id, e, cx), onDragMove(e, cx), onDragUp(e, cx), onDragCancel(cx) }.
  * The move and up events carry `bounds` of the content, so boardtab.js turns them into content x (e.position.x - e.bounds.x).
@@ -225,7 +225,7 @@ export function table(s, tv, o) {
     let row = h_flex().id(`tb-row-${r.key}`).h(ROW_H).flex_none().w_full().border_b(1).border_color(s.r.divider).cursor_pointer()
       .when(Boolean(fill), (x) => x.bg(fill)).hover((x) => x.bg(r.selected ? s.r.selectedBg : s.r.rowHover))
       .on_click((e, cx) => o.onOpen(r.key, e, cx))
-      .on_hover((on, cx) => o.onRowHot?.(on ? r.key : null, cx))
+      .on_hover((on, cx) => o.onRowHot?.(r.key, on, cx))
       .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); o.onMenu?.(r.key, e, cx); });
     return row.children(cols.map((c, n) => {
       let el = cell(s, c, n === lastI).children(bodyCell(s, c, r, o));

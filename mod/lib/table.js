@@ -129,3 +129,8 @@ export function agentBarWidth(col, hasIcons) {
   if (col.mode === "compact") return Math.max(12, Math.min(36, col.width - 20 - AGENT_COUNT_W - 6));
   return hasIcons ? 48 : 66;
 }
+
+/** The hovered row after an enter or a leave; a leave from a row that isn't the hot one (its enter came later) is ignored. */
+export function hotAfter(current, key, on) {
+  return on ? key : current === key ? null : current;
+}

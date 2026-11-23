@@ -3,7 +3,7 @@
 // Mixed into the Pane class; the decisions are in ./lib/board-tab.js and ./lib/layout.js.
 import { settings, shared, setShared, layout, checking } from "herdr";
 import { boardBody, boardHeaderView, boardHeadsUpdate, titleBarShown, HEADS_KEY } from "./lib/board-tab.js";
-import { tableView, tableKey, toggleFold, boardViewOf, nextBoardView } from "./lib/table.js";
+import { tableView, tableKey, toggleFold, boardViewOf, nextBoardView, hotAfter } from "./lib/table.js";
 import { syncTooltip } from "./lib/format.js";
 import { localTooltip, baseTip } from "./lib/local.js";
 import { prTooltip } from "./lib/pr.js";
@@ -92,7 +92,7 @@ export const boardTab = {
       onPick: (id, field, e, cx) => { const i = this.model.issue(id); if (i) this.editField?.(i, field, false, cx); },
       onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx), onNew: (e, cx) => this.newIssue?.(null, cx),
       reviews: (id) => { const i = this.model.issue(id); return i ? runs.reviewsOf(i) : []; },
-      rowHot: this.rowHot ?? null, onRowHot: (id, cx) => { if (this.rowHot !== id) { this.rowHot = id; cx.notify(); } },
+      rowHot: this.rowHot ?? null, onRowHot: (id, on, cx) => { const next = hotAfter(this.rowHot ?? null, id, on); if (next !== (this.rowHot ?? null)) { this.rowHot = next; cx.notify(); } },
       onStart: (id, e, cx) => this.startAgent?.(id, e, cx), onChip: (chip, e, cx) => this.openChip?.(chip, cx),
       syncTip: (r) => { const i = this.model.issue(r.key); return i ? syncTooltip(i, this.now, this.model.sync?.nextCycleAt) : ""; },
       onGithub: (id, kind, cx) => { void this.openOnGithub?.(this.model.issue(id), kind); },

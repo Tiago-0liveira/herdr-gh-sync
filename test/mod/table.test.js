@@ -259,3 +259,11 @@ test("the compact Agent cell's bar fits its 88 px with the count", async () => {
   expect(agentBarWidth({ width: 240, mode: "full" }, true)).toBe(48);
   expect(agentBarWidth({ width: 240, mode: "full" }, false)).toBe(66);
 });
+
+test("hover: a leave counts only for the hot row", async () => {
+  const { hotAfter } = await import("../../mod/lib/table.js");
+  expect(hotAfter(null, "1", true)).toBe("1");
+  expect(hotAfter("1", "2", true)).toBe("2"); // the next row's enter
+  expect(hotAfter("2", "1", false)).toBe("2"); // then the old row's leave: ignored
+  expect(hotAfter("2", "2", false)).toBeNull();
+});
