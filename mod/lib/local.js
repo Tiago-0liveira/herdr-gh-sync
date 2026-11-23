@@ -181,8 +181,10 @@ export function fetchDue({ now, fetchedAt, lastTryAt, running, enabled }) {
   return !!enabled && !running && old(fetchedAt, now) && old(lastTryAt, now);
 }
 
-/** The fetch of the base's remote branch, never prompting; null for a base that is not remote-tracking. */
-export function fetchArgv(main, base) {
+/** The fetch of the base's remote branch, never prompting; null for a base that is not remote-tracking. `sshCommand` is
+ *  the repo's core.sshCommand (null when unset): BatchMode is added to it through -c, not GIT_SSH_COMMAND, which would
+ *  override it (and a user's own GIT_SSH_COMMAND). */
+export function fetchArgv(main, base, sshCommand = null) {
   const b = String(base ?? "");
   const slash = b.indexOf("/");
   if (slash <= 0 || slash === b.length - 1) return null;
@@ -190,7 +192,7 @@ export function fetchArgv(main, base) {
   return {
     command: "env",
     // No prompt of any kind: git's own, Git Credential Manager's, ssh's. No submodule fetches, no maintenance.
-    args: ["GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "GIT_SSH_COMMAND=ssh -o BatchMode=yes", "git", "-C", main, "fetch", "--quiet", "--no-tags", "--no-auto-maintenance", "--no-recurse-submodules", remote, branch],
+    args: ["GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never", "git", "-c", `core.sshCommand=${String(sshCommand ?? "").trim() || "ssh"} -o BatchMode=yes`, "-C", main, "fetch", "--quiet", "--no-tags", "--no-auto-maintenance", "--no-recurse-submodules", remote, branch],
   };
 }
 
