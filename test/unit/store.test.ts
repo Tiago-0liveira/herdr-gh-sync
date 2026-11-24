@@ -312,3 +312,35 @@ test("prsWithoutIds lists the node ids of live issues with an open PR saved with
   s.setPrs(local.id, [{ number: 5, url: "u", title: "t", state: "OPEN" }]);
   expect(s.prsWithoutIds()).toEqual(["I_12"]);
 });
+
+// ---------------------------------------------------------------- assignee scope (assigned-only sync, 24 Nov)
+
+test("scope() resolves \"me\" to the hub login, and to nothing while the login is unknown", () => {
+  const s = new Store(":memory:");
+  expect(s.scope()).toBeNull();
+  s.meta.set("assignees", "me");
+  expect(s.scope()).toEqual([]);
+  s.meta.set("hubLogin", "Tiago-0liveira");
+  expect(s.scope()).toEqual(["Tiago-0liveira"]);
+  s.meta.set("assignees", JSON.stringify(["a", "b"]));
+  expect(s.scope()).toEqual(["a", "b"]);
+});
+
+test("worthReading: in scope, unknown assignees, or held and visible", () => {
+  const s = new Store(":memory:");
+  s.meta.set("hubLogin", "me"); s.meta.set("assignees", "me");
+  s.upsertFromGitHub(ghIssue(1, { assignees: ["alex"] }), { asBase: true }); // held, hidden
+  s.upsertFromGitHub(ghIssue(2, { assignees: ["me"] }), { asBase: true }); // held, visible
+  s.upsertFromGitHub(ghIssue(3, { assignees: ["alex"] }), { asBase: true }); // held, claimed
+  s.claim("3", { worker: "mbp/claude-1", owner: "me", since: "2026-11-24T10:00:00Z", host: null, terminal: null });
+  const node = (n: number) => s.getIssue(String(n))!.nodeId!;
+  expect(s.worthReading("I_new1", ["me"])).toBe(true);
+  expect(s.worthReading("I_new2", ["alex"])).toBe(false);
+  expect(s.worthReading("I_new3", [])).toBe(false);
+  expect(s.worthReading("I_new4", null)).toBe(true);
+  expect(s.worthReading(node(2), ["alex"])).toBe(true); // was mine: read once so the unassign lands
+  expect(s.worthReading(node(1), ["alex"])).toBe(false); // hidden and still someone else's
+  expect(s.worthReading(node(3), ["alex"])).toBe(true); // claimed stays until stop
+  s.meta.set("assignees", null);
+  expect(s.worthReading("I_new2", ["alex"])).toBe(true);
+});

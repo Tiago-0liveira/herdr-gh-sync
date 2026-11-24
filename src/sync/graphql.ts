@@ -1,4 +1,4 @@
-import type { GitHubClient, ItemRef, RateLimit, RepoMeta } from "./github.ts";
+import type { GitHubClient, ItemRef, RateLimit, RepoMeta, SearchHit } from "./github.ts";
 import type { FieldMap, FieldName, GhComment, GhIssue, GhPr, Json, Link, PrChecks, ProjectFieldDef } from "../shared/types.ts";
 import { PROJECT_FIELDS } from "../shared/types.ts";
 import { GitHubError } from "../shared/errors.ts";
@@ -111,14 +111,14 @@ export class GraphQLGitHub implements GitHubClient {
     const d = await this.gql(Q.Items, { project: this.o.projectId, query: opts.query ?? null, after: opts.after ?? null });
     const conn = d.node.items;
     const items: ItemRef[] = conn.nodes.filter((n: any) => n?.content?.__typename === "Issue")
-      .map((n: any) => ({ itemId: n.id, issueNodeId: n.content.id, updatedAt: maxIso(n.updatedAt, n.content.updatedAt) }));
+      .map((n: any) => ({ itemId: n.id, issueNodeId: n.content.id, updatedAt: maxIso(n.updatedAt, n.content.updatedAt), assignees: logins(n.content.assignees) }));
     return { items, endCursor: conn.pageInfo.hasNextPage ? conn.pageInfo.endCursor : null };
   }
 
-  async searchIssues(sinceIso: string, after?: string | null): Promise<{ nodeIds: string[]; endCursor: string | null }> {
+  async searchIssues(sinceIso: string, after?: string | null): Promise<{ items: SearchHit[]; endCursor: string | null }> {
     const d = await this.gql(Q.Search, { query: `repo:${this.o.repo} is:issue updated:>=${sinceIso}`, after: after ?? null });
     const conn = d.search;
-    return { nodeIds: conn.nodes.filter((n: any) => n?.id).map((n: any) => n.id), endCursor: conn.pageInfo.hasNextPage ? conn.pageInfo.endCursor : null };
+    return { items: conn.nodes.filter((n: any) => n?.id).map((n: any) => ({ nodeId: n.id, assignees: logins(n.assignees) })), endCursor: conn.pageInfo.hasNextPage ? conn.pageInfo.endCursor : null };
   }
 
   async issueDetails(nodeIds: string[]): Promise<GhIssue[]> {
@@ -311,3 +311,7 @@ function parseComment(c: any): GhComment {
   return { id: c.databaseId, nodeId: c.id, author: c.author?.login ?? "ghost", body: c.body ?? "", createdAt: c.createdAt, updatedAt: c.updatedAt };
 }
 function maxIso(a: string, b: string | undefined): string { return !b || a > b ? a : b; }
+/** An `assignees { nodes { login } }` selection → logins; a missing selection → null (unknown). */
+function logins(conn: { nodes?: ({ login?: string } | null)[] } | undefined): string[] | null {
+  return conn?.nodes ? conn.nodes.flatMap((n) => (n?.login ? [n.login] : [])) : null;
+}

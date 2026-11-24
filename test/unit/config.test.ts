@@ -22,7 +22,7 @@ test("loadHubConfig fills defaults", () => {
   writeFileSync(p, JSON.stringify({ repo: "Tiago-0liveira/herdr-gh-sync-sandbox", repoId: "R_kgDOV0Sneg", projectId: "PVT_kwHOAMdnz84BsVcV" }));
   expect(loadHubConfig(p, "/home/x")).toEqual({
     repo: "Tiago-0liveira/herdr-gh-sync-sandbox", repoId: "R_kgDOV0Sneg", projectId: "PVT_kwHOAMdnz84BsVcV",
-    port: 7417, dbPath: "/home/x/.local/share/herdr-gh-sync/hub.sqlite", intervalMs: 300000, assignees: null, steps: null,
+    port: 7417, dbPath: "/home/x/.local/share/herdr-gh-sync/hub.sqlite", intervalMs: 300000, assignees: "me", steps: null,
   });
 });
 
@@ -38,9 +38,10 @@ test("loadHubConfig reads assignees and steps and refuses malformed ones", () =>
   const base = { repo: "a/b", repoId: "R", projectId: "P" };
   const load = (extra: object) => { writeFileSync(p, JSON.stringify({ ...base, ...extra })); return loadHubConfig(p, "/home/x"); };
   expect(load({ assignees: ["Tiago-0liveira"] }).assignees).toEqual(["Tiago-0liveira"]);
-  expect(load({ assignees: [] }).assignees).toBeNull();
+  expect(load({ assignees: "all" }).assignees).toBe("all");
+  expect(() => load({ assignees: [] })).toThrow(/"all"/);
   const none = load({});
-  expect(none.assignees).toBeNull(); expect(none.steps).toBeNull();
+  expect(none.assignees).toBe("me"); expect(none.steps).toBeNull();
   expect(load({ steps: [{ id: "plan", label: "Plan" }] }).steps).toEqual([{ id: "plan", label: "Plan" }]);
   expect(() => load({ assignees: "x" })).toThrow(ValidationError);
   expect(() => load({ steps: [{ id: "Bad Id", label: "x" }] })).toThrow(ValidationError);

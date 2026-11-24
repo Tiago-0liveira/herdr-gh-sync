@@ -2,6 +2,8 @@
 // recorded fixtures are keyed by (test/fixtures/github/<OperationName>.json).
 
 const RATE = "rateLimit { cost remaining limit resetAt }";
+/** On the two list reads, so the hub can skip the details of issues outside its assignee scope (GitHub allows 10). */
+const ASSIGNEES = "assignees(first: 20) { nodes { login } }";
 
 /** What the hub reads per linked PR: state, draft, review and checks (checked against GitHub on 23 Nov). */
 export const PR_FIELDS = `id number url title author { login } state isDraft reviewDecision headRefName headRefOid
@@ -64,10 +66,10 @@ export const Q = {
   Items: `query Items($project: ID!, $query: String, $after: String) { ${RATE}
   node(id: $project) { ... on ProjectV2 {
     items(first: 100, after: $after, query: $query) { pageInfo { hasNextPage endCursor }
-      nodes { id updatedAt isArchived content { __typename ... on Issue { id updatedAt } } } } } } }`,
+      nodes { id updatedAt isArchived content { __typename ... on Issue { id updatedAt ${ASSIGNEES} } } } } } } }`,
   Search: `query Search($query: String!, $after: String) { ${RATE}
   search(type: ISSUE, first: 50, after: $after, query: $query) { pageInfo { hasNextPage endCursor }
-    nodes { ... on Issue { id number updatedAt } } } }`,
+    nodes { ... on Issue { id number updatedAt ${ASSIGNEES} } } } }`,
   Details: `query Details($ids: [ID!]!) { ${RATE} nodes(ids: $ids) { ... on Issue { ...HubIssue } } }
 ${ISSUE_FRAGMENT}`,
   PullStatus: `query PullStatus($ids: [ID!]!) { ${RATE} nodes(ids: $ids) { ... on PullRequest { ${PR_FIELDS} } } }`,

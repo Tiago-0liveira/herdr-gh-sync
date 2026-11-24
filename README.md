@@ -90,8 +90,18 @@ Create `~/.config/herdr-gh-sync/hub.json`:
 | `port` | no | `7417` | The port the hub listens on. It listens on `127.0.0.1` only. |
 | `intervalMs` | no | `300000` | The time between sync cycles (5 minutes). |
 | `dbPath` | no | `~/.local/share/herdr-gh-sync/hub.sqlite` | The store. A nightly backup goes in `backups/` next to it. |
-| `assignees` | no | everything | A list of GitHub logins. The hub mirrors only issues assigned to them, and a claimed issue stays until `hgs stop`. |
+| `assignees` | no | `"me"` | Whose issues the hub fetches. By default it fetches only the issues assigned to the GitHub login it runs as (the `gh` user on this computer). A list of logins fetches theirs instead, and `"all"` fetches the whole board. An empty list is refused. See [Assigned-only sync](#assigned-only-sync). |
 | `steps` | no | 11 built-in steps | A list of `{ "id", "label" }` pairs that replaces the progress steps agents report with `hgs step`. Each id must match `^[a-z][a-z0-9-]{0,20}$`. |
+
+#### Assigned-only sync
+
+The hub only fetches the issues you work on: by default, those assigned to the GitHub login it runs as.
+- **The cheap list reads still cover the whole board.** Each cycle lists the Project's changed items and the repo's recently changed issues. Both lists now carry each issue's assignees.
+- **Only issues in the scope get the expensive details read** (body, comments, fields, links, PRs, checks). Other people's issues are never fetched or stored, and the pane doesn't show them.
+- **Unassigned issues leave cleanly.** An issue already in your copy is read once more after it changes, so the hub learns it was unassigned and hides it. A claimed issue (`hgs start`) stays until `hgs stop`.
+- **Links to other people's issues** (parent, sub-issues, blocked by, relates to) show as `#number` only.
+- **The scope shows in the log.** The hub's `serving` and `init` log lines name it.
+- **With a bot token, name the logins.** A bot account's own login is rarely assigned to anything.
 
 **GitHub token.** The hub takes `GH_TOKEN` from the environment, or reads `~/.config/herdr-gh-sync/gh-token` (mode 600). While testing, `scripts/run-hub.sh` sets `GH_TOKEN` from `gh auth token`, so you don't need a token file. Later a bot account's token takes over.
 

@@ -86,6 +86,7 @@ export async function runCycle(deps: CycleDeps, opts: { force?: boolean; dryRun?
       for (const it of page.items) {
         const known = store.findByNode(it.issueNodeId);
         if (known && store.seenAt(known.id) === it.updatedAt && !store.isGone(known.id)) continue;
+        if (!store.worthReading(it.issueNodeId, it.assignees)) continue; // someone else's: no details read
         want.add(it.issueNodeId);
         seen.set(it.issueNodeId, it.updatedAt);
       }
@@ -98,7 +99,7 @@ export async function runCycle(deps: CycleDeps, opts: { force?: boolean; dryRun?
       let sAfter: string | null = null;
       do {
         const page = await gh.searchIssues(searchSince(lastSearch), sAfter);
-        for (const n of page.nodeIds) want.add(n);
+        for (const h of page.items) if (store.worthReading(h.nodeId, h.assignees)) want.add(h.nodeId);
         sAfter = page.endCursor;
       } while (sAfter);
     }

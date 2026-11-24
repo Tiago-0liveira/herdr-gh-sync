@@ -54,16 +54,23 @@ export function noteUnlistedLabels(store: Store, snaps: GhIssue[]) {
 }
 const unlistedLabels = (store: Store): string[] => JSON.parse(store.meta.get("labelsUnlisted") ?? "[]");
 
-/** Reads every Project item page, then details (pages of 10) and comments past 100. Writes nothing to GitHub but the two text fields. */
-export async function readAll(gh: GitHubClient): Promise<{ snaps: GhIssue[]; seen: Map<string, string> }> {
+/**
+ * Reads every Project item page, then details (pages of 10) and comments past 100 of the items `want` accepts
+ * (default: all). `seen` holds every item on the board, read or not. Writes nothing to GitHub.
+ */
+export async function readAll(gh: GitHubClient, want: (nodeId: string, assignees: string[] | null) => boolean = () => true): Promise<{ snaps: GhIssue[]; seen: Map<string, string> }> {
   const seen = new Map<string, string>();
+  const read: string[] = [];
   let after: string | null = null;
   do {
     const page = await gh.listItems({ after });
-    for (const it of page.items) seen.set(it.issueNodeId, it.updatedAt);
+    for (const it of page.items) {
+      seen.set(it.issueNodeId, it.updatedAt);
+      if (want(it.issueNodeId, it.assignees)) read.push(it.issueNodeId);
+    }
     after = page.endCursor;
   } while (after);
-  const snaps = seen.size ? await gh.issueDetails([...seen.keys()]) : [];
+  const snaps = read.length ? await gh.issueDetails(read) : [];
   for (const s of snaps) {
     while (s.commentsEndCursor) {
       const more = await gh.moreComments(s.nodeId, s.commentsEndCursor);
@@ -79,7 +86,7 @@ export async function initHub(deps: { store: Store; gh: GitHubClient; repo?: str
   const startedAt = store.now().toISOString();
   store.meta.set("hubLogin", await gh.viewerLogin());
   const createdFields = await refreshBoardMeta(store, gh, { createMissing: true });
-  const { snaps, seen } = await readAll(gh);
+  const { snaps, seen } = await readAll(gh, (n, a) => store.worthReading(n, a));
   const links = new Set<string>();
   let comments = 0, imported = 0;
   store.tx(() => {

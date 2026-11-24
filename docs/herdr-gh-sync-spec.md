@@ -14,7 +14,7 @@ Test setup, decided 19 Nov: a private sandbox repo and Project under the author'
 
 **Goals**
 
-- The hub holds every issue on the Project, with all fields, comments and links. On the team's production board that is about a thousand issues.
+- The hub holds the Project's issues assigned to its scope, with all fields, comments and links. The scope defaults to the hub's own GitHub login (`hub.json` `assignees`; `"all"` holds every issue). On the team's production board, every issue would be about a thousand (assigned-only sync, 24 Nov: `docs/superpowers/plans/2026-11-24-assigned-only-sync.md`).
 - People and agents do every issue action through the hub: list, read, create, edit, move status, assign, label, comment and link.
 - A change made in the hub shows in every connected client at once. It reaches GitHub within one cycle (5 minutes plus run time).
 - A change made on github.com reaches the hub within one cycle, so the website keeps working for anyone who still uses it.

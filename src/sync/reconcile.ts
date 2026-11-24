@@ -20,8 +20,8 @@ export async function reconcile(deps: ReconcileDeps, opts: { force?: boolean } =
     if (issue) deps.events.publish(type, { issue: store.view(issue) as unknown as Json, by: null });
   };
   await refreshBoardMeta(store, gh, { createMissing: false });
-  const { snaps, seen } = await readAll(gh);
-  const onBoard = new Set(snaps.map((s) => s.nodeId));
+  const { snaps, seen } = await readAll(gh, (n, a) => store.worthReading(n, a));
+  const onBoard = new Set(seen.keys()); // every item, read or not: a skipped issue is still on the board
 
   // Who left the board, and why.
   const missing = store.allIssueIds().map((id) => store.getIssue(id)!).filter((i) => i.nodeId && !i.gone && !onBoard.has(i.nodeId));

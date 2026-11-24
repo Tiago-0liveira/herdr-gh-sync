@@ -59,3 +59,17 @@ test("init saves board metadata, the hub login and the pull marks", async () => 
   expect(store.meta.get("lastItemsPull")).not.toBeNull();
   expect(store.seenAt("1")).toBe(gh.issue(1).updatedAt);
 });
+
+test("with a scope, init reads details only of the scope's issues", async () => {
+  const { store, gh } = setup();
+  store.meta.set("assignees", "me"); // hubLogin comes from viewerLogin inside initHub
+  const me = await gh.viewerLogin();
+  const others = gh.allIssues().filter((i) => !i.assignees.includes(me)).slice(0, 2).map((i) => i.number);
+  for (const n of others) gh.editOnGitHub(n, { assignees: [me] });
+  const mine = gh.allIssues().filter((i) => i.assignees.includes(me)).map((i) => i.nodeId).sort();
+  expect(mine.length).toBeLessThan(gh.allIssues().length); // the seed has issues of others to skip
+  gh.calls = [];
+  const r = await initHub({ store, gh });
+  expect(gh.calls.filter((x) => x.op === "issueDetails").flatMap((x) => x.args as string[]).sort()).toEqual(mine);
+  expect(r.issues).toBe(mine.length);
+});

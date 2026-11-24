@@ -47,3 +47,60 @@ test("POST /issues refuses an issue that would be born outside the scope unless 
 test("GET /meta lists the steps", async () => {
   const h = makeHub(); expect((await h.call("GET", "/meta", h.tokens.read)).body.steps.map((s: any) => s.id)).toContain("verify");
 });
+
+// ---------------------------------------------------------------- assigned-only sync (24 Nov): details only for the scope
+
+const detailed = (c: { fake: { calls: { op: string; args: unknown }[] } }) =>
+  c.fake.calls.filter((x) => x.op === "issueDetails").flatMap((x) => x.args as string[]);
+const scoped = async () => { const c = await setupCycle(); c.store.meta.set("assignees", "me"); c.fake.calls = []; return c; };
+
+test("a cycle reads details only of new issues assigned to the hub login", async () => {
+  const c = await scoped();
+  const mine = c.fake.createOnGitHub("alex", "Mine", ""); c.fake.editOnGitHub(mine.number, { assignees: ["Tiago-0liveira"] });
+  const theirs = c.fake.createOnGitHub("alex", "Theirs", ""); c.fake.editOnGitHub(theirs.number, { assignees: ["alex"] });
+  const nobody = c.fake.createOnGitHub("alex", "Nobody's", "");
+  await c.run();
+  expect(detailed(c)).toEqual([mine.nodeId]);
+  expect(c.store.getIssue(String(mine.number))?.fields.title).toBe("Mine");
+  expect(c.store.getIssue(String(theirs.number))).toBeNull();
+  expect(c.store.getIssue(String(nobody.number))).toBeNull();
+});
+
+test("an unassigned issue is read once so it hides, then no longer while it stays someone else's", async () => {
+  const c = await scoped();
+  const n = c.fake.allIssues()[0]!.number, node = c.fake.issue(n).nodeId;
+  c.fake.editOnGitHub(n, { assignees: ["Tiago-0liveira"] }); await c.run();
+  c.fake.editOnGitHub(n, { assignees: ["alex"] }); c.fake.calls = []; await c.run();
+  expect(detailed(c)).toEqual([node]);
+  expect(c.store.listIssues().some((i) => i.number === n)).toBe(false);
+  c.fake.editOnGitHub(n, { title: "Alex renamed it" }); c.fake.calls = []; await c.run();
+  expect(detailed(c)).toEqual([]);
+});
+
+test("a comment on someone else's issue isn't read; one on mine is", async () => {
+  const c = await scoped();
+  const [a, b] = c.fake.allIssues().map((i) => i.number);
+  c.fake.editOnGitHub(a!, { assignees: ["Tiago-0liveira"] }); c.fake.editOnGitHub(b!, { assignees: ["alex"] });
+  await c.run(); c.fake.calls = [];
+  c.fake.commentOnGitHub(a!, "alex", "on mine"); c.fake.commentOnGitHub(b!, "alex", "on theirs");
+  await c.run();
+  expect(detailed(c)).toEqual([c.fake.issue(a!).nodeId]);
+});
+
+test("the open-PR refresh leaves out hidden issues", async () => {
+  const c = await scoped();
+  const n = c.fake.allIssues()[0]!.number;
+  const pr = { id: "PR_x", number: 90, url: `https://github.com/${c.fake.repo}/pull/90`, title: "x", author: "alex", state: "OPEN", isDraft: false, reviewDecision: null, headRefName: "x", headRefOid: "abc", reviews: [], checks: null } as any;
+  c.fake.setPrOnGitHub(n, pr); c.fake.editOnGitHub(n, { assignees: ["alex"] }); // hidden, holding an open PR
+  await c.run(); c.fake.calls = [];
+  await c.run();
+  expect(c.fake.calls.filter((x) => x.op === "pullStatus")).toEqual([]);
+});
+
+test("assignees \"all\" (no scope) still reads every new issue", async () => {
+  const c = await setupCycle(); c.fake.calls = [];
+  const a = c.fake.createOnGitHub("alex", "A", ""); c.fake.editOnGitHub(a.number, { assignees: ["alex"] });
+  const b = c.fake.createOnGitHub("alex", "B", "");
+  await c.run();
+  expect(detailed(c).sort()).toEqual([a.nodeId, b.nodeId].sort());
+});

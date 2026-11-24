@@ -57,3 +57,17 @@ test("reconcile catches a comment deleted on GitHub and a change the incremental
   expect(t.store.getIssue("2")!.fields.title).toBe("edited without a timestamp bump");
   expect(t.fake.mutations).toEqual([]);
 });
+
+test("with a scope, reconcile doesn't mark a skipped issue gone, but still sees one leave the board", async () => {
+  const t = await setupCycle();
+  t.store.meta.set("assignees", "me");
+  t.fake.editOnGitHub(1, { assignees: ["alex"] }); await t.run(); // held, now hidden
+  t.fake.editOnGitHub(2, { assignees: ["Tiago-0liveira"] }); await t.run();
+  t.fake.removeFromProject(2);
+  t.fake.calls = [];
+  const r = await rec(t);
+  expect(r.gone).toContain("2");
+  expect(t.store.getIssue("2")!.gone).toBe("removed from the Project");
+  expect(t.store.getIssue("1")!.gone).toBeUndefined();
+  expect(t.fake.calls.filter((x) => x.op === "issueDetails").flatMap((x) => x.args as string[])).not.toContain(t.fake.issue(1).nodeId);
+});

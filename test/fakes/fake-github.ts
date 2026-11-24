@@ -188,7 +188,7 @@ export class FakeGitHub implements GitHubClient {
     await this.call("listItems", opts as Json, 1, false);
     const since = /updated:>=(\d{4}-\d{2}-\d{2})/.exec(opts.query ?? "")?.[1];
     const all: ItemRef[] = [...this.issues.values()].filter((i) => i.itemId && (!since || i.updatedAt.slice(0, 10) >= since))
-      .sort((a, b) => a.number - b.number).map((i) => ({ itemId: i.itemId!, issueNodeId: i.nodeId, updatedAt: i.updatedAt }));
+      .sort((a, b) => a.number - b.number).map((i) => ({ itemId: i.itemId!, issueNodeId: i.nodeId, updatedAt: i.updatedAt, assignees: [...i.assignees] }));
     const start = opts.after ? Number(opts.after) : 0;
     const page = all.slice(start, start + 100);
     return { items: page, endCursor: start + 100 < all.length ? String(start + 100) : null };
@@ -198,7 +198,7 @@ export class FakeGitHub implements GitHubClient {
     await this.call("searchIssues", { sinceIso, after: after ?? null }, 1, false);
     const all = [...this.issues.values()].filter((i) => Date.parse(i.updatedAt) >= Date.parse(sinceIso)).sort((a, b) => a.number - b.number);
     const start = after ? Number(after) : 0;
-    return { nodeIds: all.slice(start, start + 50).map((i) => i.nodeId), endCursor: start + 50 < all.length ? String(start + 50) : null };
+    return { items: all.slice(start, start + 50).map((i) => ({ nodeId: i.nodeId, assignees: [...i.assignees] })), endCursor: start + 50 < all.length ? String(start + 50) : null };
   }
 
   async issueDetails(nodeIds: string[]): Promise<GhIssue[]> {

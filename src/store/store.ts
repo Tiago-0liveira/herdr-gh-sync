@@ -312,9 +312,26 @@ export class Store {
     const raw = this.meta.get("steps");
     return raw ? (JSON.parse(raw) as Step[]) : DEFAULT_STEPS;
   }
+  /**
+   * The assignee logins the hub reads, or null for the whole board. Meta "me" is the hub's own login; while that
+   * isn't known yet the scope is empty (nothing), never everything.
+   */
   scope(): string[] | null {
     const raw = this.meta.get("assignees");
-    return raw ? (JSON.parse(raw) as string[]) : null;
+    if (!raw) return null;
+    if (raw === "me") { const me = this.meta.get("hubLogin"); return me ? [me] : []; }
+    return JSON.parse(raw) as string[];
+  }
+  /** Words for logs and the gone reason: "Tiago-0liveira", "a, b" or "the whole board". */
+  scopeLabel(): string { const sc = this.scope(); return sc ? sc.join(", ") || "nobody (hub login unknown)" : "the whole board"; }
+  /**
+   * Whether a listed issue earns a details read: assigned in the scope, assignees unknown (never miss one), or
+   * held and visible, so an unassign or the end of a claim still reaches the hub.
+   */
+  worthReading(nodeId: string, assignees: string[] | null): boolean {
+    if (assignees === null || this.inScope(assignees)) return true;
+    const held = this.findByNode(nodeId);
+    return !!held && this.visible(held);
   }
   inScope(assignees: string[]): boolean {
     const sc = this.scope();
@@ -323,7 +340,7 @@ export class Store {
   visible(i: HubIssue): boolean { return this.inScope((i.fields.assignees as string[]) ?? []) || i.claim != null; }
   /** Out of scope means hidden, not gone: the presented copy says so, the stored column stays untouched. */
   view(i: HubIssue): HubIssue {
-    return !this.visible(i) && !i.gone ? { ...i, gone: "not assigned to " + this.scope()!.join(", ") } : i;
+    return !this.visible(i) && !i.gone ? { ...i, gone: "not assigned to " + this.scopeLabel() } : i;
   }
 
   claim(id: IssueId, c: Claim | null) {
@@ -552,7 +569,7 @@ export class Store {
     const out: { issue: IssueId; prs: GhPr[] }[] = [];
     for (const r of rows) {
       const prs = JSON.parse(r.prs) as GhPr[];
-      if (prs.some((x) => x.state === "OPEN" && x.id)) out.push({ issue: r.id, prs });
+      if (prs.some((x) => x.state === "OPEN" && x.id) && this.visible(this.build(this.mustRow(r.id)))) out.push({ issue: r.id, prs });
     }
     return out.sort((a, b) => byIdStr(a.issue, b.issue));
   }

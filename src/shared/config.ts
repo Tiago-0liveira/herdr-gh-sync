@@ -7,7 +7,9 @@ import type { LaunchConfig, Reviewer } from "./agent-runs.ts";
 import { ScopeError, ValidationError } from "./errors.ts";
 
 export interface ClientConfig { hubUrl?: string; token?: string; launch?: LaunchConfig; reviewers?: Reviewer[]; reviewPrompt?: string }
-export interface HubConfig { repo: string; repoId: string; projectId: string; port: number; dbPath: string; intervalMs: number; assignees: string[] | null; steps: Step[] | null }
+export interface HubConfig { repo: string; repoId: string; projectId: string; port: number; dbPath: string; intervalMs: number; assignees: AssigneeScope; steps: Step[] | null }
+/** Whose issues the hub reads: "me" (the hub's own GitHub login, the default), named logins, or "all" (the whole board). */
+export type AssigneeScope = "me" | "all" | string[];
 
 export const DEFAULT_PORT = 7417;
 export const DEFAULT_INTERVAL_MS = 300_000;
@@ -49,10 +51,12 @@ export function saveClientConfig(path: string, patch: ClientConfig): ClientConfi
 
 const STEP_ID = /^[a-z][a-z0-9-]{0,20}$/;
 
-function parseAssignees(v: unknown): string[] | null {
-  if (v === undefined) return null;
-  if (!Array.isArray(v) || !v.every((x) => typeof x === "string" && x !== "")) throw new ValidationError("hub.json assignees must be a list of GitHub logins", { field: "assignees" });
-  return v.length ? (v as string[]) : null; // an empty list means no scope
+function parseAssignees(v: unknown): AssigneeScope {
+  if (v === undefined) return "me";
+  if (v === "all") return "all";
+  if (Array.isArray(v) && !v.length) throw new ValidationError('hub.json assignees: an empty list is no longer allowed; use "all" for the whole board', { field: "assignees" });
+  if (!Array.isArray(v) || !v.every((x) => typeof x === "string" && x !== "")) throw new ValidationError('hub.json assignees must be a list of GitHub logins or "all"', { field: "assignees" });
+  return v as string[];
 }
 
 function parseSteps(v: unknown): Step[] | null {

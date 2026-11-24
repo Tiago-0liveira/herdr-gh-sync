@@ -34,7 +34,7 @@ function openStore(cfg: HubConfig): Store {
   if (cfg.dbPath !== ":memory:") mkdirSync(dirname(cfg.dbPath), { recursive: true });
   const store = new Store(cfg.dbPath);
   store.meta.set("repo", cfg.repo);
-  if (cfg.assignees) store.meta.set("assignees", JSON.stringify(cfg.assignees)); else store.meta.set("assignees", null);
+  store.meta.set("assignees", cfg.assignees === "all" ? null : cfg.assignees === "me" ? "me" : JSON.stringify(cfg.assignees));
   if (cfg.steps) store.meta.set("steps", JSON.stringify(cfg.steps)); else store.meta.set("steps", null);
   return store;
 }
@@ -69,7 +69,7 @@ async function main(argv: string[]): Promise<number> {
     const before = await gh.rateLimit();
     log({ msg: "rateLimit before", remaining: before.remaining });
     const r = await initHub({ store, gh, repo: cfg.repo });
-    log({ msg: "init", ...r, points: gh.pointsUsed() });
+    log({ msg: "init", ...r, scope: store.scopeLabel(), points: gh.pointsUsed() });
     return 0;
   }
   if (cmd === "sync" && sub === "run") {
@@ -92,7 +92,7 @@ async function main(argv: string[]): Promise<number> {
     const backupDir = cfg.dbPath === ":memory:" ? undefined : join(dirname(cfg.dbPath), "backups");
     const loop = new SyncLoop({ store, gh, events, clock: realClock, hubLogin: store.meta.get("hubLogin")!, intervalMs: cfg.intervalMs, log, backupDir });
     const server = startServer({ store, auth: new Auth(store), events, sync: loop, options: new StoreOptions(store), port: cfg.port });
-    log({ msg: "serving", url: server.url, repo: cfg.repo, intervalMs: cfg.intervalMs });
+    log({ msg: "serving", url: server.url, repo: cfg.repo, scope: store.scopeLabel(), intervalMs: cfg.intervalMs });
     loop.start();
     const stop = async () => { loop.stop(); await server.stop(); store.close(); process.exit(0); };
     process.on("SIGINT", stop);

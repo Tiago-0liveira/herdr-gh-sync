@@ -16,11 +16,11 @@ test("editOnGitHub bumps updatedAt so listItems and searchIssues return it", asy
   const clock = new FakeClock("2026-11-21T12:00:00Z");
   const gh = new FakeGitHub({ clock });
   expect((await gh.listItems({ query: "updated:>=2026-11-20" })).items).toHaveLength(0);
-  expect((await gh.searchIssues("2026-11-21T11:00:00Z")).nodeIds).toHaveLength(0);
+  expect((await gh.searchIssues("2026-11-21T11:00:00Z")).items).toHaveLength(0);
   gh.editOnGitHub(8, { title: "Renamed", Status: "Done" });
   const items = (await gh.listItems({ query: "updated:>=2026-11-20" })).items;
   expect(items.map((i) => i.issueNodeId)).toEqual([gh.issue(8).nodeId]);
-  expect((await gh.searchIssues("2026-11-21T11:00:00Z")).nodeIds).toEqual([gh.issue(8).nodeId]);
+  expect((await gh.searchIssues("2026-11-21T11:00:00Z")).items.map((i) => i.nodeId)).toEqual([gh.issue(8).nodeId]);
   const [d] = await gh.issueDetails([gh.issue(8).nodeId]);
   expect(d!.title).toBe("Renamed");
   expect(d!.projectFields.Status).toBe("Done");

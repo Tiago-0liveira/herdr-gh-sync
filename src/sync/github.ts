@@ -3,7 +3,9 @@ import type { FieldMap, FieldName, GhComment, GhIssue, GhPr, Json, Link, Project
 export type { GhComment, GhIssue, ProjectFieldDef };
 
 export interface RateLimit { remaining: number; limit: number; resetAt: string }
-export interface ItemRef { itemId: string; issueNodeId: string; updatedAt: string }
+/** `assignees` is null when the response didn't carry them (then the issue counts as in scope). */
+export interface ItemRef { itemId: string; issueNodeId: string; updatedAt: string; assignees: string[] | null }
+export interface SearchHit { nodeId: string; assignees: string[] | null }
 export interface RepoMeta { labels: RepoLabel[]; milestones: string[]; project: { title: string; number: number; url: string } }
 
 /**
@@ -18,7 +20,7 @@ export interface GitHubClient {
   assignableUsers(): Promise<string[]>;
   repoMeta(): Promise<RepoMeta>;
   listItems(opts: { query?: string; after?: string | null }): Promise<{ items: ItemRef[]; endCursor: string | null }>;
-  searchIssues(sinceIso: string, after?: string | null): Promise<{ nodeIds: string[]; endCursor: string | null }>;
+  searchIssues(sinceIso: string, after?: string | null): Promise<{ items: SearchHit[]; endCursor: string | null }>;
   issueDetails(nodeIds: string[]): Promise<GhIssue[]>;
   /** Re-reads PRs by node id (chunks of 50); unknown ids are left out. */
   pullStatus(ids: string[]): Promise<GhPr[]>;

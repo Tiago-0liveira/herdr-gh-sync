@@ -2,6 +2,7 @@ import { test, expect } from "bun:test";
 import { GraphQLGitHub } from "../../src/sync/graphql.ts";
 import { itemsQuery, searchSince } from "../../src/sync/github.ts";
 import { ghFieldMap } from "../../src/sync/fields.ts";
+import { Q } from "../../src/sync/queries.ts";
 import state from "../../sandbox/state.json";
 
 const dir = new URL("../fixtures/github/", import.meta.url).pathname;
@@ -79,7 +80,7 @@ test("items query string for last pull 2026-11-19T00:05Z is updated:>=2026-11-18
   const page = await gh.listItems({ query: itemsQuery("2026-11-19T00:05:00Z") });
   expect(r.requests[0]!.variables.query).toBe("updated:>=2026-11-18");
   expect(page.items).toHaveLength(32);
-  expect(page.items[0]).toEqual({ itemId: (state as any)["item:epic"], issueNodeId: node("epic"), updatedAt: expect.any(String) });
+  expect(page.items[0]).toEqual({ itemId: (state as any)["item:epic"], issueNodeId: node("epic"), updatedAt: expect.any(String), assignees: null }); // recorded before the field: unknown
 });
 
 test("search query string is repo:<repo> is:issue updated:>=<last pull − 10 min>", async () => {
@@ -87,7 +88,7 @@ test("search query string is repo:<repo> is:issue updated:>=<last pull − 10 mi
   const { gh, r } = client();
   const s = await gh.searchIssues(searchSince("2026-11-19T00:05:00Z"));
   expect(r.requests[0]!.variables.query).toBe("repo:Tiago-0liveira/herdr-gh-sync-sandbox is:issue updated:>=2026-11-18T23:55:00Z");
-  expect(s.nodeIds).toHaveLength(32);
+  expect(s.items).toHaveLength(32);
 });
 
 test("assignable users, labels and milestones parse", async () => {
@@ -218,4 +219,22 @@ test("pull status is read in chunks of 50 ids; unknown ids are left out", async 
   expect(sizes).toEqual([50, 50, 20]);
   expect(out).toHaveLength(119);
   expect(gh.pointsUsed()).toBe(3);
+});
+
+test("Items and Search select and parse each issue's assignees (missing → null)", async () => {
+  expect(Q.Items).toContain("assignees(first: 20) { nodes { login } }");
+  expect(Q.Search).toContain("assignees(first: 20) { nodes { login } }");
+  const rate = { cost: 1, remaining: 4999, limit: 5000, resetAt: "2026-11-24T12:00:00Z" };
+  const mk = (data: unknown) => new GraphQLGitHub({ token: "t", repo: "a/b", repoId: "R", projectId: "P",
+    fetch: (async () => new Response(JSON.stringify({ data: { rateLimit: rate, ...(data as object) } }))) as unknown as typeof fetch });
+  const items = await mk({ node: { items: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [
+    { id: "PVTI_1", updatedAt: "2026-11-24T10:00:00Z", isArchived: false, content: { __typename: "Issue", id: "I_1", updatedAt: "2026-11-24T10:00:00Z", assignees: { nodes: [{ login: "a" }] } } },
+    { id: "PVTI_2", updatedAt: "2026-11-24T10:00:00Z", isArchived: false, content: { __typename: "Issue", id: "I_2", updatedAt: "2026-11-24T10:00:00Z" } },
+  ] } } }).listItems({});
+  expect(items.items.map((i) => i.assignees)).toEqual([["a"], null]);
+  const search = await mk({ search: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [
+    { id: "I_1", number: 1, updatedAt: "2026-11-24T10:00:00Z", assignees: { nodes: [{ login: "a" }, { login: "b" }] } },
+    { id: "I_2", number: 2, updatedAt: "2026-11-24T10:00:00Z" },
+  ] } }).searchIssues("2026-11-24T00:00:00Z");
+  expect(search.items).toEqual([{ nodeId: "I_1", assignees: ["a", "b"] }, { nodeId: "I_2", assignees: null }]);
 });
