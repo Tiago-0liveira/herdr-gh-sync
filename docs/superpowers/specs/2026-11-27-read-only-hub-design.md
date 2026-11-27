@@ -24,7 +24,8 @@ edit made in the pane or by `hgs`. The author is changing that protocol:
 ## Goals
 
 - **The fetch.** Every 5 minutes the hub reads the author's assigned issues: title, body, open/closed,
-  labels, assignees, comments and the Project Status. About 1–3 GitHub points per cycle.
+  labels, assignees, comments, native links (parent, sub-issues, blocked-by, blocking, relates-to) and the
+  Project Status. About 1–3 GitHub points per cycle.
 - **Columns.** The Project's own Status options in the board's order (on the sandbox: Backlog, Ready, In
   progress, In review, Done), plus two local ones:
   - **Needs you:** issues flagged by an agent, or whose agent's terminal is blocked.
@@ -48,8 +49,8 @@ edit made in the pane or by `hgs`. The author is changing that protocol:
 - **Local moves between Status columns.** Those happen on GitHub, and the board shows them within one cycle.
 - **Creating or editing issues in the hub** (title, body, labels, assignees, fields). The pane shows them
   read-only, with "Open on GitHub".
-- **Some reads stop.** Linked PRs, native links (parent, sub-issues, blocked-by, relates-to), and every
-  Project field except Status are no longer read.
+- **Some reads stop.** Linked PRs and every Project field except Status are no longer read. Native links
+  are still read (decided later on 27 Nov), read-only.
 - **Other people's issues, or several logins.** The hub is the author's alone; a teammate would run their
   own.
 - **Lifting the sandbox lock** (`src/sync/scope.ts`). That is a separate step with its own go.
@@ -90,13 +91,13 @@ Picked on 27 Nov:
 
 - **Hub, writing:**
   - the push queue (`changes`) and coalescing (`coalesce.ts`);
-  - the three-way diff and its base (`diff.ts`, `base`, `link_base`), and the link merge (`links.ts`);
+  - the three-way diff and its base (`diff.ts`, `base`, `link_base`), and the link merge (`links.ts`). Links
+    are now simply GitHub's set on each details read;
   - conflicts, markers (`markers.ts`) and the guard (`guard.ts`);
   - hub-born `L-<n>` issues and `via hub` comments;
   - the `--force` and `--dry-run` of `sync run`.
 - **Hub, reading:** the whole-board items scan, the incremental windows (`seen`, the `updated:>=` overlap),
-  the nightly reconcile, the PR status refresh, and the links, PRs and other Project fields in the details
-  read.
+  the nightly reconcile, the PR status refresh, and the PRs and other Project fields in the details read.
 - **Hub, scope:** the `assignees` config (a list or `"all"`). The scope is the hub's own login.
 - **API:** `POST /issues`, `PATCH /issues/:id`, comment edit and delete, the links endpoints, and every
   picker's write path.
@@ -133,12 +134,16 @@ Picked on 27 Nov:
 2. **Closed since last time.** A second search, `… is:closed assignee:<hub login> closed:>=<last cycle minus
    10 min>`, with the same fields. About 1 point. Closed issues the hub already holds stay until they age
    out of Archive's window (see My calls).
-3. **Details.** The full read (title, body, labels, assignees, comments, with pages past 100) runs only for:
+3. **Details.** The full read (title, body, labels, assignees, comments with pages past 100, and native
+   links) runs only for:
    - issues new to the hub, and
    - issues whose `updatedAt` moved since the last read.
 
    It's batched by node id, as today. Status and state come from step 1, so a Status change needs no
-   details read.
+   details read. The links from a details read replace the stored set for that issue. A linked issue
+   outside the scope isn't fetched and shows as `#number` (24 Nov decision). The pane keeps the Table's
+   sub-issue nesting, the Sub-issues column, the blocked dot, sub-issue progress, parent chips and a
+   read-only Relationships section.
 4. **Apply, then broadcast.** Store writes are one transaction per issue. The events are the kinds the pane
    already handles, plus `needs_you` (reused with a new meaning) and `note`.
 
@@ -166,7 +171,19 @@ starts with recent history.
 - **Clearing the flag.**
   - **Reply from the pane.** The pane runs `hc send <terminal> "<reply>\n"`, and only when that terminal is
     on this machine. It then posts the reply as a local note of kind `answer` (`POST /issues/:id/answer`),
-    which clears the flag.
+    which clears the flag. A reply is one paragraph: line breaks become spaces.
+  - **Reply at a permission prompt.** When the terminal is blocked, the reply box stays open, on a flagged
+    card and on a permission-only card alike. Its button becomes **"Dismiss prompt & send"**:
+    1. The pane sends Esc (`hc send <terminal> "\u001b"`).
+    2. It waits, at most about 3 s, until Herdr no longer reports the agent as blocked. On a timeout
+       nothing is typed, and the hint says so.
+    3. It types the reply.
+
+    In Claude Code, Esc at a permission prompt means "no, do this instead", so the reply becomes that
+    instruction. On a permission-only card there's no question to answer, so the reply is saved as a local
+    note ("typed into `<session>`").
+  - **The pane never types the same reply twice.** If the save fails after the text was typed, only "Mark
+    done" remains.
   - **Jump to the terminal.** This focuses the terminal (`pane.focus`, as the Agent cell does today). The flag
     stays until the author clicks "Done" on the card, or the agent runs `hgs resume <id>`.
   - **Dragged out of Needs you.** The flag clears, and the card goes back to its `status` column. Needs you is
@@ -199,8 +216,8 @@ No new mechanism.
 - **Schema v3.**
   - Adds to `issues` the flag (`needs_you_at` and `needs_you_by`) and the asker's terminal. Adds `local` and
     `kind` to `comments`.
-  - Drops `changes`, `conflicts`, `base`, `link_base`, `links`, `seen` and `items`, plus the `prs` and
-    `matched_at` columns.
+  - Drops `changes`, `conflicts`, `base`, `link_base`, `seen` and `items`, plus the `prs` and `matched_at`
+    columns. `links` stays.
   - Every Project field except Status leaves `fields`.
 - **Migration.**
   - It works from v1 or v2. It drops every unpushed thing: pending or failed changes, pending comments,
@@ -220,7 +237,10 @@ No new mechanism.
 - `status` always matches GitHub. The only local placement is Needs you.
 - Into Needs you: `hgs ask`, and a blocked terminal.
 - Answering: either a reply from the pane, or a jump to the terminal.
-- Fetch: issue, comments and Status only.
+- Fetch: issue, comments and Status. Later the same day: native links are read again, so the Table keeps its
+  hierarchy.
+- Needs you is the first column, and it folds when empty. Replies are one paragraph.
+- At a permission prompt the reply box stays open, and its button becomes "Dismiss prompt & send".
 - Local notes: yes, tagged local.
 - Unpushed data at the switch: dropped, with a summary logged.
 - Approach A: strip in place. `sync-log` stays unmerged.
@@ -241,8 +261,8 @@ No new mechanism.
 
 ## Left to the builder
 
-- Where Needs you sits in the column order, its empty state, and the "agent gone" and "waiting for
-  permission" visuals. Each needs an artboard in the existing design canvas (`DPzadWx9ZWaexxdyV2VdLU`).
+- The visuals. They are now in `docs/pane-design.md` "Read-only hub (v3, 27 Nov)" and the `#artboard-V3*`
+  artboards in the design canvas (`DPzadWx9ZWaexxdyV2VdLU`).
 - The exact GraphQL documents and their recorded fixtures (re-record with `scripts/record-fixtures.ts`,
   read-only).
 - Which existing tests are deleted with the code they cover, and which are rewritten.

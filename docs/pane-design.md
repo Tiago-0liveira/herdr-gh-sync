@@ -11,6 +11,7 @@ Source of truth for building the pane mod (`mods/herdr-gh-sync/`). It covers des
   - `#artboard-States`: loading, hub unreachable, GitHub paused (win98), live update, empty search, empty column and L-3, no token, token refused
   - `#artboard-Settings`: the settings view, filter, cycle and My agents popups, the comment menu, and the issue opened beside
   - v2 artboards (right-hand column of the canvas): `#artboard-V2Topbar` (the Issues button and its states), `#artboard-V2Panel` (the panel at 368 px, graphite and paper), `#artboard-V2BoardTab` (the Board tab at 1500 px with the detail pane, at 900 px, and with an issue open at 900 px), `#artboard-V2Filters` (the three filter menus and the closed filter buttons), `#artboard-V2Labels` (colored labels in graphite, paper and win98), `#artboard-V2Settings` (the new Settings), `#artboard-V2Issue` (GitHub-style properties and GitHub markdown)
+  - v3 artboards, read-only hub (the column right of the sync-log one): `#artboard-V3Board` (the Board tab at 1500 px with Needs you, Done today and Archive, a quiet day in paper, and the panel at 368 px in graphite and paper), `#artboard-V3NeedsYou` (every Needs you card state, paper, win98, the empty states, the drag out, the pulse and the keys), `#artboard-V3Issue` (the read-only issue at 368 px in graphite and paper, and at 960 px), `#artboard-V3Table` (the Table with Needs you rows, with and without the detail pane), `#artboard-V3Sync` (the Issues button count, the fetch strip and banners, the Settings Fetch card)
 - The mocks render the real hex values from `herdr-themes.json` under the same token names. The win98 mocks use Pixelify Sans in place of Pixelated MS Sans Serif, which the layout supplies at run time.
 - New icons: `docs/pane-icons/*.svg`, in the same Lucide style as Herdr's shipped icons.
 
@@ -29,6 +30,7 @@ Changes after the author used the built pane. Each section below is edited in pl
 9. **Hub additions** (§16): label colors and descriptions, assignable users, multi-value filters, `none` and `any` filter values, recent cycle history, latency, and per-user "needs you" counts.
 10. **Board tab Table view** (§6a, v2.1): a GitHub-Projects-style table, the Board tab's default view, with a Table | Board switch. The design and source of truth are in §6a and on `#artboard-V2Table` / `#artboard-V2TableStates`. The width rules use the table's own width (940 / 800 / 680), Worker is a chip in the title cell, sync glyphs show only when not Synced, closed rows are muted, the blocked dot comes from GitHub, and there are no extra columns by default (an optional `+` column picker).
 11. **v2.6 (23 Nov): local changes, PR state, open in browser, agents in an issue** (§6a, §6d, §8, §10, §11, §14): a Local column (uncommitted files, +/− lines, ↑ ahead ↓ behind the base, from git on this Mac, with a 5-minute fetch of the base branch), a Linked PRs cell with draft, review on the newest commit and checks, open-in-browser buttons on the hovered and selected row, and the agents running in each issue with an "Agents on #n" popup that jumps to a terminal. Panel rows and board cards get a collapsed agent stack in the Worker chip's place. Spec `docs/superpowers/specs/2026-11-23-table-local-pr-agents-design.md`; plan `docs/superpowers/plans/2026-11-23-table-local-pr-agents.md`; design `#artboard-V2TableDev`.
+12. **v3 (27 Nov): read-only hub** ("Read-only hub (v3, 27 Nov)", at the end of this file): the hub never writes to GitHub, so every editor, picker, sync state and the New issue dialog go. A local **Needs you** column comes first, Done shows today only, and an **Archive** column holds the rest. Local notes join the timeline. That section lists every older section and artboard it makes obsolete, and wins where they disagree. Spec `docs/superpowers/specs/2026-11-27-read-only-hub-design.md`; design `#artboard-V3Board`, `#artboard-V3NeedsYou`, `#artboard-V3Issue`, `#artboard-V3Table`, `#artboard-V3Sync`.
 
 ## 1. Principles
 
@@ -726,6 +728,202 @@ Start an issue with an agent and see its progress. Spec: `docs/superpowers/specs
 **Start with agent.** A solid button in the issue view header, the first item of the row menu (key `s`, subtitle "claude · lead-7 · new tab, this Space"), and the Table's Agent cell. It runs `hgs launch <id> --focus` in the focused Space's folder; with none, a toast says "Open a terminal in this Space first". While it runs the label is "starting…" and a second click does nothing. It is hidden when there is no `launch.program`; the menu item then links to Settings.
 
 **Settings.** A "Start with agent" section: agent picker, claim name, start prompt (multi-line, "Reset to default"), review prompt. Each saves through `hgs config set`. The pane options add the switch "Show issue progress in Herdr's Agents sidebar" (pref `sidebarProgress`, on by default).
+
+## Read-only hub (v3, 27 Nov)
+
+GitHub is the truth and the hub only reads it. The pane shows each issue where GitHub's Project Status says, plus two local columns: **Needs you** and **Archive**. Spec: `docs/superpowers/specs/2026-11-27-read-only-hub-design.md`. Design: canvas artboards `#artboard-V3Board`, `#artboard-V3NeedsYou`, `#artboard-V3Issue`, `#artboard-V3Table`, `#artboard-V3Sync` (graphite, paper, and win98 for the Needs you column). Where this section and an older one disagree, this one wins; "Now obsolete" at the end lists what goes.
+
+### Words and tokens
+
+| Element | Spec |
+|---|---|
+| Needs you colour | `blocked` for the border, icons, dots and tints, as in v2.5. win98: `ansi1` (§12). |
+| **local** tag | h16, px5, radius 4, 10.5 semibold, `hover` bg, `muted` text, the word "local". win98: square, `input` bg, 1 px `border`. It marks everything that exists only in the hub: the Needs you and Archive headers, the Local box, every local note. |
+| Kind pill | h18, px6, radius 5, gap 4, 10.5 semibold, icon 11. Live ("Question · 4m", "Permission · 2m", "Waiting for you"): `alpha(blocked, 15%)` bg, `blocked` text. Not live ("Agent gone", "Answered"): `hover` bg, `muted` text. |
+| Status pill | §6a's pill, with no caret and no click. |
+| Closed glyph | `circle-check` in `ansi5` before the id on Done and Archive cards and rows; their titles are `muted`. |
+
+New icons in `docs/pane-icons/`: `message-circle-question` (a question), `shield-alert` (waiting for permission), `archive`, `corner-down-left` (send), `reply` (the Table's reply button). Already there: `unplug` (agent gone), `square-terminal`, `eye`, `external-link`, `corner-down-right` (an answer).
+
+### Columns and order
+
+The order everywhere (Board columns, panel sections, Table) is: **Needs you**, then the Project's Status options in the Project's order, with **Done** holding only today's, then **Archive**. The column of an issue is the spec's rule: flagged or its agent's terminal blocked → Needs you; else its `status` (none → the first option); shown in Done and entered Done before today's local midnight → Archive.
+
+**Needs you is first, not before In progress.** It is the only column that asks something of the person, so it sits where reading starts and where a board that scrolls sideways never hides it. It is not a GitHub Status either, so keeping it outside the Backlog → Done run leaves GitHub's order unbroken. It replaces v2.5's "Needs you first" toggle.
+
+**Board tab** (`#artboard-V3Board`):
+- **Header row 1**: project name, "14 open" (12 sec), the Table | Board switch, spacer, the fetch summary, then **"Project on GitHub"** (secondary, h28, `external-link` 13; `exec("open", [projectUrl])`) where "New issue" was. Row 2 is unchanged except that the "Needs you first" toggle is gone. Column headers have no "+".
+- **Width**: with `n` unfolded and `f` folded columns, an unfolded column is `clamp(floor((w − 24 − 8·(n + f − 1) − 96·f) / n), 220, 300)` (min 200 with the detail pane open); below the minimum the row scrolls sideways.
+- **Folded column**: w96. The normal header (h32: mark, name 12 medium, count 11 sec) over a slim `canvas` well, radius 8, padding-top 12, content centered, 11.5 `muted`. A click on the header or the well unfolds it; so do → or Space with its header selected.
+- **Needs you column**: header = an 8 px `blocked` dot, "Needs you", the count, a spacer, the local tag. It can't be folded by hand. **At 0 it folds itself**: a hollow dot (1.5 px `dim` ring), "Needs you 0", and in the well `circle-check` 16 `dim` over "Nothing waiting". It unfolds when a card arrives. Cards: live ones by waiting time, longest first; "Agent gone" last.
+- **Status columns**: a card is the v2 card without priority, Size and the sync glyph: meta row `id · spacer · age`; title (2 lines); bottom row `avatar · agent stack or Worker chip · sub-issue progress (the §3 22×3 bar + "2/9") · first label`; the v2.5 bar line when it has an agent. The header count is the number of cards shown. When some of the column's issues sit in Needs you, the first item in the well is a quiet line: h24, dashed 1 px `input`, radius 6, px8, an 8 px `blocked` dot + "2 in Needs you" (11.5 sec). A click selects the first of them.
+- **Done**: header adds "· today" (11 sec). Cards have the closed glyph and the time ("11:40"). Under the cards, when Archive has any: "23 earlier in Archive ›" (h24, 11.5 `muted`), which unfolds Archive and scrolls to it. Empty: "Nothing finished today".
+- **Archive**: header = `archive` 12 sec, "Archive", the count, and the local tag when unfolded. **Folded by default**; the choice is saved per person (`setShared("herdr-gh-sync.archiveFold/<hubUrl>/<me>", bool)`). Folded well: `chevron-right` 12 + "Show". Unfolded: closed cards, newest first, the date in place of the age ("26 Nov"), 10 at a time, then "Show N more".
+
+**Panel, 368 px**:
+- Header: title, "· 14 open", Board, the gear. The "+" is gone.
+- **Needs you section** on top, above the first Status section, never foldable. Header h30: chevron slot, 8 px `blocked` dot, "Needs you", count, local tag at the right. **At 0** it is that one line only: an empty chevron slot, the hollow dot, "Needs you" in `muted`, "0", and "nothing waiting" (11 sec) at the right.
+- **A Needs you row is drawn open**: the usual two lines (title; `id · Worker chip in blocked · step · spacer · status dot + Status name`), a 2 px bar, then the **ask block** indented 26. Padding 7/8/10, radius 8, 4 px under it. The pulse border wraps the whole row.
+- **Status sections**: a header whose issues are partly in Needs you says "+2 in Needs you" (11 sec) at the right. Rows lose the sync glyph, priority and Size; line 2 is `id · agent stack or Worker chip + step · sub-issue progress · up to 2 labels`, and wide rows keep the parent ("↳ #1 Epic…"; a parent outside the scope is its number only). §6's drop order holds for what is left.
+- **Done** is unfolded, with "today" at the right of its header, closed glyph rules as above, the time as the age. **Archive** is the last section, folded by default, with the `archive` icon as its mark; unfolded rows are `muted` with the date, then "Show N more" (§5's 28 px line).
+
+### The ask block
+
+One component, used on the Needs you card (under a 1 px `border` rule), in the open panel row, and inside the **notice** at the top of the detail pane and the issue view. Never in a Table row. Artboard `#artboard-V3NeedsYou`.
+
+| Part | Spec |
+|---|---|
+| Head | min_h 16, gap 5: icon 12, text 11.5 medium, spacer, age 11 sec ("4m"). Question: `message-circle-question` in `blocked` + "`<session>` asks" (the session name in mono). Permission: `shield-alert` in `blocked` + "Waiting for permission". Gone: `unplug` + "Agent gone", both `muted`, age "asked 38m ago". |
+| Earlier line | Only with more than one open question: "+1 earlier question · 9m", 11.5 `accent`, opens the issue. The block shows the newest question. |
+| Text | 12.5, line `"18px"`, `foreground` (`muted` for permission and gone; the permission text is "`<session>` stopped at a permission prompt. Allow it in its terminal, or say here what to do instead."). Inline code only (mono 12 on `hover`). On a card or panel row: `max_h(72).overflow_hidden()` (4 lines) and a "Show all" line (11.5 `accent`) that opens the issue; `max_h(36)` for gone. In the notice: all of it. |
+| Reply box | An `Input` that wraps, min_h 28, growing to 4 lines of 20, radius 6, 1 px `input` (focused `accent`), `background` bg (win98: a sunken `input` field), padding 3 3 3 9. Placeholder "Reply to `<session>`" (12.5 `dim`); on a permission-only card "Tell `<session>` what to do instead". **One paragraph**: there is no new-line key, and pasted line breaks become spaces, because the text is typed into a terminal. |
+| Send | 20×20, radius 5, bottom right of the box, `corner-down-left` 12. Empty: `dim` icon, no bg. With text: `solid` bg, `solid_foreground` icon. Sending: the spinner. **While the terminal is at a permission prompt** the box has no send icon: the first action is a labelled button, **"Dismiss prompt & send"** (h24, `corner-down-left` 12), on its own full-width row when the buttons don't fit one row. It is disabled (`raised` bg, `dim` text) while the box is empty and solid with text. |
+| Hint | 11, line `"15px"`, sec, `square-terminal` 11 + "Types into `<session>` on this Mac". It always names the terminal the reply goes to. At a permission prompt it reads "Presses Esc in `<session>` to dismiss its permission prompt, then types your reply" (`shield-alert` 11). Errors use `blocked`. |
+| Actions | min_h 24, gap 6. Buttons are h24 (§3): secondary "Go to terminal" (`square-terminal` 12; the label is "Terminal" when the block is under 240 px wide), a spacer, plain "Done" (`check` 12). At a permission prompt: "Dismiss prompt & send", then "Go to terminal", then Peek as a 24×24 secondary icon button (`eye`, `terminal.peek`), a spacer, and Done when the issue is flagged. One button is solid at a time: "Go to terminal" while the box is empty, "Dismiss prompt & send" once it has text. |
+| Notice (issue view, detail pane) | 1 px `alpha(blocked, 35%)` border, `alpha(blocked, 10%)` bg, radius 8, padding 10, margin-bottom 12, above the boxes. Gone: `border` and `hover`. No pulse. At ≥ 760 the reply box and the buttons share one row. |
+
+**Variants** (what puts the card in Needs you):
+
+| Variant | When | Reply box | Buttons | Border |
+|---|---|---|---|---|
+| Question | `hgs ask` set the flag; the asker's terminal is on this Mac and exists | yes | Go to terminal · Done | 1.5 px `blocked`, pulse |
+| Waiting for permission | no flag; Herdr reports the claimed agent's terminal as blocked (derived in the pane, never stored) | yes, for "no, do this instead" | Dismiss prompt & send · Go to terminal · Peek | pulse |
+| Question, and its terminal is blocked | both | yes | Dismiss prompt & send · Go to terminal · Peek · Done | pulse |
+| Asked from another machine | flagged; the asker's terminal isn't on this Mac | no; hint "`<session>` runs on `<machine>`, not on this Mac. Answer in that terminal, then mark it done." | Done (secondary) | pulse |
+| Agent gone | flagged; the recorded terminal no longer exists | no | Dismiss (secondary, `x`) · Open issue (plain) | 1 px `border`, **no pulse**; Worker chip on `hover` with a `dim` dot; bar at 40 % |
+
+**States of a question:**
+- **Rest**: empty box, send disabled.
+- **Typed**: accent border, send solid. ↵ sends.
+- **Sending**: the box disabled with its text in `muted`, the spinner in the send button, "Typing into `<session>`…", Go to terminal disabled.
+- **After Go to terminal**: the hint reads "You went to `<session>` 2m ago. Answered there?" and the buttons swap: **Done** solid first, "Go to terminal" plain. The reply box stays. The time is shared (`setShared("herdr-gh-sync.jumped", { [issue]: at })`) and dropped when the flag clears.
+- **Typed, but the hub didn't save it**: the box disabled with the text, the hint in `blocked`: "Typed into `<session>`, but the hub didn't save the answer. It won't be typed again." One solid button, **Mark done**, which retries only the save.
+- **At a permission prompt** (a permission-only card, or a question whose terminal is blocked): **rest** (empty box, "Dismiss prompt & send" disabled, "Go to terminal" solid); **typed** ("Dismiss prompt & send" solid, ↵ does the same); **dismissing** (the box disabled with its text, the spinner in the hint: "Dismissing the prompt in `<session>`…", up to 3 s); **it still waits** (the reply back in the box, the hint in `blocked`: "`<session>` still waits for permission; nothing was typed", "Go to terminal" solid again).
+- **Hub unreachable**: the box and Done are disabled ("Can't reach the hub"); Go to terminal and Peek still work.
+
+**What a reply does**, in order:
+1. Check that the terminal (the asker's, or on a permission-only card the claimed agent's) is in Herdr's live state on this Mac, that the hub answers, and that there is text. Otherwise the block is already in another variant.
+2. Disable the block. **If the terminal is blocked on a permission prompt:** send Esc (`hc send <terminal> "\u001b"`), then wait until Herdr no longer reports the agent as blocked, with a deadline of about 3 s (a data timer, §15). On the deadline nothing is typed: the block goes to "it still waits" with the reply kept. In Claude Code, Esc at a permission prompt means "no, do this instead", so the reply becomes that instruction.
+3. Run `hc send <terminal> "<reply>\n"`.
+4. If that fails, nothing is saved: the hint says "Couldn't type into `<session>`. Your reply is kept." in `blocked`. If the terminal is gone, the block becomes Agent gone with the reply left in a disabled box so it can be copied.
+5. If it worked, save the answer (`POST /issues/:id/answer` with the issue `version`). The flag clears, and the card leaves when the event arrives. A 409 means another copy answered first: refresh and show nothing. On a permission-only card there is no question to answer: the reply is saved as a local note ("typed into `<session>`: " then the reply), and the card leaves when the terminal stops being blocked.
+6. If the save fails after the text was typed, show the "didn't save" state. **The pane never types the same reply twice.**
+
+**Done** (and Dismiss) clears the flag through the hub and marks the open questions answered "in the terminal". The agent's `hgs resume <id>` does the same. Drafts live per copy and per issue, in memory.
+
+**Dragged out.** Only a Needs you card can be dragged, and only out. While it moves, the card stays in place at 45 % opacity (no ghost, §15), its own Status column's well gets a 1.5 px `accent` outline and a first-item slot (h36, dashed 1 px `accent`, `arrow-down` 12 + "Release to clear the flag", 11.5 `accent`). Releasing anywhere outside Needs you clears the flag, and the card lands in its `status` column; releasing inside Needs you cancels. Less than 4 px of movement is a click. A permission-only card can't be dragged: it has no flag to clear, and it leaves when the terminal stops being blocked.
+
+### Needs you everywhere else
+
+- **Count.** One number: the cards in the Needs you column (flagged issues plus issues whose agent's terminal is blocked, each issue once). It is "live" when at least one isn't Agent gone.
+- **Issues button** (`#artboard-V3Sync`): the §2 badge shows that count: the `blocked` pill when live, a quiet pill (`hover` bg, `muted` text) when only Agent gone cards remain, nothing at 0. Tooltip: "Issues · 2 need you: 1 question, 1 waiting for permission". The dots keep their rule (only without a count), with "GitHub fetch paused" in place of "GitHub sync paused". "My open" and "Nothing" stay as settings.
+- **Table** (`#artboard-V3Table`): below.
+- **My agents rows, the Agents popup and Herdr's Agents sidebar** keep v2.5/v2.6: the "Needs you" pill and status words.
+
+### Issue view, read-only
+
+`#artboard-V3Issue`. Nothing in the view edits GitHub.
+- **Header**: back, the id, a spacer, **"Open on GitHub"** (secondary h24, `external-link` 12; key `g`), open beside, ⋯. No sync badge. "Start with agent" keeps its v2.5 place and rules. The ⋯ menu is: Open beside, Open on GitHub, Copy link, Start with agent.
+- **Title**: text, no click. **Meta line**: the status pill (no caret), "@author opened 4d ago", "· fetched 2 min ago".
+- **Notice**: the ask block when the issue is in Needs you (above).
+- **Two boxes** (the §8 Project box pattern: 1 px `border`, radius 8, padding 8/10, a header h20 in 11.5 medium sec, rows min_h 26 with a w72 `muted` 12 label and a 12.5 value; gap 10 between the boxes, `border_b` under them):
+  1. **From GitHub**, with "fetched 15:12" (11 sec) at the header's right. Rows: **Status** (dot, name, "since Tue 14:20" in sec, from `status_changed_at`), **Assignees** (20 px avatar + login, each), **Labels** (pills, wrapping; "None" in `dim` when empty). Then, only when the issue has any, a 1 px `border` rule and the **relationships**, read-only, one row each with the kind as the label: **Parent** (status dot, id, title, the 22×3 progress + "2/9"), **Sub-issues** (the same row per sub-issue, up to 5, then "+n more"), **Blocked by**, **Blocks**, **Relates to**. A click pushes that issue. **A linked issue outside the scope** (not assigned to you, so not fetched) shows as its number only, in `muted` mono with `external-link` 11, and opens on github.com. There is no "Add …" anywhere.
+  2. **Local**, with the local tag and "never sent to GitHub" at the right. Only the rows that have a value: **Agent** (the Worker chip + "claimed 3h ago"), **Progress** (an 88×4 bar + the step), **Reviews** (v2.5 chips), **Branch** (`git-branch` 12 + the name in mono), **Changes** (the §6d Local cell). The box is left out when it would be empty.
+  - At ≥ 760 both boxes move to the 280 px sidebar, with the v2.6 **Agents** box under them.
+- **Description**: §8a, read-only, no Edit button. Long content folds as in v2.2.
+- **Timeline**: GitHub comments and local notes, mixed by time. Kicker "Timeline n".
+  - **GitHub comment**: 20 px initials avatar, login, time, body. No tag.
+  - **Local note**: the same shape, with the local tag after the name. An agent's note has the program icon in a 20 px `hover` tile (radius 5) instead of initials, and its name in mono.
+  - **Question**: a block of radius 8, padding 8/10, margin 4 0. Open: `alpha(blocked, 10%)` bg and the pill "Waiting for you". Answered: `hover` bg and the pill "Answered". The answer sits under it in the same block: `corner-down-right` 12 sec, the avatar, the name, the local tag, then how and when in sec ("typed into lead-12 · 2h", "answered in the terminal, marked done · 4m", "issue closed · 15:02") and the reply text when there is one.
+  - The v2.1 event lines are gone: the hub no longer records field changes.
+- **Composer**, pinned at the bottom: it writes a **local note**. `TextareaState`, 1–8 rows, placeholder "Add a local note…" (flagged: "Add a local note (the agent won't see it)…"). Footer (11.5 sec): the local tag + "Stays in the hub. Never posted to GitHub." + the "Add note" button. `c` focuses it, ⌘↵ adds. The button is disabled when empty, solid when it has text, and secondary while the issue is flagged, because the view's one primary button is then the reply's send.
+
+### Table
+
+`#artboard-V3Table`.
+- **Columns**: `#` 40, Title (flex, min 280), Local 200, Assignees 168, Status 132, Agent 240, Sub-issues 156, **Labels 200** (pills, then "+n"; shown by default). Gone: Linked PRs, the Priority / Size / Target date sort column, the "+" column and its picker (Labels was the only field left to pick). §6c's resize, move and sort stay for the columns that remain; a saved layout drops ids it no longer knows.
+- **Width rules** on `T`: Labels drops under 1240, where Agent and Assignees also compact (88 and 48, as in §6d); Local compacts under 940; Sub-issues compacts under 800 and `#` drops under 680 (§6a).
+- **Hierarchy stays as §6a has it**: the chevron slot, an 18 px indent per level, numbers on top-level rows only, the default folds, `→` / `←`, the blocked dot on the state glyph, the Sub-issues bar. Links are GitHub's and read-only. The tree is built from the issues that are in neither Needs you nor Archive; as with a filtered-out parent (§6a), a sub-issue whose parent isn't in the tree, or isn't in the scope at all, shows at the top level, and then says "sub-issue of #3" in 12 `muted` after its id. A parent's Sub-issues cell counts every sub-issue GitHub lists, shown or not.
+- **Needs you rows** are ordinary 36 px rows **pinned above all others** under every sort, in the column's order, flat: no chevron and no indent, even when the issue has a parent or sub-issues (its Sub-issues cell still shows its totals). Each has the v2.5 border and pulse (Agent gone: none), and in the title cell after the id: the kind pill ("Question · 4m", "Permission · 2m", "Agent gone") and the start of the question in 12 `muted`, truncating. The last one's bottom rule is `input` instead of `border`. Their Status cell shows GitHub's Status.
+- **Row actions**, 20×20 buttons at the end of the title cell on the hovered and the selected row: reply (`reply`), terminal, done on a question; reply, terminal and peek on a permission row; done on Agent gone. `r`, ↵ or a click opens the issue (the detail pane at ≥ 1100) with the reply box focused. The Table never draws a reply box.
+- **Done rows** have the closed glyph, a `muted` title and "done today 11:40" in sec.
+- **Archive** is the last row, in place of the "New issue" footer: h34, chevron 11, `archive` 13, "Archive", the count, and "done before today" at the right. Folded by default (the same saved choice as the Board). Unfolded: the local tag, then `muted` closed rows, flat, with "done 26 Nov", 10 at a time, then "Show N more".
+- **Empty Project** now reads "No issues assigned to you" / "Issues assigned to you on GitHub show here within 5 minutes." with a secondary "Project on GitHub".
+
+### Fetch: strip, banners, Settings
+
+`#artboard-V3Sync`. Two facts only: when the board was last fetched, and when the next fetch is.
+- **Cycle strip**: `[conn dot] Fetched 15:12 · next 3m`. No "waiting", no "errors". While a fetch runs: the spinner + "Fetching… · last 15:12". After a failed fetch: a `working` dot, "Fetch failed 15:17" in `working`, "· showing 15:12 · next 3m". The Board tab header says "Fetched 15:12 · next 15:17 (in 3m)", or "next 3m" under 1100.
+- **Paused banner**: "GitHub fetch paused since 15:02" / "GitHub isn't answering. The board shows what it had at 15:02. Needs you and local notes still work." (or "GitHub budget is low; …").
+- **Hub unreachable banner**: "Can't reach the hub" / "Showing the copy from 12:52. Replies, Done and notes are off until it answers. Go to terminal still works."
+- **Settings**:
+  - **Hub card**: its footer reads "`<repo>` · Project n · issues assigned to @me". "Change URL" stays.
+  - **Fetch card** (was Sync): kicker "Fetch" + a pill: Healthy (`ansi2`), "Paused since 15:02" or "Last fetch failed" (`working`). The countdown reads "until the next fetch · 15:17"; paused, it shows "–:––" in `muted` and "waiting for GitHub · next try 15:22". Stats: **Last fetch** (time · duration), **Issues read** ("14 open"), **Changed** (issues whose details were read again). One line under them (11 sec): "The hub only reads: issues, comments and Status, every 5 minutes. It never writes to GitHub."
+  - **Budget card**: unchanged; the spark's caption is "last 12 fetches".
+  - **This pane**: "Fold Done by default" becomes "Fold Archive by default".
+
+### Keys
+
+| Key | Where | Does |
+|---|---|---|
+| r | a selected Needs you card or row; the issue view | Focus the reply box (question or permission). From the Table it opens the issue first. |
+| t | the same | Go to the asker's terminal (`pane.focus`) |
+| p | the same | Peek at that terminal (`terminal.peek`) |
+| d | the same | Done, or Dismiss on Agent gone |
+| ⇧N | anywhere in the list, Board or Table | Select the first Needs you card |
+| ↵ / Esc | in the reply box | Send (at a permission prompt: dismiss the prompt and send) / leave the box and keep the draft |
+| c, ⌘↵ | issue view | Focus the local note composer / add the note |
+| g | list, Board, Table, issue view | Open the issue on github.com (unchanged) |
+| → / Space | a folded Archive header | Unfold (← folds) |
+
+**Removed keys:** `n` (New issue), `s` / `a` / `l` / `p` / `z` / `i` as field pickers (`s` stays as "Start with agent" in the row menu; `p` is now Peek), `e` and `b` (edit title, edit body), and `⇧G` (open the PR). Tooltips name the new keys.
+
+### Motion
+
+- **The pulse** is v2.5's, unchanged: a 1.5 px `blocked` border on an overlay, `.loop("opacity", { from: 1, to: 0.25, period: 1200 })`. It runs on Question, Permission and another-machine cards, panel rows and Table rows. Agent gone never pulses, and the issue view's notice never pulses.
+- **Needs you column** folding to and from 96 px, and Archive folding: `.transition("width", { duration: 180, easing: "ease-out" })`. Panel sections don't animate (§13).
+- **A card entering or leaving Needs you** doesn't animate: it is there or not. The pulse replaces the live-update wash on the card that arrives; the wash still runs on its Status column's "n in Needs you" line.
+- **Sending**: the §13 spinner (size 12, `muted`) in the send button; while a prompt is being dismissed, in the hint line.
+
+### win98
+
+The Needs you column is a white `input` well with the sunken edge. Cards are square with a 1 px `border`; a live card's border is `ansi1`. Icons, the head line and error hints use `ansi1`. The Worker chip, the kind pill and the local tag are square white wells with a 1 px `border`. Buttons are raised bevels, and the solid one has the extra `ring` outline. The reply box is a sunken field.
+
+### What the pane needs from the hub
+
+- Per issue: `status`, `status_changed_at` (or the time it entered Done), `closed_at`, the flag (`needs_you_at`, `needs_you_by`), the asker's terminal id and its machine, the number of open questions, and its links (parent, sub-issues, blocked by, blocks, relates to), each as an issue the hub holds or as a bare number.
+- Per comment: `local`, `kind` (`note`, `question`, `answer`), the author (hub user or agent session), for an answer which question it answers and how (typed into which terminal, in the terminal, issue closed, dragged out).
+- `GET /sync`: last fetch (time, duration, points, issues read, issues changed), next fetch, the paused flag with since and reason, whether the last fetch failed, the Project's URL.
+- Events: `needs_you` and `note` (spec), so every copy and the Issues button update at once.
+
+### Now obsolete
+
+**Sections of this file:**
+- §1 principle 3's Pending / Conflict / Error and principle 4's "retries".
+- §2 the Issues button's old count (your Errors and lost Conflicts) and its tooltip.
+- §3 "Sync state" (the glyphs and the badge), the P0–P2 and Size rows, linked PR state, the mention token.
+- §6 the card contents and drop order that name priority, Size and the sync glyph; the "New issue" button in the Board tab header; "Done shows the newest 5"; the six key fields in the issue view.
+- §6a the Linked PRs column, the `+` column and the column picker, the sync glyph in the title cell, the `L-n` id, the cell pickers on hover, the "New issue" footer, and those parts of the `tableView` contract (`prs`, `sync`, `pendingId`, `extra`). §6b's Priority, Size and Target date sort keys (the Sub-issues key stays). §6d's Linked PRs cell, PR open button and PR rules (the Local column, the Agent cell and the agent stack stay).
+- §7 "the new-issue form is a dialog".
+- §8 the board column's "+", the hub-born `L-<n>` rules, the Sync badge, the properties block's Type, Project fields other than Status, Milestone and Development's PRs (Relationships stays, read-only), "Show all fields", the ⋯ menu's "Add …" items, the v1 list's editing, "Add sub-issue", "Link" and linked PRs, the "via hub" and "pending" comment tags, the comment ⋯ menu, the Conflict and Error notices, the v2.1 event lines, the v2.2 Linked PRs rules, the Settings Sync card's Waiting and Errors, and "Fold Done by default".
+- §9 Editors: all of it.
+- §10 the field pickers, the row menu's Status, Assignees, Labels, Priority, "Open PR" and "Close issue" items, "Add milestone, parent, blocked by", New issue, "Delete own comment", and the toast for a failed write.
+- §11 the keys listed under "Removed keys" above.
+- §13 "Your own change" and "Pending glyph".
+- §16 `sync_state`, pending and conflicted fields, failed changes, "via hub", the queue length and errors in `GET /sync`, assignable users, Project field metadata, the old Needs-you count.
+- §17 questions 2 and 3 (answered here: Archive is the folded one; the badge counts Needs you cards).
+- "Agent runs (v2.5)": the "Needs you first" toggle.
+
+**Artboards:** `#artboard-Editing`; the conflict and error views of `#artboard-Issue`; the `L-3` state of `#artboard-States`; the Needs you rows of `#artboard-V2Topbar`; the status and assignee pickers and the Linked PRs column of `#artboard-V2Table`, `#artboard-V2TableColumns` and `#artboard-V2TableDev`; the Sync card of `#artboard-V2Settings`; the editable properties of `#artboard-V2Issue` (its markdown half stays); the "Needs you first" toggle of `#artboard-V2AgentRuns`; `#artboard-V2SyncLog`, `#artboard-V2SyncLogIssue` and `#artboard-V2SyncLogRollback` (the sync-log branch stays unmerged). `#artboard-V2Panel` and `#artboard-V2BoardTab` are replaced by `#artboard-V3Board`.
+
+### Open questions for the author
+
+Decided by the author on 27 Nov: Needs you is first and folds when empty; a reply is one paragraph; links are read again, so the Table keeps its tree; at a permission prompt the reply box stays open with "Dismiss prompt & send". Still open:
+
+1. **"Needs you is the only drag target"** is read as: only flagged Needs you cards drag, and only out. Nothing drags into Needs you.
+2. **Every fetched issue is assigned to you**, so the avatar on rows and cards, the Assignee filter and the Assignees column now say the same thing everywhere. They are kept for co-assignees; they could go.
+3. **Labels is a default Table column**, since it is the one GitHub field left besides Status and the links.
+4. **The parent stays where v2 drew it**: on wide rows' second line and in the issue view. Board cards never had one; they keep sub-issue progress only.
 
 ## Later (decided 19 Nov)
 
