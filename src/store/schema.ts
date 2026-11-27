@@ -40,6 +40,7 @@ const ADDED_COLUMNS: [string, string, string][] = [
   ["comments", "local", "INTEGER NOT NULL DEFAULT 0"], ["comments", "kind", "TEXT"], ["comments", "options", "TEXT"],
   ["links", "src_number", "INTEGER"], ["links", "dst_number", "INTEGER"],
 ];
+// lastReconcile was the old nightly marker; the nightly backup now keeps lastBackup.
 const DROPPED_META = ["lastItemsPull", "lastSearchPull", "lastReconcile", "prsWithoutIdsMissed", "nextLocalId", "assignees", "milestones"];
 
 /** The version a store file is at, or null when it has none (a new or empty file). */
@@ -73,7 +74,8 @@ function fromOld(db: Database): DropSummary {
   const input: DropInput = {
     changes: all("changes", "SELECT id, issue, field FROM changes WHERE state IN ('pending', 'failed') ORDER BY id"),
     comments: all("comments", "SELECT id, issue FROM comments WHERE state = 'pending' ORDER BY id"),
-    localIssues: all<{ id: string }>("issues", "SELECT id FROM issues WHERE id LIKE 'L-%'").map((r) => r.id),
+    // Only the unpushed ones: a pushed hub-born issue kept its L- id and got a node_id and number (step 7 renames it).
+    localIssues: all<{ id: string }>("issues", "SELECT id FROM issues WHERE id LIKE 'L-%' AND node_id IS NULL").map((r) => r.id),
     conflicts: all("conflicts", "SELECT issue, field FROM conflicts"),
   };
   const summary = dropSummary(input);
@@ -82,28 +84,41 @@ function fromOld(db: Database): DropSummary {
   db.query("INSERT INTO meta (key, value) VALUES ('migrationV3', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(summary));
   // 4. Each field back to its last GitHub-confirmed value.
   if (hasTable("base")) db.exec("UPDATE fields SET value = (SELECT b.value FROM base b WHERE b.issue = fields.issue AND b.field = fields.field) WHERE EXISTS (SELECT 1 FROM base b WHERE b.issue = fields.issue AND b.field = fields.field)");
-  // 5. The first cycle re-reads every issue that lost something, and those holding comments posted through the hub (GitHub's author wins).
-  const touched = new Set([...input.changes.map((c) => c.issue), ...input.comments.map((c) => c.issue), ...input.conflicts.map((c) => c.issue)]);
-  for (const r of all<{ issue: string }>("comments", "SELECT DISTINCT issue FROM comments WHERE via_hub = 1")) touched.add(r.issue);
-  for (const id of touched) db.query("UPDATE issues SET gh_updated_at = NULL WHERE id = ?").run(id);
-  // 6. Local issues, with everything of theirs, then the pending comments.
+  // 5. The first cycle re-reads every held issue once: it restores what was dropped, gives comments posted through the
+  // hub GitHub's author, and gives every link the numbers of both ends.
+  db.exec("UPDATE issues SET gh_updated_at = NULL");
+  // 6. Unpushed local issues (no node id, so links name them by id), with everything of theirs, then the pending comments.
   for (const id of input.localIssues) {
-    const node = (db.query("SELECT node_id FROM issues WHERE id = ?").get(id) as { node_id: string | null }).node_id;
     for (const t of ["fields", "comments", "history"]) if (hasTable(t)) db.query(`DELETE FROM ${t} WHERE issue = ?`).run(id);
-    if (hasTable("links")) for (const end of node ? [id, node] : [id]) db.query("DELETE FROM links WHERE src = ? OR dst = ?").run(end, end);
+    if (hasTable("links")) db.query("DELETE FROM links WHERE src = ? OR dst = ?").run(id, id);
     db.query("DELETE FROM issues WHERE id = ?").run(id);
   }
   run("comments", "DELETE FROM comments WHERE state = 'pending'");
-  // 7. The write path's tables and columns.
+  // 7. A pushed hub-born issue takes its GitHub number as its id, everywhere it is keyed by id (links use node ids).
+  for (const r of all<{ id: string; number: number }>("issues", "SELECT id, number FROM issues WHERE id LIKE 'L-%' AND node_id IS NOT NULL AND number IS NOT NULL")) {
+    const to = String(r.number);
+    if (db.query("SELECT 1 FROM issues WHERE id = ?").get(to)) continue; // can't happen with a unique number; keep the L- id then
+    for (const t of ["fields", "comments", "history", "changes", "conflicts", "base", "items", "seen"]) if (hasTable(t)) db.query(`UPDATE ${t} SET issue = ? WHERE issue = ?`).run(to, r.id);
+    db.query("UPDATE issues SET id = ? WHERE id = ?").run(to, r.id);
+  }
+  // 8. The write path's tables and columns.
   for (const t of DROPPED_TABLES) db.exec(`DROP TABLE IF EXISTS ${t}`);
   for (const [t, c] of DROPPED_COLUMNS) if (hasTable(t) && has(t, c)) db.exec(`ALTER TABLE ${t} DROP COLUMN ${c}`);
-  // 8. Only the fields the hub reads.
+  // 9. Only the fields the hub reads.
   if (hasTable("fields")) db.query(`DELETE FROM fields WHERE field NOT IN (${ALL_FIELDS.map(() => "?").join(", ")})`).run(...ALL_FIELDS);
-  // 9.
-  for (const [t, c, type] of ADDED_COLUMNS) if (hasTable(t) && !has(t, c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${type}`);
   // 10.
+  for (const [t, c, type] of ADDED_COLUMNS) if (hasTable(t) && !has(t, c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} ${type}`);
+  // 11. closed_at is new: a closed issue takes its last state → CLOSED from history, else updated_at (Archive's 30 days count from it).
+  if (hasTable("fields")) {
+    const lastClose = hasTable("history")
+      ? `(SELECT h.at FROM history h WHERE h.issue = issues.id AND h.field = 'state' AND h.new = '"CLOSED"' ORDER BY h.at DESC, h.id DESC LIMIT 1)`
+      : "NULL";
+    db.exec(`UPDATE issues SET closed_at = COALESCE(${lastClose}, updated_at) WHERE closed_at IS NULL
+      AND EXISTS (SELECT 1 FROM fields f WHERE f.issue = issues.id AND f.field = 'state' AND f.value = '"CLOSED"')`);
+  }
+  // 12.
   db.query(`DELETE FROM meta WHERE key IN (${DROPPED_META.map(() => "?").join(", ")})`).run(...DROPPED_META);
-  // 11.
+  // 13.
   db.query("UPDATE schema_version SET version = ?").run(SCHEMA_VERSION);
   return summary;
 }

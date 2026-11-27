@@ -20,7 +20,7 @@ async function loopFor(opts: { backupDir?: string; start?: string } = {}) {
 
 test("loop with FakeClock runs exactly one cycle per interval and never overlaps", async () => {
   const t = await loopFor();
-  t.store.meta.set("lastReconcile", t.clock.now().toISOString()); // not due
+  t.store.meta.set("lastBackup", t.clock.now().toISOString()); // not due
   const t0 = t.clock.now().getTime();
   await t.loop.runLoop(3);
   const cycles = t.logs.filter((l) => l.msg === "cycle");
@@ -98,7 +98,7 @@ test("the nightly run is the backup only: copies the store to backups/hub-YYYY-M
   writeFileSync(join(dir, "notes.txt"), "keep me");
   const start = new Date(2026, 10, 20, 3, 0, 0).toISOString(); // 03:00 local on 20 Nov, minus the run's 5-minute advance below
   const t = await loopFor({ backupDir: dir, start: new Date(Date.parse(start) - 300_000 + 60_000).toISOString() });
-  t.store.meta.set("lastReconcile", new Date(2026, 10, 19, 3, 5).toISOString());
+  t.store.meta.set("lastBackup", new Date(2026, 10, 19, 3, 5).toISOString());
   t.clock.advance(300_000);
   expect(await t.loop.tick()).toBe("ran");
   const files = readdirSync(dir).filter((f) => f.endsWith(".sqlite")).sort();
@@ -106,7 +106,7 @@ test("the nightly run is the backup only: copies the store to backups/hub-YYYY-M
   expect(files.at(-1)).toBe(`hub-${localDate(t.clock.now())}.sqlite`);
   expect(files[0]).toBe("hub-2026-11-03.sqlite");
   expect(existsSync(join(dir, "notes.txt"))).toBe(true);
-  expect(t.store.meta.get("lastReconcile")).not.toBeNull();
+  expect(t.store.meta.get("lastBackup")).not.toBeNull();
   expect(t.logs.some((l) => l.msg === "reconcile")).toBe(false);
   expect(t.fake.calls.filter((c) => c.op === "projectFields" || c.op === "assignableUsers")).toEqual([]); // no full read
   t.clock.advance(300_000);
@@ -151,7 +151,7 @@ test("the hub refuses a hub.json naming another repo", () => {
 
 test("the cycle event and GET /sync after a cycle both have nextCycleAt later than lastCycle.finishedAt by the interval", async () => {
   const t = await loopFor();
-  t.store.meta.set("lastReconcile", t.clock.now().toISOString());
+  t.store.meta.set("lastBackup", t.clock.now().toISOString());
   await t.loop.runLoop(1);
   const st = t.loop.status();
   const fin = Date.parse(st.lastCycle!.finishedAt);
@@ -163,7 +163,7 @@ test("the cycle event and GET /sync after a cycle both have nextCycleAt later th
 });
 test("GET /sync recent holds at most 12 cycles, newest first", async () => {
   const t = await loopFor();
-  t.store.meta.set("lastReconcile", t.clock.now().toISOString());
+  t.store.meta.set("lastBackup", t.clock.now().toISOString());
   await t.loop.runLoop(14);
   const st = t.loop.status();
   expect(st.recent).toHaveLength(12);
@@ -171,4 +171,13 @@ test("GET /sync recent holds at most 12 cycles, newest first", async () => {
   expect(at).toEqual([...at].sort((a, b) => b - a));
   expect(st.recent[0]!.at).toBe(st.lastCycle!.startedAt);
   expect(st.recent[0]).toEqual({ at: st.lastCycle!.startedAt, durationMs: st.lastCycle!.durationMs, points: st.lastCycle!.points, pulled: 0 });
+});
+
+test("the nightly marker is lastBackup: a restart later the same day doesn't copy the store again", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hgs-backups-"));
+  const t = await loopFor({ backupDir: dir });
+  t.store.meta.set("lastBackup", t.clock.now().toISOString());
+  expect(await t.loop.tick()).toBe("ran");
+  expect(readdirSync(dir)).toEqual([]);
+  expect(t.logs.some((l) => l.msg === "backup")).toBe(false);
 });

@@ -36,7 +36,8 @@ function openStore(cfg: HubConfig): Store {
     mkdirSync(dirname(cfg.dbPath), { recursive: true });
     const backups = join(dirname(cfg.dbPath), "backups");
     mkdirSync(backups, { recursive: true });
-    Store.backupBefore(cfg.dbPath, join(backups, "hub-pre-v3.sqlite"));
+    const file = join(backups, "hub-pre-v3.sqlite");
+    if (Store.backupBefore(cfg.dbPath, file)) log({ msg: "backup", file });
   }
   const store = new Store(cfg.dbPath);
   const summary = store.migration;

@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { existsSync } from "node:fs";
+import { existsSync, renameSync, rmSync } from "node:fs";
 import { migrate, SCHEMA_VERSION, storedVersion } from "./schema.ts";
 import type { DropSummary } from "./drops.ts";
 import type {
@@ -39,14 +39,21 @@ export class Store {
   /** What the constructor's migration to v3 dropped; null for a fresh or already-v3 store. */
   readonly migration: DropSummary | null;
 
-  /** Copies the store file to dest (VACUUM INTO) when it exists below v3 and dest doesn't exist yet. True when it copied. */
+  /**
+   * Copies the store file to dest (VACUUM INTO) when it exists below v3 and dest doesn't exist yet. True when it copied.
+   * Opens read-write without create: a read-only open fails on a WAL store whose -wal and -shm files are gone.
+   * The copy goes to dest.tmp first and is renamed into place, so dest only ever names a complete copy.
+   */
   static backupBefore(path: string, dest: string): boolean {
     if (path === ":memory:" || !existsSync(path) || existsSync(dest)) return false;
-    const db = new Database(path, { readonly: true });
+    const db = new Database(path, { readwrite: true, create: false });
     try {
       const v = storedVersion(db);
       if (v === null || v >= SCHEMA_VERSION) return false;
-      db.query("VACUUM INTO ?").run(dest);
+      const tmp = `${dest}.tmp`;
+      rmSync(tmp, { force: true });
+      db.query("VACUUM INTO ?").run(tmp);
+      renameSync(tmp, dest);
       return true;
     } finally { db.close(); }
   }

@@ -83,9 +83,9 @@ export function localDate(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 /** The nightly run is due once per local day, from 03:00. */
-export function nightlyDue(now: Date, lastReconcileIso: string | null): boolean {
+export function nightlyDue(now: Date, lastBackupIso: string | null): boolean {
   if (now.getHours() < NIGHTLY_HOUR) return false;
-  return !lastReconcileIso || localDate(new Date(lastReconcileIso)) !== localDate(now);
+  return !lastBackupIso || localDate(new Date(lastBackupIso)) !== localDate(now);
 }
 
 export interface LoopDeps {
@@ -151,7 +151,7 @@ export class SyncLoop implements SyncControl {
       await this.exclusive(async () => {
         const { store, clock } = this.d;
         try {
-          if (nightlyDue(clock.now(), store.meta.get("lastReconcile"))) await this.nightly();
+          if (nightlyDue(clock.now(), store.meta.get("lastBackup"))) await this.nightly();
           await this.cycle();
         } finally {
           // The next scheduled cycle is one interval after this one finished (the loop sleeps that long next).
@@ -176,7 +176,7 @@ export class SyncLoop implements SyncControl {
       for (const old of all.slice(0, Math.max(0, all.length - BACKUPS_KEPT))) rmSync(join(backupDir, old));
       this.log({ msg: "backup", file });
     }
-    store.meta.set("lastReconcile", clock.now().toISOString());
+    store.meta.set("lastBackup", clock.now().toISOString());
   }
 
   /** Sleeps an interval, ticks, repeats (maxTicks for tests). */
