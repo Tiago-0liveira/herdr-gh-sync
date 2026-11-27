@@ -17,7 +17,7 @@ export const FIELD_DEFS: ProjectFieldDef[] = [
 ];
 
 export function idleStatus(): SyncStatus {
-  return { repo: REPO, project: "herdr-gh-sync sandbox", lastCycle: null, nextCycleAt: null, running: false, queueLength: 0, errors: [], budget: null, paused: null, recent: [], cycleIntervalS: 300 };
+  return { repo: REPO, project: "herdr-gh-sync sandbox", lastCycle: null, nextCycleAt: null, running: false, budget: null, paused: null, recent: [], cycleIntervalS: 300 };
 }
 
 export function makeHub(opts: { sync?: Partial<SyncControl> } = {}) {
@@ -37,10 +37,11 @@ export function makeHub(opts: { sync?: Partial<SyncControl> } = {}) {
   store.upsertFromGitHub(ghIssue(13, { labels: ["chore"], projectFields: { Status: "Ready" } }), { asBase: true });
   const auth = new Auth(store);
   const events = new EventHub();
-  const ran: { force: boolean; dryRun: boolean }[] = [];
+  /** One entry per runNow call: its first argument, which must be undefined (it takes none). */
+  const ran: unknown[] = [];
   const sync: SyncControl = {
-    status: () => ({ ...idleStatus(), queueLength: store.queueLength() }),
-    runNow: async (o) => { ran.push(o); return { startedAt: "", finishedAt: "", pulled: 0, pushed: 0, held: 0, failed: 0, conflicts: 0, points: 0 } as CycleReport; },
+    status: () => idleStatus(),
+    runNow: async (...args: unknown[]) => { ran.push(args[0]); return { startedAt: "", finishedAt: "", pulled: 0, points: 0 } as CycleReport; },
     ...opts.sync,
   };
   const handle = createApi({ store, auth, events, sync, options: new StoreOptions(store) });

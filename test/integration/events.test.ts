@@ -35,18 +35,18 @@ function client(url: string) {
 const api = async (url: string, method: string, path: string, token: string, body?: unknown) =>
   (await fetch(url + path, { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined })).json() as any;
 
-test("a PATCH in one client reaches a second connected client within 2 s", async () => {
+test("a write in one client reaches a second connected client within 2 s", async () => {
   const { h, s } = serve();
   const c = client(s.url);
   await c.open;
   c.ws.send(JSON.stringify({ token: h.tokens.read }));
   await c.until(() => c.msgs.some((m) => m.type === "hello"));
   const t0 = Date.now();
-  await api(s.url, "PATCH", "/issues/12", h.tokens.write, { version: 1, fields: { Status: "Done" } });
+  await api(s.url, "POST", "/issues/12/start", h.tokens.write, { agent: "claude-1" });
   await c.until(() => c.msgs.some((m) => m.type === "issue.updated"), 2000);
   expect(Date.now() - t0).toBeLessThan(2000);
   const ev = c.msgs.find((m) => m.type === "issue.updated");
-  expect(ev.data.issue.fields.Status).toBe("Done");
+  expect(ev.data.issue.claim.worker).toBe("alex/claude-1");
   expect(ev.data.by).toBe("alex");
   c.ws.close();
 });
@@ -58,7 +58,7 @@ test("hgs start shows the worker on a connected client", async () => {
   c.ws.send(JSON.stringify({ token: h.tokens.read }));
   await c.until(() => c.msgs.some((m) => m.type === "hello"));
   await api(s.url, "POST", "/issues/12/start", h.tokens.mbp, { agent: "claude-1" });
-  await c.until(() => c.msgs.some((m) => m.type === "issue.updated" && m.data.issue.fields.Worker === "mbp/claude-1"));
+  await c.until(() => c.msgs.some((m) => m.type === "issue.updated" && m.data.issue.claim?.worker === "mbp/claude-1"));
   c.ws.close();
 });
 
@@ -85,19 +85,19 @@ test("reconnect with since=<seq> replays exactly the missed events", async () =>
   await a.open;
   a.ws.send(JSON.stringify({ token: h.tokens.read }));
   await a.until(() => a.msgs.some((m) => m.type === "hello"));
-  await api(s.url, "PATCH", "/issues/12", h.tokens.write, { version: 1, fields: { title: "one" } });
+  await api(s.url, "POST", "/issues/12/start", h.tokens.write, { agent: "one" });
   await a.until(() => a.msgs.some((m) => m.type === "issue.updated"));
   const lastSeen = a.msgs.filter((m) => m.seq).at(-1).seq;
   a.ws.close();
-  await api(s.url, "PATCH", "/issues/12", h.tokens.write, { version: 2, fields: { title: "two" } });
-  await api(s.url, "PATCH", "/issues/13", h.tokens.write, { version: 1, fields: { title: "three" } });
+  await api(s.url, "POST", "/issues/12/step", h.tokens.write, { step: "verify" });
+  await api(s.url, "POST", "/issues/13/start", h.tokens.write, { agent: "three" });
   const b = client(s.url);
   await b.open;
   b.ws.send(JSON.stringify({ token: h.tokens.read, since: lastSeen }));
   await b.until(() => b.msgs.filter((m) => m.type === "issue.updated").length === 2);
   expect(b.msgs[0].type).toBe("hello");
   expect(b.msgs[0].seq).toBe(lastSeen + 2);
-  expect(b.msgs.slice(1).map((m) => [m.seq, m.data.issue.fields.title])).toEqual([[lastSeen + 1, "two"], [lastSeen + 2, "three"]]);
+  expect(b.msgs.slice(1).map((m) => [m.seq, m.data.issue.id, m.data.issue.claim.worker])).toEqual([[lastSeen + 1, "12", "alex/one"], [lastSeen + 2, "13", "alex/three"]]);
   b.ws.close();
 });
 

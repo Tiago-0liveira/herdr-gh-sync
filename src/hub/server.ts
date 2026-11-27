@@ -6,7 +6,6 @@ import type { EventHub } from "./events.ts";
 import type { Store } from "../store/store.ts";
 import type { GitHubClient } from "../sync/github.ts";
 import { runCycle, type Clock } from "../sync/cycle.ts";
-import { reconcile } from "../sync/reconcile.ts";
 import type { CycleReport, HubEvent, Json, SyncStatus } from "../shared/types.ts";
 import { BusyError } from "../shared/errors.ts";
 
@@ -96,7 +95,7 @@ export interface LoopDeps {
   backupDir?: string;
 }
 
-/** Runs a cycle every intervalMs and the nightly reconcile + backup, never two at once. Also the API's SyncControl. */
+/** Runs a cycle every intervalMs and the nightly backup, never two at once. Also the API's SyncControl. */
 export class SyncLoop implements SyncControl {
   private running = false;
   private stopped = false;
@@ -110,19 +109,16 @@ export class SyncLoop implements SyncControl {
     const r = last ? (JSON.parse(last) as CycleReport) : null;
     const since = store.meta.get("pausedSince");
     const reason = store.meta.get("pausedReason") as "budget" | "unreachable" | null;
-    const queueLength = store.queueLength();
     const budget = store.meta.get("budget");
     const project = store.meta.get("project");
-    const errors = [...store.failedChanges(), ...store.pendingChanges().filter((c) => c.error)]
-      .sort((a, b) => a.id - b.id).map((c) => ({ issue: c.issue, field: c.field, message: c.error! }));
     return {
       repo: store.meta.get("repo") ?? "",
       project: project ? (JSON.parse(project) as { title: string }).title : "",
-      lastCycle: r ? { startedAt: r.startedAt, finishedAt: r.finishedAt, durationMs: Date.parse(r.finishedAt) - Date.parse(r.startedAt), points: r.points, pulled: r.pulled, pushed: r.pushed } : null,
-      nextCycleAt: this.nextAt, running: this.running, queueLength, errors,
+      lastCycle: r ? { startedAt: r.startedAt, finishedAt: r.finishedAt, durationMs: Date.parse(r.finishedAt) - Date.parse(r.startedAt), points: r.points, pulled: r.pulled } : null,
+      nextCycleAt: this.nextAt, running: this.running,
       recent: JSON.parse(store.meta.get("recentCycles") ?? "[]"), cycleIntervalS: Math.round(this.d.intervalMs / 1000),
       budget: budget ? JSON.parse(budget) : null,
-      paused: since && reason ? { since, reason, banner: `GitHub sync paused since ${since.replace(/\.\d{3}Z$/, "Z")}, ${queueLength} changes waiting` } : null,
+      paused: since && reason ? { since, reason, banner: `GitHub reads paused since ${since.replace(/\.\d{3}Z$/, "Z")}` } : null,
     };
   }
 
@@ -138,27 +134,15 @@ export class SyncLoop implements SyncControl {
       this.running = false;
       this.publishStatus("cycle");
       if (wasPaused !== this.d.store.meta.get("pausedSince")) this.publishStatus("sync.state");
-      this.publishNeedsYou();
     }
   }
 
-  private needsYou = new Map<string, string[]>();
-  /** One needs_you event per user whose list changed since the last check. */
-  private publishNeedsYou() {
-    const now = this.d.store.needsYouAll();
-    for (const user of new Set([...now.keys(), ...this.needsYou.keys()])) {
-      const ids = now.get(user) ?? [];
-      if (ids.join() !== (this.needsYou.get(user) ?? []).join()) this.d.events.publish("needs_you", { user, ids });
-    }
-    this.needsYou = now;
+  private cycle() {
+    const { store, gh, events, clock, hubLogin } = this.d;
+    return runCycle({ store, gh, events, clock, hubLogin, log: this.log });
   }
 
-  private cycle(opts: { force?: boolean; dryRun?: boolean }) {
-    const { store, gh, events, clock, hubLogin, intervalMs } = this.d;
-    return runCycle({ store, gh, events, clock, hubLogin, intervalMs, log: this.log }, opts);
-  }
-
-  runNow(opts: { force: boolean; dryRun: boolean }): Promise<CycleReport> { return this.exclusive(() => this.cycle(opts)); }
+  runNow(): Promise<CycleReport> { return this.exclusive(() => this.cycle()); }
 
   /** One scheduled turn: the nightly work when due, then a cycle. */
   async tick(): Promise<"ran" | "skipped"> {
@@ -168,7 +152,7 @@ export class SyncLoop implements SyncControl {
         const { store, clock } = this.d;
         try {
           if (nightlyDue(clock.now(), store.meta.get("lastReconcile"))) await this.nightly();
-          await this.cycle({});
+          await this.cycle();
         } finally {
           // The next scheduled cycle is one interval after this one finished (the loop sleeps that long next).
           this.nextAt = new Date(clock.now().getTime() + this.d.intervalMs).toISOString();
@@ -180,8 +164,9 @@ export class SyncLoop implements SyncControl {
     return "ran";
   }
 
+  /** The nightly run: a backup of the store, nothing else. */
   private async nightly() {
-    const { store, gh, events, clock, hubLogin, backupDir } = this.d;
+    const { store, clock, backupDir } = this.d;
     if (backupDir) {
       mkdirSync(backupDir, { recursive: true });
       const file = join(backupDir, `hub-${localDate(clock.now())}.sqlite`);
@@ -190,12 +175,6 @@ export class SyncLoop implements SyncControl {
       const all = readdirSync(backupDir).filter((f) => /^hub-\d{4}-\d{2}-\d{2}\.sqlite$/.test(f)).sort();
       for (const old of all.slice(0, Math.max(0, all.length - BACKUPS_KEPT))) rmSync(join(backupDir, old));
       this.log({ msg: "backup", file });
-    }
-    try {
-      const r = await reconcile({ store, gh, events, hubLogin, log: this.log }, {});
-      this.log({ msg: "reconcile", gone: r.gone, held: r.held });
-    } catch (e) {
-      this.log({ level: "error", msg: "reconcile failed", error: (e as Error).message });
     }
     store.meta.set("lastReconcile", clock.now().toISOString());
   }

@@ -9,7 +9,7 @@ const setup = () => ({ store: new Store(":memory:"), gh: new FakeGitHub() });
 test("init imports every item and the issue, comment and link counts match GitHub", async () => {
   const { store, gh } = setup();
   const r = await initHub({ store, gh });
-  expect(r).toEqual({ issues: 32, comments: 14, links: 27, createdFields: ["Worker", "Created by"] });
+  expect(r).toEqual({ issues: 32, comments: 14, links: 27 });
   expect(store.listIssues()).toHaveLength(32);
   expect(store.listIssues().reduce((n, i) => n + i.comments.length, 0)).toBe(14);
   const links = new Set(store.listIssues().flatMap((i) => i.links).map((l) => `${l.kind}:${l.from}>${l.to}`));
@@ -17,24 +17,15 @@ test("init imports every item and the issue, comment and link counts match GitHu
   const nine = store.getIssue("9")!;
   expect(nine.fields.body).not.toContain("\r");
   expect(nine.fields.state).toBe("CLOSED");
-  expect(nine.sync.state).toBe("synced");
-  expect(store.base("1", "Status")).toBe("In progress");
-  expect(store.pendingChanges()).toEqual([]);
+  expect(store.getIssue("1")!.fields.Status).toBe("In progress");
 });
 
-test("init sends no write except creating the two missing text fields", async () => {
+test("init makes only read calls, and a second init too", async () => {
   const { store, gh } = setup();
   await initHub({ store, gh });
-  expect(gh.mutations.map((m) => m.op)).toEqual(["createTextField", "createTextField"]);
-});
-
-test("a second init creates no fields", async () => {
-  const { store, gh } = setup();
   await initHub({ store, gh });
-  gh.mutations = [];
-  const r = await initHub({ store, gh });
-  expect(r.createdFields).toEqual([]);
-  expect(gh.mutations).toEqual([]);
+  const reads = ["viewerLogin", "projectFields", "assignableUsers", "repoMeta", "listItems", "issueDetails", "moreComments"];
+  for (const c of gh.calls) expect(reads).toContain(c.op);
   expect(store.listIssues()).toHaveLength(32);
 });
 
@@ -50,7 +41,7 @@ test("init saves board metadata, the hub login and the pull marks", async () => 
   await initHub({ store, gh });
   const o = new StoreOptions(store);
   expect(o.options("Status")).toEqual(["Backlog", "Ready", "In progress", "In review", "Done"]);
-  expect(o.fieldDefs().map((f) => f.name)).toContain("Worker");
+  expect(o.fieldDefs().map((f) => f.name)).toContain("Status");
   expect(o.assignable()).toEqual(["Tiago-0liveira"]);
   expect(o.milestones()).toEqual(["v0.1", "v0.2"]);
   expect(o.repo()).toBe("Tiago-0liveira/herdr-gh-sync-sandbox");

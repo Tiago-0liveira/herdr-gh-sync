@@ -76,36 +76,6 @@ ${ISSUE_FRAGMENT}`,
   MoreComments: `query MoreComments($id: ID!, $after: String) { ${RATE}
   node(id: $id) { ... on Issue { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
     nodes { databaseId id author { login } body createdAt updatedAt } } } } }`,
-  RecentIssues: `query RecentIssues($owner: String!, $name: String!, $n: Int!) { ${RATE}
-  repository(owner: $owner, name: $name) { issues(first: $n, orderBy: { field: CREATED_AT, direction: DESC }) {
-    nodes { id number body author { login } } } } }`,
-} as const;
-
-export const M = {
-  CreateIssue: `mutation CreateIssue($repo: ID!, $title: String!, $body: String) {
-  createIssue(input: { repositoryId: $repo, title: $title, body: $body }) { issue { id number } } }`,
-  UpdateIssue: `mutation UpdateIssue($input: UpdateIssueInput!) { updateIssue(input: $input) { issue { id } } }`,
-  CloseIssue: `mutation CloseIssue($id: ID!, $reason: IssueClosedStateReason, $dup: ID) {
-  closeIssue(input: { issueId: $id, stateReason: $reason, duplicateIssueId: $dup }) { issue { id } } }`,
-  ReopenIssue: `mutation ReopenIssue($id: ID!) { reopenIssue(input: { issueId: $id }) { issue { id } } }`,
-  AddToProject: `mutation AddToProject($project: ID!, $content: ID!) {
-  addProjectV2ItemById(input: { projectId: $project, contentId: $content }) { item { id } } }`,
-  SetField: `mutation SetField($project: ID!, $item: ID!, $field: ID!, $value: ProjectV2FieldValue!) {
-  updateProjectV2ItemFieldValue(input: { projectId: $project, itemId: $item, fieldId: $field, value: $value }) { projectV2Item { id } } }`,
-  ClearField: `mutation ClearField($project: ID!, $item: ID!, $field: ID!) {
-  clearProjectV2ItemFieldValue(input: { projectId: $project, itemId: $item, fieldId: $field }) { projectV2Item { id } } }`,
-  AddComment: `mutation AddComment($id: ID!, $body: String!) {
-  addComment(input: { subjectId: $id, body: $body }) { commentEdge { node { id databaseId } } } }`,
-  UpdateComment: `mutation UpdateComment($id: ID!, $body: String!) { updateIssueComment(input: { id: $id, body: $body }) { issueComment { id } } }`,
-  DeleteComment: `mutation DeleteComment($id: ID!) { deleteIssueComment(input: { id: $id }) { clientMutationId } }`,
-  AddSubIssue: `mutation AddSubIssue($a: ID!, $b: ID!) { addSubIssue(input: { issueId: $a, subIssueId: $b }) { issue { id } } }`,
-  RemoveSubIssue: `mutation RemoveSubIssue($a: ID!, $b: ID!) { removeSubIssue(input: { issueId: $a, subIssueId: $b }) { issue { id } } }`,
-  AddBlockedBy: `mutation AddBlockedBy($a: ID!, $b: ID!) { addBlockedBy(input: { issueId: $a, blockingIssueId: $b }) { clientMutationId } }`,
-  RemoveBlockedBy: `mutation RemoveBlockedBy($a: ID!, $b: ID!) { removeBlockedBy(input: { issueId: $a, blockingIssueId: $b }) { clientMutationId } }`,
-  AddRelatesTo: `mutation AddRelatesTo($a: ID!, $b: ID!) { addRelatesTo(input: { issueId: $a, relatedIssueId: $b }) { clientMutationId } }`,
-  RemoveRelatesTo: `mutation RemoveRelatesTo($a: ID!, $b: ID!) { removeRelatesTo(input: { issueId: $a, relatedIssueId: $b }) { clientMutationId } }`,
-  CreateTextField: `mutation CreateTextField($project: ID!, $name: String!) {
-  createProjectV2Field(input: { projectId: $project, dataType: TEXT, name: $name }) { projectV2Field { ... on ProjectV2FieldCommon { id name dataType } } } }`,
 } as const;
 
 /** The operation name of a document: "query Details(...)" → "Details". */

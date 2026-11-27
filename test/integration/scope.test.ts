@@ -25,24 +25,12 @@ test("unassigning on GitHub publishes the issue as gone within one cycle, and re
 });
 test("an unassigned claimed issue stays until stop", async () => {
   const h = makeHub(); h.store.meta.set("assignees", JSON.stringify(["Tiago-0liveira"]));
-  await h.call("PATCH", "/issues/12", h.tokens.admin, { version: h.store.getIssue("12")!.version, fields: { assignees: ["Tiago-0liveira"] } });
+  h.store.applyPull("12", { assignees: ["Tiago-0liveira"] });
   await h.call("POST", "/issues/12/start", h.tokens.mbp, { agent: "lead-12" });
-  await h.call("PATCH", "/issues/12", h.tokens.admin, { version: h.store.getIssue("12")!.version, fields: { assignees: [] } });
+  h.store.applyPull("12", { assignees: [] }); // unassigned on GitHub
   expect((await h.call("GET", "/issues", h.tokens.read)).body.map((i: any) => i.id)).toContain("12");
   await h.call("POST", "/issues/12/stop", h.tokens.mbp, {});
   expect((await h.call("GET", "/issues", h.tokens.read)).body.map((i: any) => i.id)).not.toContain("12");
-});
-test("POST /issues gives a hub-born issue its creator as assignee when a scope is set", async () => {
-  const h = makeHub(); h.store.meta.set("assignees", JSON.stringify(["Tiago-0liveira"]));
-  const me = h.auth.issue("Tiago-0liveira", "write"); // a person's hub name is their GitHub login
-  const r = await h.call("POST", "/issues", me, { fields: { title: "Local" } });
-  expect(r.body.fields.assignees).toEqual(["Tiago-0liveira"]);
-});
-test("POST /issues refuses an issue that would be born outside the scope unless an in-scope assignee is given", async () => {
-  const h = makeHub(); h.store.meta.set("assignees", JSON.stringify(["Tiago-0liveira"])); const got: any[] = []; h.events.subscribe((e) => got.push(e));
-  const r = await h.call("POST", "/issues", h.tokens.write, { fields: { title: "Other" } }); // alex isn't assignable
-  expect(r.status).toBe(422); expect(r.body.field).toBe("assignees"); expect(r.body.scope).toEqual(["Tiago-0liveira"]); expect(got).toEqual([]);
-  expect((await h.call("POST", "/issues", h.tokens.write, { fields: { title: "Other", assignees: ["Tiago-0liveira"] } })).status).toBe(201);
 });
 test("GET /meta lists the steps", async () => {
   const h = makeHub(); expect((await h.call("GET", "/meta", h.tokens.read)).body.steps.map((s: any) => s.id)).toContain("verify");

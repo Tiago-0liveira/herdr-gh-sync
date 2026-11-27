@@ -115,30 +115,11 @@ test("details are fetched in pages of 10", async () => {
   expect(r.requests.map((x) => x.variables.ids.length)).toEqual([10, 10, 3]);
 });
 
-test("setProjectField resolves the option id and sends one mutation", async () => {
-  const requests: any[] = [];
-  const f = (async (_u: unknown, init?: RequestInit) => {
-    const body = JSON.parse(String(init!.body));
-    requests.push(body);
-    const op = /(?:query|mutation)\s+(\w+)/.exec(body.query)![1]!;
-    if (op === "ProjectFields") return new Response(JSON.stringify((await Bun.file(`${dir}ProjectFields.json`).json()).response));
-    return new Response(JSON.stringify({ data: { updateProjectV2ItemFieldValue: { projectV2Item: { id: "x" } } } }));
-  }) as unknown as typeof fetch;
-  const gh = new GraphQLGitHub({ token: "t", repo: "Tiago-0liveira/herdr-gh-sync-sandbox", repoId: "R_kgDOV0Sneg", projectId: "PVT_kwHOAMdnz84BsVcV", fetch: f });
-  await gh.setProjectField("PVTI_x", "Status", "Done");
-  const m = requests.at(-1);
-  expect(m.query).toContain("mutation SetField");
-  expect(m.variables.value.singleSelectOptionId).toBeString();
-  expect(m.variables.field).toBe((state as any)["field:Status"]);
-  const err = await gh.setProjectField("PVTI_x", "Status", "Doing").catch((e) => e);
-  expect(err.permanent).toBe(true);
-});
-
 test("HTTP 502 is a transient error; a GraphQL NOT_FOUND is permanent", async () => {
   const mk = (res: () => Response) => new GraphQLGitHub({ token: "t", repo: "a/b", repoId: "R", projectId: "P", fetch: (async () => res()) as unknown as typeof fetch });
   const e1 = await mk(() => new Response("bad gateway", { status: 502 })).listItems({}).catch((e) => e);
   expect(e1.permanent).toBe(false);
-  const e2 = await mk(() => new Response(JSON.stringify({ errors: [{ type: "NOT_FOUND", message: "Could not resolve" }] }))).reopenIssue("I_x").catch((e) => e);
+  const e2 = await mk(() => new Response(JSON.stringify({ errors: [{ type: "NOT_FOUND", message: "Could not resolve" }] }))).viewerLogin().catch((e) => e);
   expect(e2.permanent).toBe(true);
   const e3 = await mk(() => new Response(JSON.stringify({ errors: [{ type: "RATE_LIMITED", message: "slow down" }] }))).listItems({}).catch((e) => e);
   expect(e3.permanent).toBe(false); expect(e3.rateLimited).toBe(true);

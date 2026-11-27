@@ -1,6 +1,5 @@
-import type { FieldMap, FieldName, GhIssue, IssueField, Json } from "../shared/types.ts";
-import { ALL_FIELDS, ISSUE_FIELDS, PROJECT_FIELDS } from "../shared/types.ts";
-import { stripMarkers } from "./markers.ts";
+import type { FieldMap, FieldName, GhIssue, IssueField, Json, Link } from "../shared/types.ts";
+import { ISSUE_FIELDS, PROJECT_FIELDS } from "../shared/types.ts";
 
 const SET_FIELDS: FieldName[] = ["labels", "assignees"];
 const KEEP_EMPTY: FieldName[] = ["title", "body"];
@@ -30,11 +29,11 @@ export function sameValue(field: FieldName, a: Json | undefined, b: Json | undef
   return JSON.stringify(normalize(field, a)) === JSON.stringify(normalize(field, b));
 }
 
-/** Every hub field of a GitHub snapshot, normalized, with null for what is unset. Hub markers are stripped from the body. */
+/** Every hub field of a GitHub snapshot, normalized, with null for what is unset. The body is GitHub's as it is. */
 export function ghFieldMap(gh: GhIssue): FieldMap {
   const m: FieldMap = {};
   const issue: Record<IssueField, Json> = {
-    title: gh.title, body: stripMarkers(gh.body), state: gh.state, stateReason: gh.stateReason,
+    title: gh.title, body: gh.body, state: gh.state, stateReason: gh.stateReason,
     labels: gh.labels, assignees: gh.assignees, milestone: gh.milestone, issueType: gh.issueType,
   };
   for (const f of ISSUE_FIELDS) m[f] = normalize(f, issue[f]);
@@ -42,9 +41,10 @@ export function ghFieldMap(gh: GhIssue): FieldMap {
   return m;
 }
 
-/** A complete field map: every field present, normalized, null when missing. */
-export function fullFieldMap(fields: FieldMap): FieldMap {
-  const m: FieldMap = {};
-  for (const f of ALL_FIELDS) m[f] = normalize(f, fields[f] ?? null);
-  return m;
+export const linkKey = (l: Link) => `${l.kind}:${l.from}>${l.to}`;
+
+/** relates_to has no direction: store it with from < to so both sides report the same link. */
+export function canonLink(l: Link): Link {
+  if (l.kind === "relates_to" && l.from > l.to) return { kind: l.kind, from: l.to, to: l.from };
+  return { kind: l.kind, from: l.from, to: l.to };
 }

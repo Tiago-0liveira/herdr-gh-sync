@@ -1,8 +1,8 @@
 import type { GitHubClient, ItemRef, RateLimit, RepoMeta, SearchHit } from "./github.ts";
-import type { FieldMap, FieldName, GhComment, GhIssue, GhPr, Json, Link, PrChecks, ProjectFieldDef } from "../shared/types.ts";
+import type { FieldMap, FieldName, GhComment, GhIssue, GhPr, Link, PrChecks, ProjectFieldDef } from "../shared/types.ts";
 import { PROJECT_FIELDS } from "../shared/types.ts";
 import { GitHubError } from "../shared/errors.ts";
-import { M, Q, operationName } from "./queries.ts";
+import { Q, operationName } from "./queries.ts";
 
 const ENDPOINT = "https://api.github.com/graphql";
 const DETAILS_PAGE = 10;
@@ -11,16 +11,12 @@ const RATE_CACHE_MS = 10 * 60_000;
 
 export interface GraphQLOptions { token: string; repo: string; repoId: string; projectId: string; fetch?: typeof fetch }
 
-/** The only code that calls api.github.com. */
+/** The only code that calls api.github.com. It sends queries only: a mutation is refused before any request. */
 export class GraphQLGitHub implements GitHubClient {
   private points = 0;
   private fetchFn: typeof fetch;
   private owner: string;
   private name: string;
-  private fieldCache: ProjectFieldDef[] | null = null;
-  private labelIds: Map<string, string> | null = null;
-  private milestoneIds: Map<string, string> | null = null;
-  private userIds: Map<string, string> | null = null;
   private lastRate: { at: number; rate: RateLimit } | null = null;
 
   constructor(private o: GraphQLOptions) {
@@ -31,6 +27,7 @@ export class GraphQLGitHub implements GitHubClient {
   pointsUsed() { return this.points; }
 
   private async gql(doc: string, variables: Record<string, unknown> = {}): Promise<any> {
+    if (/^\s*mutation/.test(doc)) throw new GitHubError("the hub is read-only: no mutations", true);
     const op = operationName(doc);
     let res: Response;
     try {
@@ -54,13 +51,13 @@ export class GraphQLGitHub implements GitHubClient {
     if (rl) {
       this.points += rl.cost ?? 0;
       this.lastRate = { at: Date.now(), rate: { remaining: rl.remaining, limit: rl.limit, resetAt: rl.resetAt } };
-    } else if (doc.trimStart().startsWith("mutation")) this.points += 1;
+    }
     if (body?.errors?.length) {
       const e = body.errors[0];
       const msg = `${op}: ${e.type ?? ""} ${e.message ?? JSON.stringify(e)}`.trim();
       if (e.type === "RATE_LIMITED") throw new GitHubError(msg, false, true);
-      // A partial answer (data present) to a query is still usable when the error is about one node.
-      if (body.data && !doc.trimStart().startsWith("mutation") && e.type === "NOT_FOUND") return body.data;
+      // A partial answer (data present) is still usable when the error is about one node.
+      if (body.data && e.type === "NOT_FOUND") return body.data;
       // Anything but rate limiting is an answer about the request itself (unknown id, invalid value): retrying will not help.
       throw new GitHubError(msg, true);
     }
@@ -81,7 +78,7 @@ export class GraphQLGitHub implements GitHubClient {
   async projectFields(): Promise<ProjectFieldDef[]> {
     const d = await this.gql(Q.ProjectFields, { project: this.o.projectId });
     const nodes: any[] = d.node?.fields?.nodes ?? [];
-    this.fieldCache = nodes.filter((n) => n?.id).map((n) => ({
+    return nodes.filter((n) => n?.id).map((n) => ({
       id: n.id, name: n.name, dataType: n.dataType,
       options: n.options ? n.options.map((o: any) => ({ id: o.id, name: o.name, color: o.color }))
         : n.configuration ? [...(n.configuration.iterations ?? []), ...(n.configuration.completedIterations ?? [])]
@@ -89,21 +86,17 @@ export class GraphQLGitHub implements GitHubClient {
           .map((i: any) => ({ id: i.id, name: i.title, color: "GRAY" }))
         : [],
     }));
-    return structuredClone(this.fieldCache);
   }
 
   async assignableUsers(): Promise<string[]> {
     const d = await this.gql(Q.AssignableUsers, { owner: this.owner, name: this.name });
     const nodes: any[] = d.repository.assignableUsers.nodes;
-    this.userIds = new Map(nodes.map((u) => [u.login, u.id]));
     return nodes.map((u) => u.login);
   }
 
   async repoMeta(): Promise<RepoMeta> {
     const d = await this.gql(Q.RepoMeta, { owner: this.owner, name: this.name, project: this.o.projectId });
     const labels: any[] = d.repository.labels.nodes, ms: any[] = d.repository.milestones.nodes;
-    this.labelIds = new Map(labels.map((l) => [l.name, l.id]));
-    this.milestoneIds = new Map(ms.map((m) => [m.title, m.id]));
     return { labels: labels.map((l) => ({ name: l.name, color: String(l.color ?? "ededed").toLowerCase(), description: l.description || null })), milestones: ms.map((m) => m.title), project: { title: d.node.title, number: d.node.number, url: d.node.url } };
   }
 
@@ -145,11 +138,6 @@ export class GraphQLGitHub implements GitHubClient {
     return { comments: conn.nodes.map(parseComment), endCursor: conn.pageInfo.hasNextPage ? conn.pageInfo.endCursor : null };
   }
 
-  async recentIssues(n: number) {
-    const d = await this.gql(Q.RecentIssues, { owner: this.owner, name: this.name, n });
-    return (d.repository.issues.nodes as any[]).map((i) => ({ nodeId: i.id, number: i.number, body: i.body, author: i.author?.login ?? "ghost" }));
-  }
-
   parseIssue(n: any): GhIssue {
     const me = n.id as string;
     const links: Link[] = [];
@@ -178,89 +166,6 @@ export class GraphQLGitHub implements GitHubClient {
       commentsEndCursor: n.comments?.pageInfo?.hasNextPage ? n.comments.pageInfo.endCursor : null,
       links, prs,
     };
-  }
-
-  // ------------------------------------------------------------------ writes
-
-  async createTextField(name: string): Promise<ProjectFieldDef> {
-    const d = await this.gql(M.CreateTextField, { project: this.o.projectId, name });
-    const f = d.createProjectV2Field.projectV2Field;
-    this.fieldCache = null;
-    return { id: f.id, name: f.name, dataType: f.dataType, options: [] };
-  }
-
-  async createIssue(i: { title: string; body: string }) {
-    const d = await this.gql(M.CreateIssue, { repo: this.o.repoId, title: i.title, body: i.body });
-    return { nodeId: d.createIssue.issue.id as string, number: d.createIssue.issue.number as number };
-  }
-
-  private async ids(kind: "labels" | "milestones" | "users", names: string[]): Promise<string[]> {
-    const get = () => (kind === "labels" ? this.labelIds : kind === "milestones" ? this.milestoneIds : this.userIds);
-    if (!get() || names.some((n) => !get()!.has(n))) { if (kind === "users") await this.assignableUsers(); else await this.repoMeta(); }
-    return names.map((n) => {
-      const id = get()!.get(n);
-      if (!id) throw new GitHubError(`unknown ${kind === "users" ? "user" : kind.slice(0, -1)} ${n}`, true);
-      return id;
-    });
-  }
-
-  async updateIssue(nodeId: string, patch: FieldMap): Promise<void> {
-    const input: Record<string, unknown> = { id: nodeId };
-    if ("title" in patch) input.title = patch.title;
-    if ("body" in patch) input.body = patch.body ?? "";
-    if ("labels" in patch) input.labelIds = await this.ids("labels", (patch.labels as string[]) ?? []);
-    if ("assignees" in patch) input.assigneeIds = await this.ids("users", (patch.assignees as string[]) ?? []);
-    if ("milestone" in patch) input.milestoneId = patch.milestone ? (await this.ids("milestones", [patch.milestone as string]))[0] : null;
-    if ("issueType" in patch) throw new GitHubError("changing the issue type is not supported by the hub", true);
-    if (Object.keys(input).length === 1) return;
-    await this.gql(M.UpdateIssue, { input });
-  }
-
-  async closeIssue(nodeId: string, reason: string, duplicateOf?: string) {
-    await this.gql(M.CloseIssue, { id: nodeId, reason: reason || "COMPLETED", dup: duplicateOf ?? null });
-  }
-  async reopenIssue(nodeId: string) { await this.gql(M.ReopenIssue, { id: nodeId }); }
-
-  async addToProject(issueNodeId: string) {
-    const d = await this.gql(M.AddToProject, { project: this.o.projectId, content: issueNodeId });
-    return { itemId: d.addProjectV2ItemById.item.id as string };
-  }
-
-  async setProjectField(itemId: string, field: FieldName, value: Json): Promise<void> {
-    let def = (this.fieldCache ?? (await this.projectFields())).find((f) => f.name === field);
-    const optionId = (d: ProjectFieldDef | undefined) => d?.options.find((o) => o.name === value)?.id;
-    if (!def || ((def.dataType === "SINGLE_SELECT" || def.dataType === "ITERATION") && value !== null && !optionId(def))) {
-      def = (await this.projectFields()).find((f) => f.name === field); // options may have changed on GitHub
-    }
-    if (!def) throw new GitHubError(`unknown Project field ${field}`, true);
-    if (value === null || value === "") { await this.gql(M.ClearField, { project: this.o.projectId, item: itemId, field: def.id }); return; }
-    let v: Record<string, unknown>;
-    switch (def.dataType) {
-      case "SINGLE_SELECT": { const id = optionId(def); if (!id) throw new GitHubError(`unknown option ${String(value)} for ${field}`, true); v = { singleSelectOptionId: id }; break; }
-      case "ITERATION": { const id = optionId(def); if (!id) throw new GitHubError(`unknown iteration ${String(value)}`, true); v = { iterationId: id }; break; }
-      case "NUMBER": v = { number: Number(value) }; break;
-      case "DATE": v = { date: String(value) }; break;
-      case "TEXT": v = { text: String(value) }; break;
-      default: throw new GitHubError(`field ${field} (${def.dataType}) cannot be set`, true);
-    }
-    await this.gql(M.SetField, { project: this.o.projectId, item: itemId, field: def.id, value: v });
-  }
-
-  async addComment(nodeId: string, body: string) {
-    const d = await this.gql(M.AddComment, { id: nodeId, body });
-    const n = d.addComment.commentEdge.node;
-    return { id: n.databaseId as number, nodeId: n.id as string };
-  }
-  async updateComment(commentNodeId: string, body: string) { await this.gql(M.UpdateComment, { id: commentNodeId, body }); }
-  async deleteComment(commentNodeId: string) { await this.gql(M.DeleteComment, { id: commentNodeId }); }
-
-  async addLink(l: Link) {
-    const [doc, a, b] = l.kind === "parent" ? [M.AddSubIssue, l.from, l.to] : l.kind === "blocked_by" ? [M.AddBlockedBy, l.from, l.to] : [M.AddRelatesTo, l.from, l.to];
-    await this.gql(doc, { a, b });
-  }
-  async removeLink(l: Link) {
-    const [doc, a, b] = l.kind === "parent" ? [M.RemoveSubIssue, l.from, l.to] : l.kind === "blocked_by" ? [M.RemoveBlockedBy, l.from, l.to] : [M.RemoveRelatesTo, l.from, l.to];
-    await this.gql(doc, { a, b });
   }
 }
 

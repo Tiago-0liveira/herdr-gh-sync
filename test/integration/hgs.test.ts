@@ -19,7 +19,7 @@ beforeAll(async () => {
   await initHub({ store, gh: new FakeGitHub() });
   const auth = new Auth(store);
   tokens = { tiago: auth.issue("tiago", "admin"), mbp: auth.issue("mbp", "write", "tiago"), viewer: auth.issue("viewer", "read") };
-  const sync = { status: () => ({ ...idleStatus(), queueLength: store.queueLength() }), runNow: async (o: any) => ({ startedAt: "", finishedAt: "", pulled: 0, pushed: 0, held: 0, failed: 0, conflicts: 0, points: 0, planned: o.dryRun ? ["#7 Status → \"Done\""] : undefined }) };
+  const sync = { status: () => idleStatus(), runNow: async () => ({ startedAt: "", finishedAt: "", pulled: 3, points: 2 }) };
   server = startServer({ store, auth, events: new EventHub(), sync, options: new StoreOptions(store), port: 0 });
   dir = mkdtempSync(join(tmpdir(), "hgs-cli-"));
 });
@@ -53,28 +53,16 @@ test("hgs list filters and prints one line per issue", async () => {
   expect(r.out.trim().split("\n").map((l) => l.split(/\s+/)[0])).toEqual(["#20", "#22"]);
 });
 
-test("hgs edit 7 --status Done then hgs show 7 --json shows Done and sync.state pending", async () => {
-  expect((await hgs(["edit", "7", "--status", "Done"])).code).toBe(0);
-  const r = await hgs(["show", "7", "--json"]);
-  const i = JSON.parse(r.out);
-  expect(i.fields.Status).toBe("Done");
-  expect(i.sync.state).toBe("pending");
-});
+/** Status is GitHub's: a test moves it the way a cycle would. */
+const ready = (id: string) => store.applyPull(id, { Status: "Ready" });
 
-test("hgs edit adds and removes labels", async () => {
-  expect((await hgs(["edit", "8", "--label+", "bug", "--label-", "enhancement"])).code).toBe(0);
-  expect(JSON.parse((await hgs(["show", "8", "--json"])).out).fields.labels).toEqual(["area:core", "bug"]);
-});
-
-const ready = (id: string) => store.editIssue(id, { Status: "Ready" }, "tiago", store.getIssue(id)!.version);
-
-test("hgs start 7 --agent claude-1 with a machine token mbp → Worker mbp/claude-1, and HC_TERMINAL_ID=t11 sets the claim's terminal", async () => {
+test("hgs start 7 --agent claude-1 with a machine token mbp → claim mbp/claude-1, Status kept, and HC_TERMINAL_ID=t11 sets the claim's terminal", async () => {
   ready("7");
   const r = await hgs(["start", "7", "--agent", "claude-1", "--json"], { token: tokens.mbp, env: { HC_TERMINAL_ID: "t11" } });
   expect(r.code).toBe(0);
   const i = JSON.parse(r.out);
-  expect(i.fields.Worker).toBe("mbp/claude-1");
-  expect(i.fields.Status).toBe("In progress");
+  expect(i.claim.worker).toBe("mbp/claude-1");
+  expect(i.fields.Status).toBe("Ready");
   expect(i.claim).toMatchObject({ worker: "mbp/claude-1", owner: "tiago", terminal: "t11" });
   expect(i.claim.host).toBeString();
   const s = JSON.parse((await hgs(["stop", "7", "--json"], { token: tokens.mbp })).out);
@@ -84,7 +72,7 @@ test("hgs start 7 --agent claude-1 with a machine token mbp → Worker mbp/claud
 test("hgs start takes the agent name from HGS_AGENT", async () => {
   ready("8");
   const i = JSON.parse((await hgs(["start", "8", "--json"], { token: tokens.mbp, env: { HGS_AGENT: "codex-2" } })).out);
-  expect(i.fields.Worker).toBe("mbp/codex-2");
+  expect(i.claim.worker).toBe("mbp/codex-2");
 });
 
 test("hgs step 9 verify prints the step and --json returns the issue", async () => {
@@ -117,40 +105,36 @@ test("hgs config set launch.argv refuses anything but a JSON list of strings", a
   expect((await hgs(["config", "set", "launch.nope", "x"], { config: cfg })).code).toBe(2);
 });
 
-test("hgs edit with a stale version exits 3 and prints the current issue", async () => {
-  const r = await hgs(["edit", "9", "--title", "x", "--version", "0", "--json"]);
-  expect(r.code).toBe(3);
-  expect(JSON.parse(r.out).current.number).toBe(9);
-});
-
 test("unknown command exits 2 with usage", async () => {
   const r = await hgs(["frobnicate"]);
   expect(r.code).toBe(2);
   expect(r.err).toContain("usage: hgs");
 });
 
-test("a read token cannot edit: exit 1 with the hub's error", async () => {
-  const r = await hgs(["edit", "9", "--title", "x"], { token: tokens.viewer });
+test("a read token cannot start: exit 1 with the hub's error", async () => {
+  ready("10");
+  const r = await hgs(["start", "10", "--agent", "x"], { token: tokens.viewer });
   expect(r.code).toBe(1);
   expect(r.err).toContain("needs the write role");
 });
 
-test("hgs new, comment and link", async () => {
-  const n = JSON.parse((await hgs(["new", "--title", "From hgs", "--status", "Ready", "--json"])).out);
-  expect(n.id).toBe("L-1");
-  const c = JSON.parse((await hgs(["comment", "10", "hello there", "--json"])).out);
-  expect(c.comments.at(-1).body).toBe("hello there");
-  const l = JSON.parse((await hgs(["link", "13", "--relates-to", "14", "--json"])).out);
-  expect(l.links.some((x: any) => x.kind === "relates_to")).toBe(true);
-  const u = JSON.parse((await hgs(["link", "13", "--relates-to", "14", "--remove", "--json"])).out);
-  expect(u.links.some((x: any) => x.kind === "relates_to")).toBe(false);
+test("removed commands", async () => {
+  for (const args of [["new", "--title", "x"], ["edit", "12", "--title", "x"], ["comment", "12", "hi"], ["link", "12", "--parent", "7"]]) {
+    const r = await hgs(args);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("unknown command");
+  }
+  expect((await hgs(["sync", "run", "--dry-run"])).code).toBe(2);
 });
 
-test("hgs sync status and sync run --dry-run", async () => {
+test("hgs sync status and sync run", async () => {
   const s = JSON.parse((await hgs(["sync", "status", "--json"])).out);
-  expect(s).toHaveProperty("queueLength");
-  const r = JSON.parse((await hgs(["sync", "run", "--dry-run", "--json"])).out);
-  expect(r.planned).toEqual(["#7 Status → \"Done\""]);
+  expect(s).toHaveProperty("lastCycle");
+  expect(s).not.toHaveProperty("queueLength");
+  const r = await hgs(["sync", "run"]);
+  expect(r.code).toBe(0);
+  expect(r.out.trim()).toBe("pulled 3, 2 points");
+  expect((await hgs(["sync", "run", "--force"])).code).toBe(2);
 });
 
 test("hgs user add prints the new token once", async () => {
@@ -205,9 +189,10 @@ test("hgs events prints events as JSON lines", async () => {
     const i = buf.indexOf("\n"); const l = buf.slice(0, i); buf = buf.slice(i + 1); return l;
   };
   expect(JSON.parse(await readLine()).type).toBe("hello");
-  await hgs(["edit", "11", "--priority", "P0"]);
+  ready("11");
+  await hgs(["start", "11", "--agent", "ev-1"], { token: tokens.mbp });
   const ev = JSON.parse(await readLine());
   expect(ev.type).toBe("issue.updated");
-  expect(ev.data.issue.fields.Priority).toBe("P0");
+  expect(ev.data.issue.claim.worker).toBe("mbp/ev-1");
   p.kill();
 }, 10000);

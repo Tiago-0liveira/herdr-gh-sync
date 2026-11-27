@@ -1,4 +1,4 @@
-// herdr-gh-sync: init | serve | user add <name> --role <role> [--owner <o>] | sync run [--dry-run] [--force]
+// herdr-gh-sync: init | serve | user add <name> --role <role> [--owner <o>] | sync run
 // The only place in the hub that reads the environment, config files and the real clock.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -14,7 +14,7 @@ import { EventHub } from "./events.ts";
 import { StoreOptions } from "./options.ts";
 import { SyncLoop, startServer } from "./server.ts";
 
-const USAGE = `usage: herdr-gh-sync init | serve | user add <name> --role read|write|admin [--owner <name>] | sync run [--dry-run] [--force]`;
+const USAGE = `usage: herdr-gh-sync init | serve | user add <name> --role read|write|admin [--owner <name>] | sync run`;
 const realClock = { now: () => new Date(), sleep: (ms: number) => Bun.sleep(ms) };
 const log = (l: Record<string, unknown>) => console.log(JSON.stringify({ at: new Date().toISOString(), ...l }));
 
@@ -39,11 +39,11 @@ function openStore(cfg: HubConfig): Store {
   return store;
 }
 
-function github(cfg: HubConfig, ghTokenPath: string, store: Store) {
+function github(cfg: HubConfig, ghTokenPath: string) {
   const token = process.env.GH_TOKEN || (existsSync(ghTokenPath) ? readFileSync(ghTokenPath, "utf8").trim() : "");
   if (!token) throw new Error(`no GitHub token: set GH_TOKEN or write ${ghTokenPath} (mode 600)`);
   const inner = new GraphQLGitHub({ token, repo: cfg.repo, repoId: cfg.repoId, projectId: cfg.projectId });
-  return new ScopedGitHub(inner, cfg, { issue: (n) => store.findByNode(n) !== null }, { log });
+  return new ScopedGitHub(inner, cfg, { log });
 }
 
 async function main(argv: string[]): Promise<number> {
@@ -65,7 +65,7 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === "init") {
     const { cfg, ghTokenPath } = config();
     const store = openStore(cfg);
-    const gh = github(cfg, ghTokenPath, store);
+    const gh = github(cfg, ghTokenPath);
     const before = await gh.rateLimit();
     log({ msg: "rateLimit before", remaining: before.remaining });
     const r = await initHub({ store, gh, repo: cfg.repo });
@@ -73,19 +73,20 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
   if (cmd === "sync" && sub === "run") {
+    if (rest.some((a) => a !== "--json")) { console.error(USAGE); return 2; }
     const { cfg, ghTokenPath } = config();
     const store = openStore(cfg);
-    const gh = github(cfg, ghTokenPath, store);
+    const gh = github(cfg, ghTokenPath);
     const hubLogin = store.meta.get("hubLogin") ?? (await gh.viewerLogin());
     const loop = new SyncLoop({ store, gh, events: new EventHub(), clock: realClock, hubLogin, intervalMs: cfg.intervalMs, log });
-    const r = await loop.runNow({ force: rest.includes("--force"), dryRun: rest.includes("--dry-run") });
+    const r = await loop.runNow();
     console.log(JSON.stringify(r, null, rest.includes("--json") ? undefined : 2));
     return 0;
   }
   if (cmd === "serve") {
     const { cfg, ghTokenPath } = config();
     const store = openStore(cfg);
-    const gh = github(cfg, ghTokenPath, store);
+    const gh = github(cfg, ghTokenPath);
     if (!store.meta.get("hubLogin")) throw new Error("run `herdr-gh-sync init` first");
     const events = new EventHub(1000, Number(store.meta.get("lastSeq") ?? 0));
     events.subscribe((e) => store.meta.set("lastSeq", String(e.seq)));

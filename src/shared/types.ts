@@ -10,16 +10,9 @@ export type Json = string | number | boolean | null | Json[] | { [k: string]: Js
 export type FieldMap = Partial<Record<FieldName, Json>>;
 export type IssueId = string; // "123" or "L-3"
 export type Role = "read" | "write" | "admin";
-export type ChangeState = "pending" | "pushed" | "failed";
-export type SyncState = "synced" | "pending" | "conflict" | "error";
 export type LinkKind = "parent" | "blocked_by" | "relates_to";
 /** Node ids. parent: from = parent, to = child. blocked_by: from is blocked by to. relates_to: from relates to to. */
 export interface Link { kind: LinkKind; from: string; to: string }
-export type ChangeKind = FieldName | "link" | "comment" | "create" | "close";
-export interface Change {
-  id: number; issue: string; field: ChangeKind;
-  value: Json; user: string; at: string; state: ChangeState; error?: string;
-}
 
 export const EVENT_TYPES = ["issue.updated", "issue.created", "comment.created", "comment.updated", "comment.deleted", "sync.state", "cycle", "needs_you"] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
@@ -63,22 +56,14 @@ export interface ProjectFieldDef { id: string; name: string; dataType: string; o
 // ---- Hub shapes (what the API returns; the pane displays these as they are)
 
 export interface Claim { worker: string; owner: string; since: string; host: string | null; terminal: string | null }
-export interface IssueSync {
-  state: SyncState; matchedAt: string | null; pendingFields: FieldName[];
-  conflicts: { field: FieldName; ghValue: Json; detectedAt: string; commentId: number | null }[];
-  errors: { field: FieldName; message: string; attempts: number; firstFailedAt: string; nextTryAt: string | null; permanent: boolean }[];
-}
-export interface HubComment {
-  id: number; ghId: number | null; author: string; hubUser: string | null; viaHub: boolean;
-  state: "pending" | "posted"; deleted: boolean; body: string; createdAt: string; updatedAt: string;
-}
+export interface HubComment { id: number; ghId: number | null; author: string; deleted: boolean; body: string; createdAt: string; updatedAt: string }
 export interface Step { id: string; label: string }
 export interface Progress { step: string; label: string; index: number; total: number; round: number; at: string; by: string }
 export interface HubIssue {
   id: IssueId; nodeId: string | null; number: number | null; itemId: string | null; version: number;
   fields: FieldMap; comments: HubComment[]; links: Link[]; prs: GhPr[];
   author: string; createdAt: string; updatedAt: string; statusChangedAt: string | null;
-  claim: Claim | null; sync: IssueSync;
+  claim: Claim | null;
   progress: Progress | null;
   /** Set when the issue left the board (deleted, transferred out, removed from the Project); it stays in history. */
   gone?: string;
@@ -89,19 +74,15 @@ export interface TimelineEvent { at: string; by: string | null; source: "hub" | 
 
 export interface SyncStatus {
   repo: string; project: string;
-  lastCycle: { startedAt: string; finishedAt: string; durationMs: number; points: number; pulled: number; pushed: number } | null;
-  nextCycleAt: string | null; running: boolean; queueLength: number;
+  lastCycle: { startedAt: string; finishedAt: string; durationMs: number; points: number; pulled: number } | null;
+  nextCycleAt: string | null; running: boolean;
   /** The last 12 cycles, newest first. */
-  recent: { at: string; durationMs: number; points: number; pushed: number; pulled: number }[];
+  recent: { at: string; durationMs: number; points: number; pulled: number }[];
   cycleIntervalS: number;
-  errors: { issue: string; field: string; message: string }[];
   budget: { remaining: number; limit: number; resetAt: string } | null;
   paused: { since: string; reason: "budget" | "unreachable"; banner: string } | null;
 }
-export interface CycleReport {
-  startedAt: string; finishedAt: string; pulled: number; pushed: number; held: number; failed: number;
-  conflicts: number; points: number; paused?: "budget" | "unreachable"; planned?: string[];
-}
+export interface CycleReport { startedAt: string; finishedAt: string; pulled: number; points: number; paused?: "budget" | "unreachable" }
 
 // ---- Read-only hub
 

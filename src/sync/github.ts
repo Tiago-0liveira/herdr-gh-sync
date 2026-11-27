@@ -1,4 +1,4 @@
-import type { FieldMap, FieldName, GhComment, GhIssue, GhPr, Json, Link, ProjectFieldDef, RepoLabel } from "../shared/types.ts";
+import type { GhComment, GhIssue, GhPr, ProjectFieldDef, RepoLabel } from "../shared/types.ts";
 
 export type { GhComment, GhIssue, ProjectFieldDef };
 
@@ -9,14 +9,14 @@ export interface SearchHit { nodeId: string; assignees: string[] | null }
 export interface RepoMeta { labels: RepoLabel[]; milestones: string[]; project: { title: string; number: number; url: string } }
 
 /**
- * The only seam to GitHub. Implementations: GraphQLGitHub (real), ScopedGitHub (wrapper that refuses
- * anything outside the configured repo/Project), FakeGitHub (tests). Failures throw GitHubError.
+ * The only seam to GitHub, and it only reads: the hub never writes to GitHub. Implementations: GraphQLGitHub
+ * (real), ScopedGitHub (wrapper that drops anything outside the configured repo), FakeGitHub (tests).
+ * Failures throw GitHubError.
  */
 export interface GitHubClient {
   rateLimit(): Promise<RateLimit>;
   viewerLogin(): Promise<string>;
   projectFields(): Promise<ProjectFieldDef[]>;
-  createTextField(name: string): Promise<ProjectFieldDef>;
   assignableUsers(): Promise<string[]>;
   repoMeta(): Promise<RepoMeta>;
   listItems(opts: { query?: string; after?: string | null }): Promise<{ items: ItemRef[]; endCursor: string | null }>;
@@ -25,18 +25,6 @@ export interface GitHubClient {
   /** Re-reads PRs by node id (chunks of 50); unknown ids are left out. */
   pullStatus(ids: string[]): Promise<GhPr[]>;
   moreComments(nodeId: string, after: string): Promise<{ comments: GhComment[]; endCursor: string | null }>;
-  recentIssues(n: number): Promise<{ nodeId: string; number: number; body: string; author: string }[]>;
-  createIssue(i: { title: string; body: string }): Promise<{ nodeId: string; number: number }>;
-  updateIssue(nodeId: string, patch: FieldMap): Promise<void>;
-  closeIssue(nodeId: string, reason: string, duplicateOf?: string): Promise<void>;
-  reopenIssue(nodeId: string): Promise<void>;
-  addToProject(issueNodeId: string): Promise<{ itemId: string }>;
-  setProjectField(itemId: string, field: FieldName, value: Json): Promise<void>;
-  addComment(nodeId: string, body: string): Promise<{ id: number; nodeId: string }>;
-  updateComment(commentNodeId: string, body: string): Promise<void>;
-  deleteComment(commentNodeId: string): Promise<void>;
-  addLink(l: Link): Promise<void>;
-  removeLink(l: Link): Promise<void>;
   pointsUsed(): number;
 }
 

@@ -35,9 +35,9 @@ test("a cycle never starts while another runs; runNow then throws BusyError", as
   const gate = new Promise<void>((r) => (release = r));
   const realRate = t.fake.rateLimit.bind(t.fake);
   t.fake.rateLimit = async () => { await gate; return realRate(); };
-  const first = t.loop.runNow({ force: false, dryRun: false });
+  const first = t.loop.runNow();
   expect(t.loop.status().running).toBe(true);
-  await expect(t.loop.runNow({ force: false, dryRun: false })).rejects.toBeInstanceOf(BusyError);
+  await expect(t.loop.runNow()).rejects.toBeInstanceOf(BusyError);
   expect(await t.loop.tick()).toBe("skipped");
   release();
   await first;
@@ -54,7 +54,7 @@ test("POST /sync/run while a cycle runs returns 409 cycle running", async () => 
   const gate = new Promise<void>((r) => (release = r));
   const realRate = t.fake.rateLimit.bind(t.fake);
   t.fake.rateLimit = async () => { await gate; return realRate(); };
-  const first = t.loop.runNow({ force: false, dryRun: false });
+  const first = t.loop.runNow();
   const r = await fetch(`${s.url}/sync/run`, { method: "POST", headers: { authorization: `Bearer ${admin}` }, body: "{}" });
   expect(r.status).toBe(409);
   expect(await r.json()).toEqual({ error: "cycle running" });
@@ -62,40 +62,37 @@ test("POST /sync/run while a cycle runs returns 409 cycle running", async () => 
   await first;
 });
 
-test("paused state shows 'GitHub sync paused since <time>, <n> changes waiting' in GET /sync", async () => {
+test("paused state shows 'GitHub reads paused since <time>' in GET /sync", async () => {
   const t = await loopFor();
-  t.edit("8", { Priority: "P0" });
-  t.edit("9", { title: "x" });
   t.fake.unreachable = true;
   const got: HubEvent[] = [];
   t.events.subscribe((e) => got.push(e));
-  await t.loop.runNow({ force: false, dryRun: false });
+  await t.loop.runNow();
   const st = t.loop.status();
   const since = t.store.meta.get("pausedSince")!;
-  expect(st.paused).toEqual({ since, reason: "unreachable", banner: `GitHub sync paused since ${since.replace(/\.\d{3}Z$/, "Z")}, 2 changes waiting` });
-  expect(st.queueLength).toBe(2);
+  expect(st.paused).toEqual({ since, reason: "unreachable", banner: `GitHub reads paused since ${since.replace(/\.\d{3}Z$/, "Z")}` });
   const cycleEvents = got.filter((e) => e.type === "cycle");
   expect(cycleEvents.length).toBe(2);
   expect((cycleEvents.at(-1)!.data as any).paused.reason).toBe("unreachable");
   t.fake.unreachable = false;
-  await t.loop.runNow({ force: false, dryRun: false });
+  await t.loop.runNow();
   expect(t.loop.status().paused).toBeNull();
 });
 
-test("GET /sync carries last cycle, next cycle, errors and budget", async () => {
+test("GET /sync carries last cycle, next cycle and budget, and no queue or errors", async () => {
   const t = await loopFor();
-  t.fake.setOptions("Status", ["Backlog"]);
-  t.edit("8", { Status: "Done" });
-  await t.loop.runNow({ force: false, dryRun: false });
+  t.fake.editOnGitHub(8, { title: "pulled" });
+  await t.loop.runNow();
   const st = t.loop.status();
-  expect(st.lastCycle).toMatchObject({ pushed: 0, pulled: 0 });
+  expect(st.lastCycle).toEqual({ startedAt: expect.any(String), finishedAt: expect.any(String), durationMs: expect.any(Number), points: expect.any(Number), pulled: 1 });
   expect(st.lastCycle!.durationMs).toBeGreaterThanOrEqual(0);
-  expect(st.errors).toEqual([{ issue: "8", field: "Status", message: expect.stringContaining("unknown option Done") }]);
+  expect(st).not.toHaveProperty("queueLength");
+  expect(st).not.toHaveProperty("errors");
   expect(st.budget!.limit).toBe(5000);
   expect(st.repo).toBe("Tiago-0liveira/herdr-gh-sync-sandbox");
 });
 
-test("the nightly run copies the store to backups/hub-YYYY-MM-DD.sqlite and keeps the last 7", async () => {
+test("the nightly run is the backup only: copies the store to backups/hub-YYYY-MM-DD.sqlite and keeps the last 7", async () => {
   const dir = mkdtempSync(join(tmpdir(), "hgs-backups-"));
   for (let d = 1; d <= 8; d++) writeFileSync(join(dir, `hub-2026-11-0${d}.sqlite`), "old");
   writeFileSync(join(dir, "notes.txt"), "keep me");
@@ -110,10 +107,11 @@ test("the nightly run copies the store to backups/hub-YYYY-MM-DD.sqlite and keep
   expect(files[0]).toBe("hub-2026-11-03.sqlite");
   expect(existsSync(join(dir, "notes.txt"))).toBe(true);
   expect(t.store.meta.get("lastReconcile")).not.toBeNull();
-  expect(t.logs.some((l) => l.msg === "reconcile")).toBe(true);
+  expect(t.logs.some((l) => l.msg === "reconcile")).toBe(false);
+  expect(t.fake.calls.filter((c) => c.op === "projectFields" || c.op === "assignableUsers")).toEqual([]); // no full read
   t.clock.advance(300_000);
   await t.loop.tick();
-  expect(t.logs.filter((l) => l.msg === "reconcile")).toHaveLength(1);
+  expect(t.logs.filter((l) => l.msg === "backup")).toHaveLength(1);
 });
 
 test("user add prints a token once", async () => {
@@ -172,15 +170,5 @@ test("GET /sync recent holds at most 12 cycles, newest first", async () => {
   const at = st.recent.map((r) => Date.parse(r.at));
   expect(at).toEqual([...at].sort((a, b) => b - a));
   expect(st.recent[0]!.at).toBe(st.lastCycle!.startedAt);
-  expect(st.recent[0]).toEqual({ at: st.lastCycle!.startedAt, durationMs: st.lastCycle!.durationMs, points: st.lastCycle!.points, pushed: 0, pulled: 0 });
-});
-test("a needs_you event goes out when a user's needs-you list changes", async () => {
-  const t = await loopFor();
-  t.fake.setOptions("Status", ["Backlog"]);
-  t.edit("8", { Status: "Done" });
-  await t.loop.runNow({ force: false, dryRun: false });
-  const ny = t.got.filter((e: HubEvent) => e.type === "needs_you");
-  expect(ny.map((e) => e.data)).toEqual([{ user: "tiago", ids: ["8"] }]);
-  await t.loop.runNow({ force: false, dryRun: false });
-  expect(t.got.filter((e: HubEvent) => e.type === "needs_you")).toHaveLength(1);
+  expect(st.recent[0]).toEqual({ at: st.lastCycle!.startedAt, durationMs: st.lastCycle!.durationMs, points: st.lastCycle!.points, pulled: 0 });
 });

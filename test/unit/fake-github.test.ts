@@ -26,38 +26,23 @@ test("editOnGitHub bumps updatedAt so listItems and searchIssues return it", asy
   expect(d!.projectFields.Status).toBe("Done");
 });
 
-test("crashAfter('createIssue') creates the issue and then throws", async () => {
-  const gh = new FakeGitHub();
-  gh.crashAfter("createIssue");
-  await expect(gh.createIssue({ title: "x", body: "b" })).rejects.toBeInstanceOf(GitHubError);
-  expect(gh.allIssues()).toHaveLength(33);
-  expect(gh.mutations.map((m) => m.op)).toEqual(["createIssue"]);
-});
-
-test("points follow the cost model: scans 1, details 1 per 10 issues, mutations 1", async () => {
+test("points follow the cost model: scans 1, details 1 per 10 issues", async () => {
   const gh = new FakeGitHub();
   await gh.listItems({});
   await gh.searchIssues("2026-01-01T00:00:00Z");
   await gh.issueDetails(gh.allIssues().slice(0, 11).map((i) => i.nodeId));
-  await gh.updateIssue(gh.issue(1).nodeId, { title: "t" });
-  expect(gh.pointsUsed()).toBe(1 + 1 + 2 + 1);
+  expect(gh.pointsUsed()).toBe(1 + 1 + 2);
 });
 
 test("failNext and unreachable throw GitHubErrors of the right kind", async () => {
   const gh = new FakeGitHub();
-  gh.failNext("updateIssue", "permanent");
-  const e1 = await gh.updateIssue(gh.issue(1).nodeId, { title: "t" }).catch((e) => e);
+  gh.failNext("issueDetails", "permanent");
+  const e1 = await gh.issueDetails([gh.issue(1).nodeId]).catch((e) => e);
   expect(e1).toBeInstanceOf(GitHubError); expect(e1.permanent).toBe(true);
-  await gh.updateIssue(gh.issue(1).nodeId, { title: "t" });
+  expect(await gh.issueDetails([gh.issue(1).nodeId])).toHaveLength(1);
   gh.unreachable = true;
   const e2 = await gh.listItems({}).catch((e) => e);
   expect(e2.permanent).toBe(false);
-});
-
-test("an unknown Project option is a permanent error", async () => {
-  const gh = new FakeGitHub();
-  const e = await gh.setProjectField(gh.issue(1).itemId!, "Status", "Doing").catch((x) => x);
-  expect(e).toBeInstanceOf(GitHubError); expect(e.permanent).toBe(true);
 });
 
 test("details page comments past 100", async () => {

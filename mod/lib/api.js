@@ -2,9 +2,7 @@
 // Shapes follow src/hub/api.ts; test/mod/contract.test.js checks ROUTES_USED against the hub.
 
 export const ROUTES_USED = [
-  "GET /meta", "GET /issues", "GET /issues/:id", "PATCH /issues/:id", "POST /issues",
-  "POST /issues/:id/comments", "PATCH /comments/:id", "DELETE /comments/:id",
-  "POST /issues/:id/links", "DELETE /issues/:id/links", "POST /issues/:id/start", "POST /issues/:id/stop",
+  "GET /meta", "GET /issues", "GET /issues/:id", "POST /issues/:id/start", "POST /issues/:id/stop",
   "GET /sync", "GET /events", "GET /labels", "GET /users", "GET /workers",
 ];
 
@@ -58,13 +56,6 @@ export function createApi({ fetch, baseUrl, token }) {
     meta: () => call("GET", "/meta"),
     list: (filters) => call("GET", `/issues${query(filters)}`),
     get: (id) => call("GET", `/issues/${enc(id)}`),
-    patch: (id, fields, version) => call("PATCH", `/issues/${enc(id)}`, { version, fields }),
-    create: (fields) => call("POST", "/issues", { fields }),
-    comment: (id, body) => call("POST", `/issues/${enc(id)}/comments`, { body }),
-    editComment: (cid, body) => call("PATCH", `/comments/${enc(cid)}`, { body }),
-    deleteComment: (cid) => call("DELETE", `/comments/${enc(cid)}`),
-    link: (id, kind, target) => call("POST", `/issues/${enc(id)}/links`, { kind, target }),
-    unlink: (id, kind, target) => call("DELETE", `/issues/${enc(id)}/links`, { kind, target }),
     start: (id, agent, host = null, terminal = null) => call("POST", `/issues/${enc(id)}/start`, { agent, host, terminal }),
     stop: (id) => call("POST", `/issues/${enc(id)}/stop`),
     sync: () => call("GET", "/sync"),

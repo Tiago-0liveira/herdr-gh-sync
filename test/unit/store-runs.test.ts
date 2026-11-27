@@ -13,7 +13,6 @@ test("setProgress stores progress, bumps the version and writes history", () => 
   expect(i.progress).toEqual(P); expect(i.version).toBe(v + 1);
   expect(s.history("24").at(-1)).toMatchObject({ field: "progress", user: "mbp", source: "hub" });
 });
-test("progress never enters the push queue", () => { const s = mk(); s.setProgress("24", P, "mbp"); expect(s.queueLength()).toBe(0); });
 test("steps() reads meta steps, else the defaults", () => {
   const s = mk(); expect(s.steps()).toEqual(DEFAULT_STEPS);
   s.meta.set("steps", JSON.stringify([{ id: "a", label: "A" }])); expect(s.steps()).toEqual([{ id: "a", label: "A" }]);

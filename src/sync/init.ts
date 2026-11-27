@@ -2,25 +2,13 @@ import type { Store } from "../store/store.ts";
 import type { GitHubClient } from "./github.ts";
 import type { GhIssue, RepoLabel } from "../shared/types.ts";
 import type { RepoMeta } from "./github.ts";
-import { linkKey } from "./links.ts";
+import { linkKey } from "./fields.ts";
 
-export const HUB_TEXT_FIELDS = ["Worker", "Created by"] as const;
-
-/** Saves the board's fields, users, labels, milestones and Project name; creates the hub's two text fields if missing. */
-export async function refreshBoardMeta(store: Store, gh: GitHubClient, opts: { createMissing: boolean }): Promise<string[]> {
-  let fields = await gh.projectFields();
-  const created: string[] = [];
-  if (opts.createMissing) {
-    for (const name of HUB_TEXT_FIELDS) {
-      if (fields.some((f) => f.name === name)) continue;
-      fields = [...fields, await gh.createTextField(name)];
-      created.push(name);
-    }
-  }
-  store.meta.set("fieldDefs", JSON.stringify(fields));
+/** Saves the board's fields, users, labels, milestones and Project name. Reads only. */
+export async function refreshBoardMeta(store: Store, gh: GitHubClient): Promise<void> {
+  store.meta.set("fieldDefs", JSON.stringify(await gh.projectFields()));
   store.meta.set("assignable", JSON.stringify(await gh.assignableUsers()));
   saveRepoMeta(store, await gh.repoMeta());
-  return created;
 }
 
 export function saveRepoMeta(store: Store, meta: RepoMeta) {
@@ -85,7 +73,7 @@ export async function initHub(deps: { store: Store; gh: GitHubClient; repo?: str
   const { store, gh } = deps;
   const startedAt = store.now().toISOString();
   store.meta.set("hubLogin", await gh.viewerLogin());
-  const createdFields = await refreshBoardMeta(store, gh, { createMissing: true });
+  await refreshBoardMeta(store, gh);
   const { snaps, seen } = await readAll(gh, (n, a) => store.worthReading(n, a));
   const links = new Set<string>();
   let comments = 0, imported = 0;
@@ -103,5 +91,5 @@ export async function initHub(deps: { store: Store; gh: GitHubClient; repo?: str
     store.meta.set("lastItemsPull", startedAt);
     store.meta.set("lastSearchPull", startedAt);
   });
-  return { issues: imported, comments, links: links.size, createdFields };
+  return { issues: imported, comments, links: links.size };
 }

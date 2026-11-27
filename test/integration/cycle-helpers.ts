@@ -7,17 +7,10 @@ import type { HubEvent } from "../../src/shared/types.ts";
 
 export const HUB_LOGIN = "Tiago-0liveira";
 
-/**
- * A store holding everything the seeded fake has, as init would leave it (base = GitHub, items seen,
- * Worker / Created by fields present), and a runner. fake.mutations is empty when this returns.
- */
+/** A store holding everything the seeded fake has, as init would leave it (items seen), and a runner. */
 export async function setupCycle(opts: { start?: string } = {}) {
   const clock = new FakeClock(opts.start ?? "2026-11-19T12:00:00Z");
   const fake = new FakeGitHub({ clock });
-  await fake.createTextField("Worker");
-  await fake.createTextField("Created by");
-  fake.mutations = [];
-  fake.calls = [];
   const store = new Store(":memory:", { now: () => clock.now() });
   store.meta.set("hubLogin", HUB_LOGIN);
   store.meta.set("repo", fake.repo);
@@ -34,11 +27,9 @@ export async function setupCycle(opts: { start?: string } = {}) {
   events.subscribe((e) => got.push(e));
   const logs: Record<string, unknown>[] = [];
   const pointsBefore = fake.pointsUsed();
-  const run = async (o: { force?: boolean; dryRun?: boolean } = {}) => {
+  const run = async () => {
     clock.advance(300_000);
-    return runCycle({ store, gh: fake, events, clock, hubLogin: HUB_LOGIN, log: (l) => logs.push(l) }, o);
+    return runCycle({ store, gh: fake, events, clock, hubLogin: HUB_LOGIN, log: (l) => logs.push(l) });
   };
-  const v = (id: string) => store.getIssue(id)!.version;
-  const edit = (id: string, patch: Parameters<Store["editIssue"]>[1], user = "tiago") => store.editIssue(id, patch, user, v(id));
-  return { clock, fake, store, events, got, logs, run, edit, pointsBefore };
+  return { clock, fake, store, events, got, logs, run, pointsBefore };
 }
