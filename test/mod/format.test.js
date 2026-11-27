@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { ago, clock, cycleStrip, errorRetry, fieldLabel, issueId, pausedBanner, short, syncBadge, syncMeta, syncTooltip } from "../../mod/lib/format.js";
+import * as format from "../../mod/lib/format.js";
+import { ago, clock, cycleStrip, fieldLabel, issueId, pausedBanner, short } from "../../mod/lib/format.js";
 
 // Local times, so HH:MM reads the same in any time zone.
 const at = (h, m, s = 0) => new Date(2026, 10, 19, h, m, s).toISOString();
@@ -30,64 +31,34 @@ test("issueId: GitHub number, else the hub-born id", () => {
 
 const sync = (o = {}) => ({
   repo: "o/r", project: "hgs-sandbox", running: false, budget: null, paused: null,
-  lastCycle: { startedAt: at(12, 40, 50), finishedAt: at(12, 41), durationMs: 10000, points: 3, pulled: 1, pushed: 0 },
-  nextCycleAt: at(12, 46), queueLength: 3, errors: [{ issue: "12", field: "assignees", message: "x" }], ...o,
+  lastCycle: { startedAt: at(12, 40, 50), finishedAt: at(12, 41), durationMs: 10000, points: 3, pulled: 1 },
+  nextCycleAt: at(12, 46), ...o,
 });
 
-test("cycleStrip per breakpoint", () => {
-  expect(cycleStrip(sync(), "narrow", NOW)).toBe("next 3m · 3 waiting · 1 error");
-  expect(cycleStrip(sync(), "default", NOW)).toBe("Cycle 12:41 · next 3m · 3 waiting · 1 error");
-  expect(cycleStrip(sync(), "wide", NOW)).toBe("Last cycle 12:41 · next 12:46 (in 3m) · 3 changes waiting · 1 error");
-  expect(cycleStrip(sync(), "board", NOW)).toBe("Last cycle 12:41 · next 12:46 (in 3m) · 3 changes waiting · 1 error");
-});
-
-test("cycleStrip shows waiting and errors only when non-zero, and pluralises errors", () => {
-  expect(cycleStrip(sync({ queueLength: 0, errors: [] }), "default", NOW)).toBe("Cycle 12:41 · next 3m");
-  expect(cycleStrip(sync({ errors: [{}, {}] }), "narrow", NOW)).toBe("next 3m · 3 waiting · 2 errors");
+test("cycleStrip per breakpoint: the last cycle and the next, nothing about waiting changes or errors", () => {
+  expect(cycleStrip(sync(), "narrow", NOW)).toBe("next 3m");
+  expect(cycleStrip(sync(), "default", NOW)).toBe("Cycle 12:41 · next 3m");
+  expect(cycleStrip(sync(), "wide", NOW)).toBe("Last cycle 12:41 · next 12:46 (in 3m)");
+  expect(cycleStrip(sync(), "board", NOW)).toBe("Last cycle 12:41 · next 12:46 (in 3m)");
+  // A hub still sending the old fields never brings them back.
+  for (const bp of ["narrow", "default", "wide", "board"]) {
+    const t = cycleStrip(sync({ queueLength: 3, errors: [{}, {}] }), bp, NOW);
+    expect(t).not.toContain("waiting");
+    expect(t).not.toContain("error");
+  }
 });
 
 test("cycleStrip before the first cycle and while one runs", () => {
-  expect(cycleStrip(sync({ lastCycle: null, nextCycleAt: null, queueLength: 0, errors: [] }), "default", NOW)).toBe("No cycle yet");
-  expect(cycleStrip(sync({ running: true, queueLength: 0, errors: [] }), "default", NOW)).toBe("Cycle 12:41 · cycle running");
+  expect(cycleStrip(sync({ lastCycle: null, nextCycleAt: null }), "default", NOW)).toBe("No cycle yet");
+  expect(cycleStrip(sync({ running: true }), "default", NOW)).toBe("Cycle 12:41 · cycle running");
 });
 
 test("pausedBanner is the exact copy", () => {
-  expect(pausedBanner(sync({ paused: { since: at(12, 20), reason: "unreachable", banner: "" } }))).toBe("GitHub sync paused since 12:20, 3 changes waiting");
+  expect(pausedBanner({ paused: { since: "2026-11-19T12:31:00" } })).toBe("GitHub reads paused since 12:31");
 });
 
-const issue = (o = {}) => ({ id: "108", number: 108, sync: { state: "synced", matchedAt: at(12, 39), pendingFields: [], conflicts: [], errors: [] }, ...o });
-
-test("syncMeta", () => {
-  expect(syncMeta(issue(), NOW)).toBe("synced 4 min ago");
-  expect(syncMeta(issue({ sync: { ...issue().sync, state: "conflict" } }), NOW)).toBe("synced 4 min ago");
-  expect(syncMeta(issue({ sync: { ...issue().sync, state: "pending", matchedAt: at(12, 21) } }), NOW)).toBe("last matched GitHub 22 min ago");
-  expect(syncMeta(issue({ id: "L-3", number: null, sync: { ...issue().sync, state: "pending", matchedAt: null } }), NOW)).toBe("not on GitHub yet");
-});
-
-test("syncTooltip uses the §3 copy", () => {
-  expect(syncTooltip(issue(), NOW)).toBe("Synced 4 min ago");
-  expect(syncTooltip(issue({ sync: { ...issue().sync, state: "pending", matchedAt: at(12, 34), pendingFields: ["title", "labels"] } }), NOW)).toBe("Pending: 2 hub changes not on GitHub yet · synced 9 min ago");
-  expect(syncTooltip(issue({ sync: { ...issue().sync, state: "pending", pendingFields: ["title"] } }), NOW)).toBe("Pending: 1 hub change not on GitHub yet · synced 4 min ago");
-  expect(syncTooltip(issue({ sync: { ...issue().sync, state: "conflict" } }), NOW)).toBe("Conflict: hub value kept; GitHub's is in a comment");
-  const err = { field: "assignees", message: "m", attempts: 3, firstFailedAt: at(12, 20), nextTryAt: at(12, 46), permanent: false };
-  expect(syncTooltip(issue({ sync: { ...issue().sync, state: "error", errors: [err] } }), NOW)).toBe("Push failed: Assignees · next try 12:46");
-  expect(syncTooltip(issue({ id: "L-3", number: null, sync: { ...issue().sync, state: "pending", matchedAt: null } }), NOW, at(12, 46))).toBe("Created in the hub · gets a number at 12:46");
-});
-
-test("syncBadge", () => {
-  expect(syncBadge(issue())).toBe("Synced");
-  expect(syncBadge(issue({ sync: { ...issue().sync, state: "pending", pendingFields: ["a", "b"] } }))).toBe("Pending · 2 changes");
-  expect(syncBadge(issue({ sync: { ...issue().sync, state: "pending", pendingFields: ["a"] } }))).toBe("Pending · 1 change");
-  expect(syncBadge(issue({ sync: { ...issue().sync, state: "conflict" } }))).toBe("Conflict");
-  expect(syncBadge(issue({ sync: { ...issue().sync, state: "error" } }))).toBe("! Error");
-});
-
-test("errorRetry", () => {
-  const err = { field: "assignees", message: "m", attempts: 3, firstFailedAt: at(12, 20), nextTryAt: at(12, 46), permanent: false };
-  expect(errorRetry(err, NOW)).toBe("The hub retries every cycle: failed 3 times since 12:20, next try 12:46.");
-  expect(errorRetry({ ...err, attempts: 1 }, NOW)).toBe("The hub retries every cycle: failed once since 12:20, next try 12:46.");
-  expect(errorRetry({ ...err, nextTryAt: null }, NOW)).toBe("The hub retries every cycle: failed 3 times since 12:20, next try at the next cycle.");
-  expect(errorRetry({ ...err, permanent: true }, NOW)).toBe("GitHub refused it. Change the field to try again.");
+test("the sync-state copy is gone", () => {
+  for (const name of ["syncBadge", "syncTooltip", "syncMeta", "errorRetry"]) expect(format[name]).toBeUndefined();
 });
 
 test("fieldLabel names fields the way the board does", () => {

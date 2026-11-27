@@ -94,8 +94,7 @@ function span(d) {
 }
 
 function syncHealth(y, now) {
-  const pill = y.paused ? { text: `Paused since ${clock(y.paused.since)}`, tone: "working" }
-    : y.errors?.length ? { text: plural(y.errors.length, "error", "errors"), tone: "blocked" } : { text: "Healthy", tone: "ok" };
+  const pill = y.paused ? { text: `Paused since ${clock(y.paused.since)}`, tone: "working" } : { text: "Healthy", tone: "ok" };
   const until = y.paused ? "waiting for GitHub" : y.running ? "a cycle is running" : y.nextCycleAt ? `until the next cycle · ${clock(y.nextCycleAt)}` : "no cycle scheduled";
   const lc = y.lastCycle;
   return {
@@ -103,7 +102,6 @@ function syncHealth(y, now) {
     bar: y.running ? 1 : cycleElapsed(y.nextCycleAt, y.cycleIntervalS, now),
     stats: [
       { k: "Last cycle", v: lc ? `${clock(lc.finishedAt)} · ${Math.round(lc.durationMs / 1000)} s` : "none yet" },
-      { k: "Waiting", v: String(y.queueLength ?? 0) }, { k: "Errors", v: String(y.errors?.length ?? 0) },
     ],
   };
 }

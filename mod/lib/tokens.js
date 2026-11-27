@@ -67,17 +67,6 @@ export function statusColor(t, ghColor) {
   return t[STATUS[ghColor] ?? "ansi8"];
 }
 
-/** Glyph and badge colors for an issue's sync state (§3 "Sync state"). */
-export function syncStyle(t, state, win98 = false) {
-  const working = win98 ? t.ansi3 : t.working, blocked = win98 ? t.ansi1 : t.blocked;
-  switch (state) {
-    case "pending": return { glyph: "clock", pill: false, color: t.accent, badgeBg: alpha(t.accent, 16), badgeFg: t.accent, label: "Pending" };
-    case "conflict": return { glyph: "git-compare", pill: false, color: working, badgeBg: alpha(t.working, 16), badgeFg: working, label: "Conflict" };
-    case "error": return { glyph: "!", pill: true, color: blocked, badgeBg: alpha(t.blocked, 16), badgeFg: blocked, label: "! Error" };
-    default: return { glyph: "check", pill: false, color: win98 ? t.muted : t.dim, badgeBg: t.hover, badgeFg: t.muted, label: "Synced" };
-  }
-}
-
 /** Herdr's own agent colors; a claim with no live agent shows as working. */
 export function agentStateColor(t, status) {
   return t[status === "claim" ? "working" : status] ?? t.working;

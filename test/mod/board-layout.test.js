@@ -18,8 +18,8 @@ test("below 1100 there is no detail pane: the issue replaces the main view", () 
 test("the Board tab header drops the count and long cycle words below 1100, and narrows search", () => {
   const h = (w) => boardHeaderView({ w, title: "hgs-sandbox", count: 32, sync: SYNC, now: NOW });
   expect(h(1500)).toMatchObject({ title: "hgs-sandbox", count: "32 issues", searchW: 320, wrap: false });
-  expect(h(1500).cycle).toMatch(/^Last cycle \d\d:\d\d · next \d\d:\d\d \(in 3m\) · 3 changes waiting$/);
-  expect(h(1000)).toMatchObject({ count: null, cycle: "next 3m · 3 waiting", searchW: 240, wrap: false });
+  expect(h(1500).cycle).toMatch(/^Last cycle \d\d:\d\d · next \d\d:\d\d \(in 3m\)$/); // the hub only reads: nothing waits
+  expect(h(1000)).toMatchObject({ count: null, cycle: "next 3m", searchW: 240, wrap: false });
   expect(h(790)).toMatchObject({ searchW: 180, wrap: false });
   expect(h(740)).toMatchObject({ wrap: true });
   expect(boardHeaderView({ w: 1500, title: "x", count: 1, sync: null, now: NOW })).toMatchObject({ count: "1 issue", cycle: null });

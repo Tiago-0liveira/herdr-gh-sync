@@ -8,15 +8,11 @@ const AZ = { asc: "A → Z", desc: "Z → A" };
 
 export const SORT_KEYS = [
   { id: "board", text: "Board order", dir: null, labels: null },
-  { id: "priority", text: "Priority", dir: "asc", labels: { asc: "Highest first", desc: "Lowest first" } },
   { id: "updated", text: "Updated", dir: "desc", labels: TIME },
   { id: "created", text: "Created", dir: "desc", labels: TIME },
   { id: "number", text: "Number", dir: "asc", labels: { asc: "Lowest first", desc: "Highest first" } },
   { id: "title", text: "Title", dir: "asc", labels: AZ },
-  { id: "size", text: "Size", dir: "asc", labels: { asc: "Smallest first", desc: "Largest first" } },
   { id: "assignee", text: "Assignee", dir: "asc", labels: AZ },
-  { id: "target", text: "Target date", dir: "asc", labels: { asc: "Soonest first", desc: "Latest first" } },
-  { id: "prs", text: "Linked PRs", dir: "asc", labels: { asc: "Lowest first", desc: "Highest first" } },
   { id: "progress", text: "Sub-issues", dir: "desc", labels: { asc: "Least done first", desc: "Most done first" } },
   { id: "agent", text: "Agent step", dir: "desc", labels: { asc: "Earliest step first", desc: "Furthest step first" } },
   { id: "local", text: "Local changes", dir: "desc", labels: { asc: "Fewest changes first", desc: "Most changes first" } },
@@ -37,12 +33,6 @@ export function parseSort(v) {
 export const formatSort = (sort) => (sort.key === "board" ? "board" : `${sort.key}:${sort.dir}`);
 export const isDefaultSort = (sort) => sort.key === "board";
 
-const optionIndex = (meta, field, value) => {
-  const f = meta?.fields?.find((x) => x.name === field);
-  if (!f || value == null || value === "") return null;
-  const i = (f.options ?? []).findIndex((o) => (o.name ?? o) === value);
-  return i < 0 ? (f.options ?? []).length : i;
-};
 const time = (iso) => {
   const t = Date.parse(iso);
   return Number.isNaN(t) ? null : t;
@@ -53,15 +43,11 @@ const text = (s) => (s == null || s === "" ? null : String(s));
 function valueOf(key, issue, meta, ctx) {
   const f = issue.fields ?? {};
   switch (key) {
-    case "priority": return optionIndex(meta, "Priority", f.Priority);
-    case "size": return optionIndex(meta, "Size", f.Size);
     case "updated": return time(issue.updatedAt);
     case "created": return time(issue.createdAt);
     case "number": return issue.number ?? null;
     case "title": return text(f.title);
     case "assignee": return text(f.assignees?.[0]);
-    case "target": return text(f["Target date"]);
-    case "prs": return issue.prs?.[0]?.number ?? null;
     case "progress": {
       const p = ctx?.progress?.(issue);
       return p && p.total ? p.done / p.total : null;
@@ -132,7 +118,7 @@ export const sortMenuHeight = (menu) =>
   10 + 30 + menu.keys.length * 31 + (menu.order ? 9 + 27 + menu.order.length * 31 : 0) + 28;
 
 /** The overlay can't grow after it opens, so it always opens tall enough for the Order rows. */
-export const SORT_MENU_MAX_HEIGHT = sortMenuHeight(sortMenu({ key: "priority", dir: "asc" }));
+export const SORT_MENU_MAX_HEIGHT = sortMenuHeight(sortMenu({ key: "updated", dir: "desc" }));
 
 /** What a menu pick does: the value to save and whether the menu closes. */
 export function sortChoice(current, row) {
@@ -142,10 +128,10 @@ export function sortChoice(current, row) {
   return { value: formatSort({ key: def.id, dir: def.dir }), close: def.id === "board" };
 }
 
-const OWN_COLUMN = { title: "title", number: "num", assignee: "assignees", prs: "prs", progress: "progress", agent: "agent", local: "local" };
+const OWN_COLUMN = { title: "title", number: "num", assignee: "assignees", progress: "progress", agent: "agent", local: "local" };
 
 /** Which sort a click on a header starts. */
-export const HEADER_KEY = { num: "number", title: "title", assignees: "assignee", prs: "prs", progress: "progress", agent: "agent", local: "local" };
+export const HEADER_KEY = { num: "number", title: "title", assignees: "assignee", progress: "progress", agent: "agent", local: "local" };
 
 export function sortColumn(sort) {
   if (sort.key === "board" || OWN_COLUMN[sort.key]) return null;
@@ -157,22 +143,13 @@ export function sortedHeader(sort) {
   return column ? { column, dir: sort.dir } : null;
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 export function sortValue(issue, sort, now) {
   if (!sortColumn(sort)) return null;
-  const f = issue.fields ?? {};
   const MISSING = { text: "—", missing: true };
   const ok = (t) => ({ text: t, missing: false });
   switch (sort.key) {
-    case "priority": return f.Priority ? ok(f.Priority) : MISSING;
-    case "size": return f.Size ? ok(f.Size) : MISSING;
     case "updated": return time(issue.updatedAt) == null ? MISSING : ok(short(issue.updatedAt, now));
     case "created": return time(issue.createdAt) == null ? MISSING : ok(short(issue.createdAt, now));
-    case "target": {
-      const m = /^\d{4}-(\d{2})-(\d{2})/.exec(f["Target date"] ?? "");
-      return m && MONTHS[Number(m[1]) - 1] ? ok(`${MONTHS[Number(m[1]) - 1]} ${Number(m[2])}`) : MISSING;
-    }
     default: return null;
   }
 }

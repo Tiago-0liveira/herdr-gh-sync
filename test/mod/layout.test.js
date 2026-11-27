@@ -39,7 +39,6 @@ test("the board copy at the author's 1386 device px / zoom 1.4 = 990 logical px 
 const parts = [
   { key: "id", w: 34 }, { key: "worker", w: 90 }, { key: "priority", w: 18 }, { key: "progress", w: 40 },
   { key: "size", w: 22 }, { key: "age", w: 20 }, { key: "parent", w: 90 }, { key: "labels", w: 80 },
-  { key: "sync", w: 12 }, { key: "errorPill", w: 14 },
 ];
 const total = (ps) => ps.reduce((n, p) => n + p.w, 0) + 6 * (ps.length - 1);
 
@@ -47,7 +46,11 @@ test("everything fits: nothing drops", () => {
   expect(fitRow("wide", parts, total(parts))).toEqual({ shown: parts.map((p) => p.key), dropped: [] });
 });
 
-test("labels drop first and the sync glyph never drops", () => {
+test("only the id never drops: there is no sync glyph or error pill any more", () => {
+  expect(NEVER_DROP).toEqual(["id"]);
+});
+
+test("labels drop first and the id never drops", () => {
   const r = fitRow("wide", parts, total(parts) - 10);
   expect(r.dropped).toEqual(["labels"]);
   const tiny = fitRow("wide", parts, 0);
@@ -76,7 +79,7 @@ test("a dropped Worker chip becomes a dot", () => {
 
 test("narrow keeps only the never-drop parts and the worker dot", () => {
   const r = fitRow("narrow", parts, 10_000);
-  expect(r.shown.sort()).toEqual(["errorPill", "id", "sync", "workerDot"]);
+  expect(r.shown.sort()).toEqual(["id", "workerDot"]);
 });
 
 test("unzoom divides only when the width doesn't include zoom", () => {

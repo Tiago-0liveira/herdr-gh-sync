@@ -5,7 +5,7 @@ const BOARD = { kind: "board" }, ISSUE = { kind: "issue", id: "12" }, SETTINGS =
 const k = (keystroke) => ({ keystroke, key: keystroke.split("-").at(-1) });
 const on = (view, ks, editing = false) => keyAction(view, k(ks), { editing });
 
-test("j/k move, Enter opens, ⇧Enter opens beside, / searches, n new, s status", () => {
+test("j/k move, Enter opens, ⇧Enter opens beside, / searches", () => {
   expect(on(BOARD, "j")).toBe("down");
   expect(on(BOARD, "down")).toBe("down");
   expect(on(BOARD, "k")).toBe("up");
@@ -14,11 +14,6 @@ test("j/k move, Enter opens, ⇧Enter opens beside, / searches, n new, s status"
   expect(on(BOARD, "o")).toBe("open");
   expect(on(BOARD, "shift-enter")).toBe("openBeside");
   expect(on(BOARD, "/")).toBe("search");
-  expect(on(BOARD, "n")).toBe("new");
-  expect(on(BOARD, "s")).toBe("pick:status");
-  expect(on(BOARD, "a")).toBe("pick:assignees");
-  expect(on(BOARD, "l")).toBe("pick:labels");
-  expect(on(BOARD, "p")).toBe("pick:priority");
   expect(on(BOARD, "f")).toBe("filters");
   expect(on(BOARD, "space")).toBe("fold");
   expect(on(BOARD, "left")).toBe("left");
@@ -36,14 +31,15 @@ test("issue view keys", () => {
   expect(on(ISSUE, "cmd-[")).toBe("back");
   expect(on(ISSUE, "[")).toBe("prev");
   expect(on(ISSUE, "]")).toBe("next");
-  expect(on(ISSUE, "e")).toBe("editTitle");
-  expect(on(ISSUE, "b")).toBe("editBody");
-  expect(on(ISSUE, "c")).toBe("compose");
-  expect(on(ISSUE, "z")).toBe("pick:size");
-  expect(on(ISSUE, "i")).toBe("pick:iteration");
-  expect(on(ISSUE, "s")).toBe("pick:status");
   expect(on(ISSUE, "shift-enter")).toBe("openBeside");
   expect(on(ISSUE, "j")).toBeNull();
+});
+
+test("no New issue, no field pickers, no editors, no PR key (pane-design v3 \"Removed keys\")", () => {
+  expect(keyAction(BOARD, { keystroke: "n" })).toBeNull();
+  for (const ks of ["n", "s", "a", "l", "p"]) expect(on(BOARD, ks)).toBeNull();
+  for (const ks of ["e", "b", "s", "a", "l", "p", "z", "i", "cmd-enter"]) expect(on(ISSUE, ks)).toBeNull();
+  for (const v of [BOARD, ISSUE]) for (const ks of ["shift-g", "G"]) expect(on(v, ks)).toBeNull();
 });
 
 test("settings: Esc goes back", () => expect(on(SETTINGS, "escape")).toBe("back"));
@@ -65,20 +61,14 @@ test("other modifiers don't trigger letter actions", () => {
   expect(on(BOARD, "alt-s")).toBeNull();
 });
 
-test("⇧S opens the sort menu; s stays the Status picker", () => {
+test("⇧S opens the sort menu", () => {
   expect(keyAction({ kind: "board" }, { keystroke: "shift-s" })).toBe("sortMenu");
-  expect(keyAction({ kind: "board" }, { keystroke: "s" })).toBe("pick:status");
 });
 
-test("g, ⇧G and ⇧A open the issue, its PR and the Agents popup", () => {
-  for (const kind of ["board", "issue"]) {
-    expect(keyAction({ kind }, { keystroke: "g" })).toBe("github");
-    expect(keyAction({ kind }, { keystroke: "shift-g" })).toBe("githubPr");
-    expect(keyAction({ kind }, { keystroke: "G" })).toBe("githubPr");
-  }
+test("g and ⇧A open the issue on github.com and the Agents popup", () => {
+  for (const kind of ["board", "issue"]) expect(keyAction({ kind }, { keystroke: "g" })).toBe("github");
   expect(keyAction({ kind: "board" }, { keystroke: "shift-a" })).toBe("agents");
   expect(keyAction({ kind: "board" }, { keystroke: "A" })).toBe("agents");
   expect(keyAction({ kind: "issue" }, { keystroke: "A" })).toBeNull();
   expect(keyAction({ kind: "issue" }, { keystroke: "shift-a" })).toBeNull();
-  expect(keyAction({ kind: "board" }, { keystroke: "a" })).toBe("pick:assignees");
 });

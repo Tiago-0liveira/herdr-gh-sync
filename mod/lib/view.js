@@ -4,7 +4,7 @@ import { BOARD_SORT } from "./sort.js";
 import { fitRow } from "./layout.js";
 import { settingsModel } from "./settings.js";
 import { agentStack, stackTooltip } from "./issue-agents.js";
-import { ago, clock, errorRetry, fieldLabel, issueId, pausedBanner, short, syncMeta } from "./format.js";
+import { ago, clock, issueId, pausedBanner, short } from "./format.js";
 
 /** Rough text width at a size: wide (CJK, emoji) characters count double. */
 export function textW(s, px = 11) {
@@ -16,8 +16,6 @@ export function textW(s, px = 11) {
 const initials = (login) => (login ? login.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase() : null);
 const workerOf = (i) => i.claim?.worker ?? i.fields.Worker ?? null;
 const ageOf = (i, now) => short(i.statusChangedAt ?? i.updatedAt, now);
-const syncOf = (i) => (i.sync.state === "error" ? { syncGlyph: null, errorPill: true } : { syncGlyph: i.sync.state, errorPill: false });
-const hubBorn = (i) => i.number == null;
 
 /** The collapsed agent stack in the Worker chip's place, when Herdr sees one of the issue's agents here (spec 2026-11-23 §4). */
 function agentsPart(rows, worker) {
@@ -51,12 +49,12 @@ const showStart = (ctx) => !!ctx.startable && (!!ctx.hovered || !!ctx.selected);
 export function rowView(issue, ctx) {
   const { bp, width, agent = null, now } = ctx;
   const f = issue.fields, id = issueId(issue), wide = bp === "wide" || bp === "board";
-  const base = { id: issue.id, idText: id, title: f.title ?? "", closed: f.state === "CLOSED", ...syncOf(issue), fresh: !!ctx.fresh, selected: !!ctx.selected , showStart: showStart(ctx) };
+  const base = { id: issue.id, idText: id, title: f.title ?? "", closed: f.state === "CLOSED", fresh: !!ctx.fresh, selected: !!ctx.selected, showStart: showStart(ctx) };
   const agents = ctx.agents ?? [];
   const claimed = !!workerOf(issue) || agents.length > 0;
   const workerTone = agents.length ? agents[0].status : null;
   if (bp === "narrow") {
-    return { ...base, lines: 1, line1: ["id", ...(claimed ? ["workerDot"] : []), "title", "sync"], line2: [], ...runBits(ctx), workerDot: claimed, workerTone, avatar: null, dropped: [], age: null };
+    return { ...base, lines: 1, line1: ["id", ...(claimed ? ["workerDot"] : []), "title"], line2: [], ...runBits(ctx), workerDot: claimed, workerTone, avatar: null, dropped: [], age: null };
   }
   const parts = [];
   if (!wide) parts.push({ key: "id", text: id, w: textW(id) });
@@ -66,9 +64,7 @@ export function rowView(issue, ctx) {
   if (step) parts.push({ key: "step", text: step, w: textW(step) + 8 });
   const chips = ctx.reviews ?? [];
   if (chips.length) parts.push({ key: "review", chips, w: chips.reduce((n, c) => n + textW(c.text) + 14, 0) });
-  if (f.Priority) parts.push({ key: "priority", text: f.Priority, p0: f.Priority === "P0", w: textW(f.Priority) });
   if (ctx.progress?.total) parts.push({ key: "progress", text: `${ctx.progress.done}/${ctx.progress.total}`, ...ctx.progress, w: 26 + textW("0/0") });
-  if (f.Size) parts.push({ key: "size", text: f.Size, w: textW(f.Size) + 10 });
   if (wide && f.labels?.length) {
     const items = f.labels.slice(0, 2), more = f.labels.length - items.length;
     parts.push({ key: "labels", items, more, w: items.reduce((n, l) => n + textW(l) + 14, 0) + (more ? textW(`+${more}`) : 0) });
@@ -77,10 +73,9 @@ export function rowView(issue, ctx) {
   const available = width - 58; // list px8×2, row px8×2, avatar 16, gap 10
   const fit = fitRow(bp, parts, available);
   const line2 = fit.shown.filter((k) => k !== "workerDot").map((k) => { const { w, ...p } = parts.find((x) => x.key === k); return p; });
-  if (hubBorn(issue)) line2.push({ key: "note", text: "not on GitHub yet" });
   const as = f.assignees ?? [];
   return {
-    ...base, ...runBits(ctx), lines: 2, line1: wide ? ["id", "title", "age", "sync"] : ["title", "sync"], line2,
+    ...base, ...runBits(ctx), lines: 2, line1: wide ? ["id", "title", "age"] : ["title"], line2,
     workerDot: fit.shown.includes("workerDot"), workerTone, avatar: { initials: initials(as[0]) }, dropped: fit.dropped, age: wide ? ageOf(issue, now) : null,
   };
 }
@@ -89,8 +84,6 @@ export function rowView(issue, ctx) {
 export function cardView(issue, ctx) {
   const f = issue.fields;
   const meta = [{ key: "id", text: issueId(issue) }];
-  if (f.Priority) meta.push({ key: "priority", text: f.Priority, p0: f.Priority === "P0" });
-  if (f.Size) meta.push({ key: "size", text: f.Size });
   const sk = (ctx.sort ?? BOARD_SORT).key;
   const at = sk === "updated" ? issue.updatedAt : sk === "created" ? issue.createdAt : null;
   if (at == null || !Number.isFinite(Date.parse(at))) meta.push({ key: "age", text: `⟶ ${ageOf(issue, ctx.now)}` });
@@ -103,7 +96,7 @@ export function cardView(issue, ctx) {
   if (ctx.progress?.total) bottom.push({ key: "progress", text: `${ctx.progress.done}/${ctx.progress.total}`, ...ctx.progress });
   if (f.labels?.length) bottom.push({ key: "label", text: f.labels[0] });
   const r = runOf(ctx);
-  return { id: issue.id, idText: issueId(issue), title: f.title ?? "", closed: f.state === "CLOSED", meta, bottom, progress: r ? { segs: r.segs, text: r.text } : null, reviews: ctx.reviews ?? [], needsYou: !!r?.blocked, ...syncOf(issue), fresh: !!ctx.fresh, selected: !!ctx.selected, showStart: showStart(ctx), note: hubBorn(issue) ? "not on GitHub yet" : null };
+  return { id: issue.id, idText: issueId(issue), title: f.title ?? "", closed: f.state === "CLOSED", meta, bottom, progress: r ? { segs: r.segs, text: r.text } : null, reviews: ctx.reviews ?? [], needsYou: !!r?.blocked, fresh: !!ctx.fresh, selected: !!ctx.selected, showStart: showStart(ctx) };
 }
 
 export function sectionView(section, { folded, doneBadge = 0 }) {
@@ -120,21 +113,18 @@ export function sectionView(section, { folded, doneBadge = 0 }) {
 export function headerView({ view, bp, h, filtersActive = 0, sync, connection, split = false, boardButton = false }) {
   let icons;
   const tab = boardButton ? ["boardTab"] : [];
-  if (view.kind === "issue") icons = split ? ["sync", "more"] : ["back", "sync", "openBeside", "more"];
+  if (view.kind === "issue") icons = split ? ["github", "more"] : ["back", "github", "openBeside", "more"];
   else if (view.kind === "settings") icons = ["back"];
-  else if (bp === "board") icons = ["agents", ...tab, "plus", "settings"];
-  else if (bp === "wide") icons = [...tab, "plus", "settings"];
-  else icons = [...(bp === "narrow" || h < 260 ? ["search"] : []), "filter", ...tab, "plus", "settings"];
-  return {
-    icons, filterCount: filtersActive, connection,
-    cycle: !sync ? "none" : h < 420 ? "dot" : "strip",
-    errorCount: sync?.errors?.length ?? 0,
-  };
+  else if (bp === "board") icons = ["agents", ...tab, "settings"];
+  else if (bp === "wide") icons = [...tab, "settings"];
+  else icons = [...(bp === "narrow" || h < 260 ? ["search"] : []), "filter", ...tab, "settings"];
+  return { icons, filterCount: filtersActive, connection, cycle: !sync ? "none" : h < 420 ? "dot" : "strip" };
 }
 
+/** pane-design v3 "Fetch: strip, banners, Settings": the board keeps what it last read. */
 const PAUSED_WHY = {
-  unreachable: "GitHub isn't answering. Edits still save to the hub and go out in order when it's back.",
-  budget: "GitHub budget is low; edits still save to the hub and go out in order when it's back.",
+  unreachable: (at) => `GitHub isn't answering. The board shows what it had at ${at}. Needs you and local notes still work.`,
+  budget: (at) => `GitHub budget is low; the board shows what it had at ${at}. Needs you and local notes still work.`,
 };
 
 /** Banners in order; hub unreachable hides the paused one (the pane can't know). */
@@ -143,7 +133,7 @@ export function bannerView(sync, connection, h, { copyAt = null, retryIn = null 
   if (connection === "unreachable") {
     return [{ kind: "unreachable", oneLine, line1: "Can't reach the hub", line2: `${copyAt ? `Showing the copy from ${clock(copyAt)}. ` : ""}Editing is off until it answers.`, retry: retryIn != null ? `Reconnecting · next try in ${retryIn} s` : "Reconnecting" }];
   }
-  if (sync?.paused) return [{ kind: "paused", oneLine, line1: pausedBanner(sync), line2: PAUSED_WHY[sync.paused.reason] ?? PAUSED_WHY.unreachable }];
+  if (sync?.paused) return [{ kind: "paused", oneLine, line1: pausedBanner(sync), line2: (PAUSED_WHY[sync.paused.reason] ?? PAUSED_WHY.unreachable)(clock(sync.paused.since)) }];
   return [];
 }
 
@@ -169,7 +159,7 @@ export function columnView(section, { expanded = false, sort = BOARD_SORT } = {}
     key: section.status ?? "__none", label: section.status ?? "No Status", status: section.status, color: section.color, count: section.count,
     keep: done && sort.key !== "board" ? "newest finished" : null,
     issues: cut ? issues.slice(0, 5) : issues, more: cut ? `Show ${issues.length - 5} more` : null,
-    empty: section.count === 0 ? "No issues" : null, newLabel: `+ New in ${section.status ?? "No Status"}`,
+    empty: section.count === 0 ? "No issues" : null,
   };
 }
 
@@ -299,31 +289,19 @@ export function popupHeight(spec, max = 420) {
 
 // ------------------------------------------------------------------ issue view pieces
 
-const shown = (v) => (v == null || (Array.isArray(v) && !v.length) || v === "" ? "(empty)" : Array.isArray(v) ? v.join(", ") : String(v));
-
-/** "Changed on both sides in one cycle. GitHub had X (12:38); the hub pushed Y." */
-export function conflictText(c, issue) {
-  return `Changed on both sides in one cycle. GitHub had ${shown(c.ghValue)} (${clock(c.detectedAt)}); the hub pushed ${shown(issue.fields[c.field])}.`;
-}
-
 export function issueMeta(issue, { bp, now, parent }) {
   return {
     status: issue.fields.Status ?? null,
     opened: `@${issue.author} opened ${ago(issue.createdAt, now)}`,
-    sync: syncMeta(issue, now),
     crumb: (bp === "wide" || bp === "board") && parent ? `sub-issue of ${parent.id} ${parent.title}` : null,
   };
 }
 
-/** A comment row: who, when, tags (via hub, pending, Overwritten by hub), whether it's mine. */
-export function commentView(c, { me, now, conflictIds = [] }) {
-  const overwritten = conflictIds.includes(c.id) || /^Overwritten by hub/.test(c.body ?? "");
-  const author = overwritten ? "hub" : c.viaHub && c.hubUser ? c.hubUser : c.author;
-  const tags = overwritten ? ["Overwritten by hub"] : [...(c.viaHub ? ["via hub"] : []), ...(c.state === "pending" ? ["pending"] : [])];
+/** A comment row: who, when, and the local tag on a hub-only note (nothing in the pane edits or deletes one). */
+export function commentView(c, { now }) {
   return {
-    id: c.id, author, initials: initials(author), tags, overwritten, deleted: !!c.deleted,
-    own: !!me && c.hubUser === me && !overwritten, time: ago(c.createdAt, now),
-    body: c.deleted ? "Deleted on GitHub" : c.body,
+    id: c.id, author: c.author, initials: initials(c.author), tags: c.local ? ["local"] : [], local: !!c.local, kind: c.kind ?? null,
+    deleted: !!c.deleted, time: ago(c.createdAt, now), body: c.deleted ? "Deleted on GitHub" : c.body,
   };
 }
 

@@ -1,35 +1,38 @@
 // A small board for `herdr-app check` only: the check renders once with no hub, and this lets it
 // materialize the board, issue and settings trees instead of only the loading state.
 const at = (m) => new Date(Date.UTC(2026, 10, 19, 12, m)).toISOString();
-const sync = (state, o = {}) => ({ state, matchedAt: at(30), pendingFields: [], conflicts: [], errors: [], ...o });
+// HubIssue v3: no sync state, PRs or Project item id; links carry the numbers so an end outside the scope renders as #n.
 const issue = (n, title, Status, o = {}) => ({
-  id: String(n), nodeId: `I_${n}`, number: typeof n === "number" ? n : null, itemId: null, version: 1,
-  fields: { title, body: "Body with **markdown**.", state: "OPEN", labels: [], assignees: [], milestone: null, Status, Priority: null, Size: null, Estimate: null, Iteration: null, Worker: null, "Created by": "tiago", ...o.fields },
-  comments: o.comments ?? [], links: [], prs: o.prs ?? [], author: "tiago", createdAt: at(1), updatedAt: at(20), statusChangedAt: at(25),
-  claim: o.claim ?? null, sync: o.sync ?? sync("synced"),
+  id: String(n), nodeId: `I_${n}`, number: n, version: 1,
+  fields: { title, body: "Body with **markdown**.", state: "OPEN", labels: [], assignees: [], Status, Worker: null, ...o.fields },
+  comments: o.comments ?? [], links: o.links ?? [], author: "tiago", createdAt: at(1), updatedAt: at(20), closedAt: null, statusChangedAt: at(25),
+  claim: o.claim ?? null, progress: null, needsYou: null,
 });
 export const SAMPLE_META = {
-  me: { name: "tiago", role: "admin", owner: "tiago" }, repo: "o/hgs-sandbox", project: { title: "hgs-sandbox", number: 5, url: "" },
+  me: { name: "tiago", role: "admin", owner: "tiago" }, repo: "o/hgs-sandbox", project: { title: "hgs-sandbox", number: 5, url: "https://github.com/users/o/projects/5" },
   fields: [
     { name: "Status", dataType: "SINGLE_SELECT", options: [{ name: "Backlog", color: "GREEN" }, { name: "Ready", color: "BLUE" }, { name: "In progress", color: "YELLOW" }, { name: "In review", color: "PURPLE" }, { name: "Done", color: "ORANGE" }] },
-    { name: "Priority", dataType: "SINGLE_SELECT", options: [{ name: "P0", color: "RED" }, { name: "P1", color: "ORANGE" }, { name: "P2", color: "GRAY" }] },
-    { name: "Size", dataType: "SINGLE_SELECT", options: ["XS", "S", "M", "L", "XL"].map((name) => ({ name, color: "GRAY" })) },
   ],
-  assignable: ["tiago", "alex"], labels: ["bug", "chore"], labelColors: { bug: "d73a4a", chore: "ededed" }, milestones: ["v0.1"],
+  assignable: ["tiago", "alex"], labels: ["bug", "chore"], labelColors: { bug: "d73a4a", chore: "ededed" },
 };
-export const SAMPLE_SYNC = { repo: "o/hgs-sandbox", project: "hgs-sandbox", lastCycle: { startedAt: at(40), finishedAt: at(41), durationMs: 900, points: 3, pulled: 1, pushed: 1 }, nextCycleAt: at(46), running: false, queueLength: 3, errors: [{ issue: "12", field: "assignees", message: "no access" }], budget: { remaining: 4812, limit: 5000, resetAt: at(60) }, paused: null,
-  cycleIntervalS: 300, recent: [3, 3, 8, 3, 3, 4, 3].map((points, i) => ({ at: at(41 - 5 * i), durationMs: 900, points, pushed: 0, pulled: 0 })) };
+export const SAMPLE_SYNC = { repo: "o/hgs-sandbox", project: "hgs-sandbox", lastCycle: { startedAt: at(40), finishedAt: at(41), durationMs: 900, points: 3, pulled: 1 }, nextCycleAt: at(46), running: false, budget: { remaining: 4812, limit: 5000, resetAt: at(60) }, paused: null,
+  cycleIntervalS: 300, recent: [3, 3, 8, 3, 3, 4, 3].map((points, i) => ({ at: at(41 - 5 * i), durationMs: 900, points, pulled: 0 })) };
+const parentOf = (p, kid) => ({ kind: "parent", from: `I_${p}`, to: `I_${kid}`, fromNumber: p, toNumber: kid });
 export const SAMPLE_ISSUES = [
-  issue(108, "Fix the slug parser for unicode titles 🚀", "In progress", { fields: { Priority: "P0", Size: "M", labels: ["bug"], Worker: "mbp/claude-1", assignees: ["tiago"] }, claim: { worker: "mbp/claude-1", owner: "tiago", since: at(10), host: "sample", terminal: "t1" }, sync: sync("pending", { pendingFields: ["title"] }),
-    comments: [{ id: 1, ghId: 5, author: "alex", hubUser: null, viaHub: false, state: "posted", deleted: false, body: "Looks good", createdAt: at(5), updatedAt: at(5) }], prs: [{ id: "PR_57", number: 57, url: "", title: "Slug fix", state: "OPEN", draft: false, review: "CHANGES_REQUESTED", reviewsOnHead: 1, deciders: ["alex"], decidedOnHead: true,
-      headOid: "879ea7d", headAt: at(30), checks: { passed: 3, failed: 2, running: 0, total: 5 }, failedChecks: ["lint", "test (bun)"], branch: "108-slug-parser" }] }),
-  issue(12, "Assignee push fails", "Ready", { fields: { Priority: "P1" }, sync: sync("error", { errors: [{ field: "assignees", message: "no access", attempts: 3, firstFailedAt: at(20), nextTryAt: at(46), permanent: false }] }) }),
-  issue(13, "Status conflict", "In review", { fields: { body: "# Grapheme-safe truncate\n\nReported by @alex in #12; see the [docs](https://example.com).\n\n## Steps\n1. Call `truncate`\n2. Cut at 2\n\n**No** lone surrogates, *ever*. ~~Code units~~ graphemes.\n\n```ts\nconst seg = new Intl.Segmenter();\n```\n\n> Same bug class as #9.\n\n- [x] Failing test\n- [ ] Fix\n  - nested\n\n---\n\n| Input | Cut |\n|---|--:|\n| ok | 2 |\n\n![screenshot](https://example.com/a.png)\n\n<details>\n<summary>More</summary>\n\nhidden\n</details>" }, sync: sync("conflict", { conflicts: [{ field: "Status", ghValue: "In review", detectedAt: at(38), commentId: 1 }] }) }),
-  issue("L-3", "Hub-born issue", "Backlog", { sync: sync("pending", { matchedAt: null, pendingFields: ["create"] }) }),
+  issue(108, "Fix the slug parser for unicode titles 🚀", "In progress", { fields: { labels: ["bug"], Worker: "mbp/claude-1", assignees: ["tiago"] }, claim: { worker: "mbp/claude-1", owner: "tiago", since: at(10), host: "sample", terminal: "t1" },
+    // A held sub-issue (#12), one outside the scope (#43), and a blocker outside the scope (#41): the issue view draws #43 and #41 as numbers.
+    links: [parentOf(108, 12), parentOf(108, 43), { kind: "blocked_by", from: "I_108", to: "I_41", fromNumber: 108, toNumber: 41 }],
+    comments: [
+      { id: 1, ghId: 5, author: "alex", body: "Looks good", createdAt: at(5), updatedAt: at(5), deleted: false, local: false, kind: null, options: null },
+      { id: 2, ghId: null, author: "tiago", body: "Checked on the Mac.", createdAt: at(6), updatedAt: at(6), deleted: false, local: true, kind: "note", options: null },
+    ] }),
+  issue(12, "Unassigned issues vanish from the board", "Ready", { links: [parentOf(108, 12), { kind: "blocked_by", from: "I_12", to: "I_13", fromNumber: 12, toNumber: 13 }] }),
+  issue(13, "Grapheme-safe truncate", "In review", { fields: { body: "# Grapheme-safe truncate\n\nReported by @alex in #12; see the [docs](https://example.com).\n\n## Steps\n1. Call `truncate`\n2. Cut at 2\n\n**No** lone surrogates, *ever*. ~~Code units~~ graphemes.\n\n```ts\nconst seg = new Intl.Segmenter();\n```\n\n> Same bug class as #9.\n\n- [x] Failing test\n- [ ] Fix\n  - nested\n\n---\n\n| Input | Cut |\n|---|--:|\n| ok | 2 |\n\n![screenshot](https://example.com/a.png)\n\n<details>\n<summary>More</summary>\n\nhidden\n</details>" }, links: [{ kind: "blocked_by", from: "I_12", to: "I_13", fromNumber: 12, toNumber: 13 }] }),
+  issue(3, "Document the read-only hub", "Backlog"),
   issue(1, "Done thing", "Done"),
 ];
 // Enough rows that the check also builds the virtual list (over 60 rows).
-for (let n = 200; n < 262; n++) SAMPLE_ISSUES.push(issue(n, `Backlog item ${n}`, "Backlog", n % 3 ? {} : { fields: { Size: "S", labels: ["chore"] } }));
+for (let n = 200; n < 262; n++) SAMPLE_ISSUES.push(issue(n, `Backlog item ${n}`, "Backlog", n % 3 ? {} : { fields: { labels: ["chore"] } }));
 /** GET /issues/:id timelines for the check's gallery. */
 export const SAMPLE_TIMELINE = {
   "108": [

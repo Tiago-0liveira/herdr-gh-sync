@@ -8,13 +8,13 @@ import { WebSocket } from "websocket";
 import { createApi, parseConfig, AuthError, UnreachableError, configAction } from "./lib/api.js";
 import { createLive, wsUrl } from "./lib/live.js";
 import { createModel } from "./lib/model.js";
-import { createNav, createPicks, afterRender, boardRows, newStatus, moveSelection, headerKey, pushErrorToast, copyRole, commandAction } from "./lib/nav.js";
+import { createNav, createPicks, afterRender, boardRows, moveSelection, copyRole, commandAction, rowMenuSpec } from "./lib/nav.js";
 import { keyAction } from "./lib/keys.js";
 import { startAllowed, blockedIds, needsYouFirst, runView, reviewChips, parseLaunch, startingText, runsShared, runsValue, publishNeeded, RUNS_HEARTBEAT_MS, reviewsPending, reviewRows, exitCodesToRead, exitCodeOf, settingsSaves, canStart, reviewTerms, RUNS_KEY, DEFAULT_CLAIM_NAME, DEFAULT_START_PROMPT, DEFAULT_REVIEW_PROMPT } from "./lib/runs.js";
 import { matchAgent, agentTooltip, myAgentsView } from "./lib/agents.js";
 import { breakpoint, heightMode, logicalSize, columns as columnWidth, screenBreakpoint } from "./lib/layout.js";
-import { filterBarHeight, bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterButtons, filterMenu, filterMenuHeight, filterButtonText, menuLabels, FILTER_KINDS, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, conflictText, settingsView } from "./lib/view.js";
-import { cycleStrip as cycleText, syncTooltip, syncBadge, issueId, clock, ago, fieldLabel, githubLink, webLink } from "./lib/format.js";
+import { filterBarHeight, bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterButtons, filterMenu, filterMenuHeight, filterButtonText, menuLabels, FILTER_KINDS, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, settingsView } from "./lib/view.js";
+import { cycleStrip as cycleText, issueId, clock, githubLink, webLink } from "./lib/format.js";
 import { timelineItems } from "./lib/timeline.js";
 import { statusColor } from "./lib/tokens.js";
 import { SAMPLE_ISSUES, SAMPLE_META, SAMPLE_SYNC, SAMPLE_TIMELINE, SAMPLE_LOCAL, SAMPLE_AGENTS } from "./lib/sample.js";
@@ -29,11 +29,10 @@ import * as states from "./ui/states.js";
 import { board } from "./ui/board.js";
 import { columns } from "./ui/columns.js";
 import { filterBar } from "./ui/filters.js";
-import { PopupCopy, FilterPopup, SortPopup, AgentsPopup, PICK_KEY } from "./ui/popup.js";
+import { PopupCopy, FilterPopup, SortPopup, AgentsPopup, OutputPopup, PICK_KEY } from "./ui/popup.js";
 import { issueBody } from "./ui/issue.js";
 import { commentEl } from "./ui/comments.js";
 import { setLabelColors } from "./ui/label.js";
-import { TextPopup, OutputPopup, NewIssueDialog } from "./ui/editors.js";
 import { actions } from "./actions.js";
 import { myAgents, myAgentsHeight } from "./ui/agents.js";
 import { settingsPane } from "./ui/settings.js";
@@ -54,8 +53,9 @@ class Pane extends View {
     ({ role: this.role, props: this.props } = copyRole(p, props));
     this.handle = cx.focus_handle();
     this.size = { width: 340, height: 800 };
-    if (this.role === "menu") { this.popup = this.props.menu === "output" ? new OutputPopup(this.handle) : this.props.kind === "text" ? new TextPopup(this.handle) : this.props.menu === "filter" ? new FilterPopup(this.handle) : this.props.menu === "sort" ? new SortPopup(this.handle) : this.props.menu === "issueAgents" ? new AgentsPopup(this.handle) : new PopupCopy(cx, this.handle); return; }
-    if (this.role === "dialog") { this.popup = new NewIssueDialog(this.handle); return; }
+    if (this.role === "menu") { this.popup = this.props.menu === "output" ? new OutputPopup(this.handle) : this.props.menu === "filter" ? new FilterPopup(this.handle) : this.props.menu === "sort" ? new SortPopup(this.handle) : this.props.menu === "issueAgents" ? new AgentsPopup(this.handle) : new PopupCopy(cx, this.handle); return; }
+    // No copy opens a dialog any more (the New issue dialog went with the read-only hub); one opened by an older copy is an empty menu.
+    if (this.role === "dialog") { this.popup = new PopupCopy(cx, this.handle); return; }
     if (this.role === "button") { this.button = new ButtonCopy(cx); return; }
     this.owner = `${this.role}-${Math.random().toString(36).slice(2, 10)}`;
     this.nav = createNav();
@@ -67,8 +67,7 @@ class Pane extends View {
     this.now = Date.now();
     this.filters = {};
     this.ivScroll = ScrollHandle.new();
-    this.ivState = { expanded: false, fieldsOpen: false };
-    this.initEditors();
+    this.ivState = { fieldsOpen: false };
     this.urlInput = InputState.new({ placeholder: "http://127.0.0.1:7417" });
     this.starting = new Map(); // issue id -> Date.now() of the Start click ("starting…" for two minutes)
     this.launch = parseLaunch(null);
@@ -77,7 +76,6 @@ class Pane extends View {
     this.startName = InputState.new({ placeholder: DEFAULT_CLAIM_NAME });
     this.startPrompt = TextareaState.new({ placeholder: "Start prompt", rows: 6 });
     this.reviewPrompt = TextareaState.new({ placeholder: "Review prompt", rows: 4 });
-    this.myWrites = new Set();
     this.search = InputState.new({ placeholder: "Search issues" });
     this.search.on("change", (_e, cx) => { this.setFilters({ ...this.filters, q: this.search.value() }); cx.notify(); });
     this.search.on("focus", (_e, cx) => { this.searchFocused = true; cx.notify(); });
@@ -115,20 +113,12 @@ class Pane extends View {
     this.model.connection("live");
     this.connection = "live";
     this.cfg = { hubUrl: "http://127.0.0.1:7418", token: "sample" };
-    // Editor and popup states the gallery draws (they must be made here, not in render).
-    const i108 = this.model.issue("108"), i13 = this.model.issue("13");
-    this.sampleEditors = [
-      { issue: "108", field: "title", version: 1, before: i108, state: InputState.new({ value: i108.fields.title }) },
-      { issue: "13", field: "body", version: 1, before: i13, state: TextareaState.new({ value: i13.fields.body }) },
-    ];
-    this.sampleStale = { issue: "13", heading: "This issue changed while you were editing", text: "Title changed at 12:47. Your text is kept here; nothing was saved.", theirs: "Their body", version: 2, field: "body" };
+    // Popup states the gallery draws (they must be made here, not in render).
     this.samplePopups = [
-      new PopupCopy(null, this.handle, { menu: "field", kind: "select", title: "Status", digits: true, groups: [{ options: [{ value: "Ready", text: "Ready", dot: "BLUE", hint: "1", on: true }] }] }),
-      new PopupCopy(null, this.handle, { menu: "field", kind: "select", multi: true, search: true, footnote: "Only people with access", groups: [{ options: [{ value: "alex", text: "@alex", avatar: "AL", on: true }] }] }),
+      new PopupCopy(null, this.handle, { menu: "row", ...rowMenuSpec(this.model.issue("12"), SAMPLE_META.repo, { subtitle: "claude" }) }),
       new PopupCopy(null, this.handle, { menu: "cycle", title: "Sync cycle", lines: [["Next", "12:46"]], groups: [] }),
-      new TextPopup(this.handle, { menu: "text", kind: "text", title: "Worker", value: "mbp/claude-1", clear: "Clear claim" }),
-      new NewIssueDialog(this.handle, { dialog: "new", status: "Ready", statuses: SAMPLE_META.fields[0].options, me: "tiago" }),
-      new SortPopup(this.handle, { menu: "sort", current: "priority:asc" }),
+      new OutputPopup(this.handle, { menu: "output", title: "review-codex-108 review · finished", text: "All checks pass." }),
+      new SortPopup(this.handle, { menu: "sort", current: "updated:desc" }),
       new AgentsPopup(this.handle, { menu: "issueAgents", ...agentsPopup(this.model.issue("108"), SAMPLE_AGENTS["108"]) }),
       ...FILTER_KINDS.map((kind) => new FilterPopup(this.handle, { menu: "filter", kind, data: this.filterData(), current: { label: ["bug"], assignee: "alex" } })),
     ];
@@ -199,14 +189,8 @@ class Pane extends View {
   }
 
   onEvent(e) {
-    const before = e.data?.issue ? this.model.issue(e.data.issue.id) : null;
     this.model.applyEvent(e);
     this.lastEventAt = Date.now();
-    if (e.data?.issue && this.role === "main") {
-      const v = this.nav.top();
-      const t = pushErrorToast(before, e.data.issue, { mine: this.myWrites.has(e.data.issue.id), onScreen: v.kind === "issue" && v.id === e.data.issue.id });
-      if (t) this.toast(t.title, t.body, t.level, e.data.issue.id);
-    }
     if (e.type.startsWith("issue.") || e.type.startsWith("comment.")) this.copyAt = Date.now();
   }
 
@@ -336,17 +320,17 @@ class Pane extends View {
       this.connection = connection;
       extra();
       const el = v_flex().w(width).h(height).flex_none().child(this.renderPane(cx));
-      this.filters = {}; this.editor = null; this.stale = null; this.styleOverride = undefined;
+      this.filters = {}; this.styleOverride = undefined;
       return el;
     };
-    // Only the first shot draws every row (over 60: the virtual list); the others show four (#108, #12, #13, L-3).
+    // Only the first shot draws every row (over 60: the virtual list); the others show four (#108, #12, #13, #3).
     const few = () => { this.filters = { q: "u" }; };
     // One shot per distinct screen/state: the check renders the whole gallery in one pass under Herdr's
     // time limit, and duplicates only made it flaky ("interrupted").
     const panes = [
       shot(340, 800), shot(240, 500, null, "live", few), shot(600, 380, null, "live", few),
-      shot(340, 800, { kind: "issue", id: "108" }), shot(240, 600, { kind: "issue", id: "L-3" }),
-      shot(960, 700, { kind: "issue", id: "13" }, "live", () => { this.editor = this.sampleEditors[1]; this.stale = this.sampleStale; }),
+      shot(340, 800, { kind: "issue", id: "108" }), shot(240, 600, { kind: "issue", id: "3" }),
+      shot(960, 700, { kind: "issue", id: "108" }),
       shot(340, 600, { kind: "settings" }),
       shot(340, 400, null, "unreachable", few),
       shot(340, 400, null, "signedOut"), shot(340, 400, null, "refused"), shot(340, 400, null, "live", () => { this.filters = { q: "zzz" }; }),
@@ -362,10 +346,10 @@ class Pane extends View {
     this.viewOverride = "board"; panes.push(tab(760, 520, null)); this.viewOverride = undefined;
     // A customised table that overflows sideways, mid-move (the lifted header and drop marker mod/ui/table.js draws), with
     // #108's detail beside it: one shot, the check has a time limit. Its rows are few (a plain list, so the check
-    // materializes every cell): #108 draws the v2.6 Local, Linked PRs and Agent cells and, selected, both open buttons.
-    this.layoutOverride = { v: 1, order: ["local", "status", "progress", "agent", "assignees", "prs", "sort"], widths: { progress: 260, assignees: 220, prs: 380 }, titleMin: 280, statusDir: "desc" };
+    // materializes every cell): #108 draws the v2.6 Local and Agent cells and, selected, its open button.
+    this.layoutOverride = { v: 1, order: ["local", "status", "progress", "agent", "assignees", "sort"], widths: { progress: 260, assignees: 220 }, titleMin: 280, statusDir: "desc" };
     this.colDrag = { kind: "move", id: "progress", x0: 700, x: 560, start: 260, slot: 1, live: true };
-    this.filters = { q: "u" }; // four rows (#108 dirty, #12 clean, #13, L-3) keep the check inside its time limit
+    this.filters = { q: "u" }; // four rows (#108 dirty, #12 clean, #13, #3) keep the check inside its time limit
     panes.push(tab(1100, 460, null, "108"));
     this.filters = {}; this.layoutOverride = this.colDrag = this.colPreview = undefined;
     Object.assign(this, keep);
@@ -523,7 +507,7 @@ class Pane extends View {
       .on_key_down((e, cx) => this.onKey(e, cx));
     if (this.role === "main") root = root.rounded(s.rad(10)).border_1().border_color(s.r.divider);
     return root
-      .child(header(s, h, { title, subtitle: view.kind === "settings" ? "· Settings" : L.bp === "wide" || L.bp === "board" ? `· ${this.model.all().length} issues` : "· Board", issue: screen === "issue" ? this.issueHeader(view.id, L) : null, saving: this.saving, agentsCount: this.model.myClaims().length,
+      .child(header(s, h, { title, subtitle: view.kind === "settings" ? "· Settings" : L.bp === "wide" || L.bp === "board" ? `· ${this.model.all().length} issues` : "· Board", issue: screen === "issue" ? this.issueHeader(view.id, L) : null, agentsCount: this.model.myClaims().length,
         onIcon: (name, e, cx) => this.onIcon(name, e, cx), onCycle: (e, cx) => this.openCycle(), cycleTip: sync ? cycleText(sync, "wide", this.now) : "" }))
       .when(h.cycle === "strip", (x) => x.child(cycleStrip(s, cycleText(sync, L.bp, this.now), this.connection)))
       .child(banners(s, bannerList))
@@ -687,7 +671,7 @@ class Pane extends View {
       const agent = runs.agentFor(i);
       const parent = this.model.parent(i);
       const rv = rowView(i, { bp: L.bp, width: L.w, me, agent, now: this.now, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), agents: runs.agentsOf(i), starting: this.startingOf(i), startable: startAllowed(i, this.starting?.get(i.id), Date.now()), hovered: this.hoveredRow === i.id, parent: parent ? { id: `#${parent.number ?? parent.id}`, title: parent.fields.title } : null, fresh: this.model.isFresh(i.id), selected: sel === i.id });
-      return { kind: "issue", key: i.id, rv, tips: { sync: syncTooltip(i, this.now, this.model.sync?.nextCycleAt), worker: i.claim ? agentTooltip(i.claim, me, agent) : null } };
+      return { kind: "issue", key: i.id, rv, tips: { worker: i.claim ? agentTooltip(i.claim, me, agent) : null } };
     });
   }
 
@@ -701,7 +685,7 @@ class Pane extends View {
       return { cv, cards: cv.issues.map((i) => {
         const agent = runs.agentFor(i);
         return { cv: cardView(i, { bp: "board", sort, now: this.now, agent, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), agents: runs.agentsOf(i), starting: this.startingOf(i), startable: startAllowed(i, this.starting?.get(i.id), Date.now()), hovered: this.hoveredRow === i.id, fresh: this.model.isFresh(i.id), selected: sel === i.id }),
-          tips: { sync: syncTooltip(i, this.now, this.model.sync?.nextCycleAt), worker: i.claim ? agentTooltip(i.claim, me, agent) : null } };
+          tips: { worker: i.claim ? agentTooltip(i.claim, me, agent) : null } };
       }) };
     });
   }
@@ -736,7 +720,6 @@ class Pane extends View {
     const view = this.nav.top();
     const a = keyAction(view, e, { editing: this.editing() });
     if (!a) return;
-    if ((a === "save" || a === "cancel") && !this.searchFocused && this.editKey(a, cx)) { cx.stop_propagation(); cx.notify(); return; }
     if (a === "cancel" && this.searchFocused) {
       this.search.set_value(""); this.setFilters({ ...this.filters, q: "" }); this.searchOpen = false; this.searchFocused = false; this.handle.focus();
       cx.stop_propagation(); cx.notify(); return;
@@ -751,7 +734,7 @@ class Pane extends View {
   /** Board actions; false when the key isn't handled here. */
   boardKey(view, a, cx) {
     if (view.kind !== "board") {
-      if (a === "back") { if (this.role === "split" && view.kind === "issue") return false; this.nav.back(); this.ivState = { expanded: false, fieldsOpen: false }; return true; }
+      if (a === "back") { if (this.role === "split" && view.kind === "issue") return false; this.nav.back(); this.ivState = { fieldsOpen: false }; return true; }
       if (a === "prev" || a === "next") { this.step(a === "prev" ? -1 : 1); return true; }
       if (a === "openBeside" && view.kind === "issue") { this.open(view.id, cx, true); return true; }
       if (this.issueKey?.(view, a, cx)) return true;
@@ -779,16 +762,10 @@ class Pane extends View {
     if (a === "search") { this.searchOpen = true; this.search.focus(); return true; }
     if (a === "filters") { this.openFilters(true); return true; }
     if (a === "sortMenu") { this.openSortMenu(true); return true; }
-    if (a === "new") { const r = (this.rows ?? []).find((x) => x.key === b.selection); this.newIssue(newStatus(r), cx); return true; }
-    if (a === "github" || a === "githubPr" || a === "agents") {
+    if (a === "github" || a === "agents") {
       const i = b.selection && !b.selection.startsWith("§") ? this.model.issue(b.selection) : null;
       if (i && a === "agents") this.openIssueAgents?.(i, true);
-      else if (i) void this.openOnGithub?.(i, a === "githubPr" ? "pr" : "issue");
-      return true;
-    }
-    if (a.startsWith("pick:")) {
-      const i = b.selection && this.model.issue(b.selection);
-      if (i) this.editField(i, { status: "Status", assignees: "assignees", labels: "labels", priority: "Priority" }[a.slice(5)], true, cx);
+      else if (i) void this.openOnGithub?.(i);
       return true;
     }
     if (a === "settings") { this.openSettings(cx); return true; }
@@ -798,16 +775,16 @@ class Pane extends View {
 
   issueHeader(id, L) {
     const i = this.model.issue(id);
-    if (!i) return { idText: id, syncState: "synced", badge: "", crumb: null };
+    if (!i) return { idText: id, url: null, crumb: null };
     const parent = this.model.parent(i);
-    return { idText: issueId(i), url: i.number != null && this.model.meta?.repo ? `https://github.com/${this.model.meta.repo}/issues/${i.number}` : null, syncState: i.sync.state, badge: syncBadge(i), syncTip: syncTooltip(i, this.now, this.model.sync?.nextCycleAt), crumb: L.bp === "board" && parent ? `› ${issueId(parent)} ${parent.fields.title}` : null };
+    return { idText: issueId(i), url: i.number != null && this.model.meta?.repo ? `https://github.com/${this.model.meta.repo}/issues/${i.number}` : null, crumb: L.bp === "board" && parent ? `› ${issueId(parent)} ${parent.fields.title}` : null };
   }
 
   openCycle() {
     const y = this.model.sync;
     if (!y) return;
     const lines = [["Last cycle", y.lastCycle ? `${clock(y.lastCycle.finishedAt)} · ${Math.round(y.lastCycle.durationMs / 100) / 10} s · ${y.lastCycle.points} points` : "none yet"],
-      ["Next", y.nextCycleAt ? clock(y.nextCycleAt) : "—"], ["Waiting", String(y.queueLength)], ["Errors", String(y.errors.length)],
+      ["Next", y.nextCycleAt ? clock(y.nextCycleAt) : "—"],
       ["Budget", y.budget ? `${y.budget.remaining} / ${y.budget.limit}` : "—"]];
     this.openPick("cycle", { title: "Sync cycle (read only)", lines, footnote: "An admin can run a cycle early with hgs sync run" }, { width: 280 });
   }
@@ -816,43 +793,37 @@ class Pane extends View {
   issueData(i, L, s) {
     const parent = this.parentRef(i), pIssue = this.model.parent(i);
     const runs = this.runsNow();
-    const iv = issueView(i, { bp: L.bp, h: L.h, meta: this.model.meta, now: this.now, showAllFields: this.ivState.expanded, parent, stale: this.stale?.issue === i.id ? this.stale : null, connection: this.connection, agents: runs.agentsOf(i), local: runs.localOf(i) });
+    const repo = this.model.meta?.repo;
+    const iv = issueView(i, { bp: L.bp, h: L.h, meta: this.model.meta, parent, agents: runs.agentsOf(i), local: runs.localOf(i) });
     const meta = issueMeta(i, { bp: L.bp, now: this.now, parent });
     const dotOf = (x) => this.model.statusOptions().find((o) => o.name === x.fields.Status)?.color ?? "GRAY";
     const all = agents();
-    const line = (x, extra = {}) => ({ id: x.id, idText: issueId(x), title: x.fields.title, sync: x.sync.state === "error" ? "error" : x.sync.state, ...extra });
-    const kids = this.model.children(i);
-    const conflictIds = i.sync.conflicts.map((c) => c.commentId).filter((x) => x != null);
-    const notices = iv.notices.map((n) => {
-      if (n.kind === "conflict") return { ...n, lines: [conflictText(n, i)], link: n.commentId != null ? { text: "See the “Overwritten by hub” comment", onClick: (e, cx) => this.toComment(n.commentId, cx) } : null };
-      if (n.kind === "error") return { ...n, lines: [n.reason, n.retry, ...(i.sync.pendingFields.length ? [] : ["Your other changes here were pushed."])] };
-      return this.staleNotice?.(n, i) ?? n;
-    });
+    const line = (x, extra = {}) => ({ id: x.id, idText: issueId(x), title: x.fields.title, ...extra });
+    // A linked issue outside the scope is its number only; it opens on github.com.
+    const refLine = (ref, extra = {}) => ({ ref, url: repo ? `https://github.com/${repo}/issues/${ref.slice(1)}` : null, ...extra });
     const pp = pIssue ? this.model.progress(pIssue) : null;
     const relations = [
       ...(pIssue ? [line(pIssue, { kind: "parent", kindLabel: "Parent", dot: dotOf(pIssue), progress: pp?.total ? { ...pp, text: `${pp.done}/${pp.total}` } : null })] : []),
-      ...this.model.linksOf(i).map((l) => line(l.issue, { kind: l.kind, kindLabel: l.label, dot: dotOf(l.issue) })),
+      ...this.model.linksOf(i).map((l) => (l.issue ? line(l.issue, { kind: l.kind, kindLabel: l.label, dot: dotOf(l.issue) }) : refLine(l.ref, { kind: l.kind, kindLabel: l.label }))),
     ];
     const tl = this.timelines?.get(i.id)?.events ?? [];
-    const cvs = new Map(i.comments.map((c) => [c.id, commentView(c, { me: this.model.me, now: this.now, conflictIds })]));
+    const cvs = new Map(i.comments.map((c) => [c.id, commentView(c, { now: this.now })]));
     const run = runs.runOf(i), reviews = runs.reviewsOf(i);
-    const prog = i.progress, pr = i.prs?.[0];
+    const prog = i.progress;
     const agent = run || reviews.length ? { run, reviews, set: prog ? `set ${clock(prog.at)} by ${prog.by}` : null,
-      reviewMeta: reviews.length ? [`round ${Math.max(...reviews.map((c) => c.round))}`, ...(pr ? [`PR #${pr.number}`] : [])].join(" · ") : null } : null;
-    const workerState = i.claim ? matchAgent(i.claim, all, this.hostnames)?.status ?? "claim" : "claim";
-    const ed = this.editorsFor?.(i, iv) ?? {};
+      reviewMeta: reviews.length ? `round ${Math.max(...reviews.map((c) => c.round))}` : null } : null;
     const md = this.mdContext();
+    const kidStatus = (k) => (k.claim ? { text: k.claim.worker, state: matchAgent(k.claim, all, this.hostnames)?.status ?? "claim" } : null);
+    const progress = this.model.progress(i);
     return {
-      iv, meta, issue: i, start: canStart(i) ? { starting: this.startingOf(i) } : null, notices, bp: L.bp, badge: syncBadge(i), fieldsOpen: this.ivState.fieldsOpen, washComment: this.washComment,
-      statusColor: dotOf(i), workerState, agent, relations, md, localBase: runs.local?.base ?? null,
+      iv, meta, issue: i, start: canStart(i) ? { starting: this.startingOf(i) } : null, bp: L.bp, fieldsOpen: this.ivState.fieldsOpen, washComment: this.washComment,
+      statusColor: dotOf(i), agent, relations, md, localBase: runs.local?.base ?? null,
       parentLine: (L.bp === "wide" || L.bp === "board") && pIssue ? { idText: issueId(pIssue), title: pIssue.fields.title } : null,
-      reaches: i.sync.state === "pending" && this.model.sync?.nextCycleAt ? `next cycle · ${clock(this.model.sync.nextCycleAt)}` : null,
-      sync: { fields: i.sync.pendingFields.map(fieldLabel).join(", ") || null, matched: i.sync.matchedAt ? clock(i.sync.matchedAt) : null, matchedAgo: i.sync.matchedAt ? ago(i.sync.matchedAt, this.now) : null },
-      subs: { done: this.model.progress(i)?.done ?? 0, items: kids.map((k) => line(k, { dot: dotOf(k), worker: k.claim ? { text: k.claim.worker, state: matchAgent(k.claim, all, this.hostnames)?.status ?? "claim" } : null })) },
+      subs: { done: progress?.done ?? 0, total: progress?.total ?? 0,
+        items: this.model.subIssueRows(i).map((r) => (r.issue ? line(r.issue, { dot: dotOf(r.issue), worker: kidStatus(r.issue) }) : refLine(r.ref))) },
       comments: [...cvs.values()],
       timeline: timelineItems(i.comments, tl, { now: this.now, expanded: this.ivState.folds ?? new Set() }),
-      comment: (id) => { const cv = cvs.get(id); return cv ? commentEl(s, cv, { md, washed: this.washComment === cv.id, confirming: this.confirmDelete === cv.id, editor: ed.commentEditors?.get(cv.id), onMenu: iv.editable ? (c, e, cx) => this.commentMenu?.(i, c, cx) : null, onDelete: (e, cx) => this.deleteComment?.(i, cv, cx), onCancelDelete: (e, cx) => { this.confirmDelete = null; cx.notify(); } }) : null; },
-      ...ed,
+      comment: (id) => { const cv = cvs.get(id); return cv ? commentEl(s, cv, { md, washed: this.washComment === cv.id }) : null; },
     };
   }
 
@@ -904,10 +875,9 @@ class Pane extends View {
     const { el, commentIndex } = issueBody(s, this.issueData(i, L, s), {
       scroll: this.ivScroll,
       onOpen: (oid, e, cx) => { if (e?.modifiers?.shift) this.open(oid, cx, true); else { this.nav.push({ kind: "issue", id: oid }); cx.notify(); } },
-      onField: (key, e, cx) => this.editField?.(i, key, false, cx), onStart: (e, cx) => this.startWithAgent(i, cx), onChip: (chip, e, cx) => this.openChip?.(chip, cx),
+      onStart: (e, cx) => this.startWithAgent(i, cx), onChip: (chip, e, cx) => this.openChip?.(chip, cx),
       onAgent: (row, how, cx) => { void this.agentGo?.(row, how, cx); }, onUrl: (url) => { const u = githubLink(url); if (u) exec("open", [u]).catch(() => {}); },
-      onEditTitle: (e, cx) => this.startEdit?.(i, "title", cx), onEditBody: (e, cx) => this.startEdit?.(i, "body", cx),
-      onMoreFields: (e, cx) => { this.ivState.expanded = true; cx.notify(); }, onFieldsOpen: (e, cx) => { this.ivState.fieldsOpen = true; cx.notify(); },
+      onFieldsOpen: (e, cx) => { this.ivState.fieldsOpen = true; cx.notify(); },
       onFold: (key, cx) => { const f = (this.ivState.folds ??= new Set()); if (f.has(key)) f.delete(key); else f.add(key); cx.notify(); },
     });
     this.commentIndex = commentIndex;
@@ -930,11 +900,10 @@ class Pane extends View {
     else if (name === "settings") this.openSettings(cx);
     else if (name === "agents") this.openAgents();
     else if (name === "filter") this.openFilters(false);
-    else if (name === "plus") this.newIssue(null, cx);
     else if (name === "more") { const v = this.nav.top(); if (v.kind === "issue") this.rowMenu(v.id, _e, cx); }
     else if (name === "search") { this.searchOpen = true; this.search.focus(); }
     else if (name === "boardTab") this.openBoardTab();
-    else if (name === "github") { const v = this.nav.top(); if (v.kind === "issue") void this.openOnGithub(this.model.issue(v.id), "issue"); }
+    else if (name === "github") { const v = this.nav.top(); if (v.kind === "issue") void this.openOnGithub(this.model.issue(v.id)); }
     cx.notify();
   }
 
@@ -954,8 +923,8 @@ class Pane extends View {
           widths: cw.widths, lead: cw.lead, width: L.w, scroll: cw.scroll, height: Math.max(80, L.h - o.used),
           onOpen: (id, e, cx) => this.open(id, cx, e?.modifiers?.shift), onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx),
           onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); }, onChip: (chip, e, cx) => this.openChip?.(chip, cx),
-          onHoverState: (id, on, cx) => this.hoverRow(id, on, cx), onStart: (id, e, cx) => this.startAgent?.(id, e, cx), 
-          onNew: (status, cx) => this.newIssue?.(status, cx), onMore: (status, cx) => { this.expanded.add(status); cx.notify(); },
+          onHoverState: (id, on, cx) => this.hoverRow(id, on, cx), onStart: (id, e, cx) => this.startAgent?.(id, e, cx),
+          onMore: (status, cx) => { this.expanded.add(status); cx.notify(); },
           onAgents: (id, e, cx) => this.openIssueAgents?.(this.model.issue(id)),
         });
       }

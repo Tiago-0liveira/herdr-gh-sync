@@ -7,24 +7,24 @@ const ctx = (o = {}) => ({ bp: "default", width: 340, me: "tiago", agent: null, 
 const claimed = (o = {}) => hubIssue(108, { fields: { title: "Fix the slug parser", Worker: "mbp/claude-1", Priority: "P1", Size: "M", ...o.fields }, claim: { worker: "mbp/claude-1", owner: "tiago", since: "2026-11-19T12:00:00Z", host: "mbp", terminal: "t11" }, ...o.rest });
 const keys = (parts) => parts.map((p) => p.key);
 
-test("narrow row is one line: id, worker dot, title, sync glyph", () => {
+test("narrow row is one line: id, worker dot, title", () => {
   const r = rowView(claimed(), ctx({ bp: "narrow", width: 240 }));
   expect(r.lines).toBe(1);
+  expect(r.line1).toEqual(["id", "workerDot", "title"]);
   expect(r.idText).toBe("#108");
   expect(r.workerDot).toBe(true);
   expect(r.title).toBe("Fix the slug parser");
-  expect(r.syncGlyph).toBe("synced");
   expect(r.line2).toEqual([]);
   expect(r.avatar).toBeNull();
 });
 
-test("default row line 2 is id · Worker chip · priority · progress · Size", () => {
-  const r = rowView(claimed(), ctx({ progress: { done: 2, total: 5 } }));
+test("default row line 2 is id · Worker chip · progress (no priority or Size: the hub reads Status only)", () => {
+  const r = rowView(claimed({ fields: { Priority: "P1", Size: "M" } }), ctx({ progress: { done: 2, total: 5 } }));
   expect(r.lines).toBe(2);
-  expect(keys(r.line2)).toEqual(["id", "worker", "priority", "progress", "size"]);
+  expect(r.line1).toEqual(["title"]);
+  expect(keys(r.line2)).toEqual(["id", "worker", "progress"]);
   expect(r.line2[1]).toMatchObject({ text: "mbp/claude-1", state: "claim" });
-  expect(r.line2[2]).toMatchObject({ text: "P1", p0: false });
-  expect(r.line2[3]).toMatchObject({ text: "2/5", done: 2, total: 5 });
+  expect(r.line2[2]).toMatchObject({ text: "2/5", done: 2, total: 5 });
   expect(r.avatar).toEqual({ initials: null }); // unassigned: the dashed ring
 });
 
@@ -33,44 +33,40 @@ test("the worker chip carries the live Herdr state when the claim matched an age
   expect(r.line2.find((p) => p.key === "worker").state).toBe("blocked");
 });
 
-test("a 300-character emoji title keeps id, sync glyph and error pill", () => {
+test("a 300-character emoji title keeps the id", () => {
   const title = "🚀".repeat(100) + "漢字".repeat(50) + "x".repeat(100);
-  const i = hubIssue(7, { fields: { title, labels: ["a-very-long-label-name", "another-long-label", "third"], Priority: "P0", Size: "XL", Worker: "mbp/claude-1" }, sync: { state: "error", errors: [{ field: "assignees", message: "m", attempts: 1, firstFailedAt: "2026-11-19T12:00:00Z", nextTryAt: null, permanent: false }] } });
+  const i = hubIssue(7, { fields: { title, labels: ["a-very-long-label-name", "another-long-label", "third"], Worker: "mbp/claude-1" } });
   for (const [bp, width] of [["narrow", 200], ["default", 300], ["wide", 460]]) {
     const r = rowView(i, ctx({ bp, width }));
     expect(r.title).toBe(title); // the title is the only part that truncates, in the UI
-    expect(r.errorPill).toBe(true);
     expect(r.idText).toBe("#7");
     expect([...r.line1, ...keys(r.line2)]).toContain("id");
     expect(r.dropped).not.toContain("id");
-    expect(r.dropped).not.toContain("errorPill");
   }
-  const tight = rowView(i, ctx({ bp: "default", width: 300 }));
-  expect(keys(tight.line2)).toContain("priority"); // P0 stays
+});
+
+test("rows and cards carry no sync state and no hub-born note", () => {
+  const i = claimed({ fields: { labels: ["bug"] } });
+  for (const v of [rowView(i, ctx({ bp: "narrow", width: 240 })), rowView(i, ctx()), rowView(i, ctx({ bp: "wide", width: 600 })), cardView(i, ctx({ bp: "board" }))]) {
+    for (const k of ["syncGlyph", "errorPill", "note"]) expect(Object.keys(v)).not.toContain(k);
+    expect(v.line1 ?? []).not.toContain("sync");
+  }
 });
 
 test("tight default rows drop parts in order and the chip becomes a dot", () => {
-  const i = claimed({ fields: { Priority: "P2" } });
-  const r = rowView(i, ctx({ width: 170, progress: { done: 1, total: 3 } }));
-  expect(r.dropped).toEqual(["size", "progress", "priority", "worker"]);
+  const r = rowView(claimed(), ctx({ width: 170, progress: { done: 1, total: 3 } }));
+  expect(r.dropped).toEqual(["progress", "worker"]);
   expect(r.workerDot).toBe(true);
 });
 
 test("wide row: line 1 has id, title and age; line 2 adds up to two labels + n and the parent", () => {
   const i = hubIssue(12, { fields: { labels: ["bug", "chore", "ui", "x"] }, statusChangedAt: "2026-11-19T12:39:00Z" });
   const r = rowView(i, ctx({ bp: "wide", width: 1000, parent: { id: "#101", title: "Epic: search" } }));
-  expect(r.line1).toEqual(["id", "title", "age", "sync"]);
+  expect(r.line1).toEqual(["id", "title", "age"]);
   expect(r.age).toBe("4m");
   const labels = r.line2.find((p) => p.key === "labels");
   expect(labels).toMatchObject({ items: ["bug", "chore"], more: 2 });
   expect(r.line2.find((p) => p.key === "parent").text).toBe("↳ #101 Epic: search");
-});
-
-test("a hub-born issue ends line 2 with 'not on GitHub yet' and shows Pending", () => {
-  const r = rowView(hubIssue("L-3", { number: null, sync: { state: "pending", matchedAt: null, pendingFields: ["create"] } }), ctx());
-  expect(r.id).toBe("L-3");
-  expect(r.syncGlyph).toBe("pending");
-  expect(r.line2.at(-1)).toMatchObject({ key: "note", text: "not on GitHub yet" });
 });
 
 test("row avatar shows the first assignee's initials", () => {
@@ -78,11 +74,10 @@ test("row avatar shows the first assignee's initials", () => {
 });
 
 test("card view: meta row, title, bottom row", () => {
-  const c = cardView(claimed({ fields: { labels: ["bug", "ui"] } }), ctx({ bp: "board", progress: { done: 1, total: 2 } }));
-  expect(keys(c.meta)).toEqual(["id", "priority", "size", "age"]);
+  const c = cardView(claimed({ fields: { labels: ["bug", "ui"], Priority: "P1", Size: "M" } }), ctx({ bp: "board", progress: { done: 1, total: 2 } }));
+  expect(keys(c.meta)).toEqual(["id", "age"]);
   expect(c.title).toBe("Fix the slug parser");
   expect(keys(c.bottom)).toEqual(["avatar", "worker", "progress", "label"]);
-  expect(c.syncGlyph).toBe("synced");
 });
 
 const section = (status, count) => ({ status, color: "ORANGE", count, issues: [] });
@@ -100,7 +95,7 @@ test("an empty unfolded section says 'No issues'", () => {
   expect(sectionView(section(null, 1), { folded: false }).label).toBe("No Status");
 });
 
-const SYNC = { lastCycle: null, nextCycleAt: null, queueLength: 0, errors: [], paused: null, running: false };
+const SYNC = { lastCycle: null, nextCycleAt: null, paused: null, running: false };
 
 test("hub unreachable hides the paused banner", () => {
   const paused = { ...SYNC, paused: { since: "2026-11-19T12:20:00Z", reason: "unreachable", banner: "" } };
@@ -116,9 +111,11 @@ test("banners drop to one line under 420 px", () => {
 });
 
 test("the paused banner says why on line 2", () => {
-  const b = bannerView({ ...SYNC, queueLength: 3, paused: { since: "2026-11-19T12:20:00Z", reason: "budget", banner: "" } }, "live", 900)[0];
-  expect(b.line1).toMatch(/^GitHub sync paused since \d\d:\d\d, 3 changes waiting$/);
-  expect(b.line2).toBe("GitHub budget is low; edits still save to the hub and go out in order when it's back.");
+  const since = "2026-11-19T12:20:00";
+  const b = bannerView({ ...SYNC, paused: { since, reason: "budget", banner: "" } }, "live", 900)[0];
+  expect(b.line1).toBe("GitHub reads paused since 12:20");
+  expect(b.line2).toBe("GitHub budget is low; the board shows what it had at 12:20. Needs you and local notes still work.");
+  expect(bannerView({ ...SYNC, paused: { since, reason: "unreachable", banner: "" } }, "live", 900)[0].line2).toBe("GitHub isn't answering. The board shows what it had at 12:20. Needs you and local notes still work.");
 });
 
 test("under 420 px the cycle strip becomes a header dot", () => {
@@ -126,43 +123,41 @@ test("under 420 px the cycle strip becomes a header dot", () => {
   expect(h({}).cycle).toBe("strip");
   expect(h({ h: 419 }).cycle).toBe("dot");
   expect(h({ sync: null }).cycle).toBe("none");
+  expect(Object.keys(h({ sync: { ...SYNC, errors: [{}] } }))).not.toContain("errorCount");
 });
 
 test("header icons per breakpoint and height", () => {
   const h = (o) => headerView({ view: { kind: "board" }, bp: "default", h: 900, filtersActive: 2, sync: SYNC, connection: "live", ...o });
-  expect(h({}).icons).toEqual(["filter", "plus", "settings"]);
+  expect(h({}).icons).toEqual(["filter", "settings"]);
   expect(h({}).filterCount).toBe(2);
-  expect(h({ bp: "narrow" }).icons).toEqual(["search", "filter", "plus", "settings"]);
-  expect(h({ bp: "wide" }).icons).toEqual(["plus", "settings"]);
-  expect(h({ bp: "board" }).icons).toEqual(["agents", "plus", "settings"]);
-  expect(h({ h: 250 }).icons).toEqual(["search", "filter", "plus", "settings"]);
-  expect(h({ view: { kind: "issue", id: "1" } }).icons).toEqual(["back", "sync", "openBeside", "more"]);
-  expect(h({ view: { kind: "issue", id: "1" }, split: true }).icons).toEqual(["sync", "more"]);
+  expect(h({ bp: "narrow" }).icons).toEqual(["search", "filter", "settings"]);
+  expect(h({ bp: "wide" }).icons).toEqual(["settings"]);
+  expect(h({ bp: "board" }).icons).toEqual(["agents", "settings"]);
+  expect(h({ h: 250 }).icons).toEqual(["search", "filter", "settings"]);
+  expect(h({ boardButton: true }).icons).toEqual(["filter", "boardTab", "settings"]);
+  // The issue header: Open on GitHub where the sync badge was (pane-design "Issue view, read-only").
+  expect(h({ view: { kind: "issue", id: "1" } }).icons).toEqual(["back", "github", "openBeside", "more"]);
+  expect(h({ view: { kind: "issue", id: "1" }, split: true }).icons).toEqual(["github", "more"]);
+  for (const o of [{}, { bp: "narrow" }, { bp: "wide" }, { bp: "board" }, { h: 250 }, { boardButton: true }, { view: { kind: "issue", id: "1" } }]) expect(h(o).icons).not.toContain("plus");
   expect(h({ view: { kind: "settings" } }).icons).toEqual(["back"]);
 });
 
-const full = () => hubIssue(1, { fields: { assignees: ["alex"], Priority: "P1", Size: "M", Estimate: 3, labels: ["bug"], Iteration: "Sprint 4", Worker: null, milestone: null, "Start date": null, "Target date": null, "Created by": "tiago" } });
+const full = () => hubIssue(1, { fields: { assignees: ["alex"], labels: ["bug"], Worker: null } });
 
-test("issue view under 420 collapses the fields and shrinks the composer", () => {
-  const v = issueView(full(), { bp: "default", h: 380 });
-  expect(v.fieldsCollapsed).toBe(true);
-  expect(v.composer).toBe("row");
-  expect(issueView(full(), { bp: "default", h: 900 }).composer).toBe("full");
-  expect(issueView(full(), { bp: "narrow", h: 900 }).composer).toBe("line");
+test("issue view under 420 collapses the fields", () => {
+  expect(issueView(full(), { bp: "default", h: 380 }).fieldsCollapsed).toBe(true);
+  expect(issueView(full(), { bp: "default", h: 900 }).fieldsCollapsed).toBe(false);
 });
 
-test("notices: one per conflicted field, one per error, then the 409", () => {
-  const i = full();
-  i.sync = { state: "error", matchedAt: null, pendingFields: [], conflicts: [{ field: "Status", ghValue: "In review", detectedAt: "2026-11-19T12:38:00Z", commentId: 4 }], errors: [{ field: "assignees", message: "no access", attempts: 3, firstFailedAt: "2026-11-19T12:20:00Z", nextTryAt: "2026-11-19T12:46:00Z", permanent: false }] };
-  const v = issueView(i, { bp: "default", h: 900, stale: { fields: ["title"] } });
-  expect(v.notices.map((n) => n.kind)).toEqual(["conflict", "error", "stale"]);
-  expect(v.notices[0]).toMatchObject({ field: "Status", heading: "Status: the hub's value won", commentId: 4 });
-  expect(v.notices[1]).toMatchObject({ field: "assignees", heading: "Assignees didn't reach GitHub", reason: "no access" });
+test("no conflict or error notices, even from an issue that still carries v2 sync state", () => {
+  const i = { ...full(), sync: { state: "error", matchedAt: null, pendingFields: [], conflicts: [{ field: "Status", ghValue: "In review", detectedAt: "2026-11-19T12:38:00Z", commentId: 4 }], errors: [{ field: "assignees", message: "no access" }] } };
+  const kinds = issueView(i, { bp: "default", h: 900 }).notices.map((n) => n.kind);
+  expect(kinds).not.toContain("conflict");
+  expect(kinds).not.toContain("error");
 });
 
-test("editing is off while the hub is unreachable", () => {
-  expect(issueView(full(), { bp: "default", h: 900, connection: "unreachable" }).editable).toBe(false);
-  expect(issueView(full(), { bp: "default", h: 900, connection: "live" }).editable).toBe(true);
+test("the issue view never edits, whatever the connection", () => {
+  for (const connection of ["live", "unreachable", "connecting"]) expect(issueView(full(), { bp: "default", h: 900, connection }).editable).toBe(false);
 });
 
 import { screenFor } from "../../mod/lib/view.js";
@@ -198,7 +193,9 @@ test("a Done column shows its newest 5 and 'Show N more'; other columns show all
   const r = columnView({ status: "Ready", color: "BLUE", count: 7, issues }, { expanded: false });
   expect(r.issues).toHaveLength(7);
   expect(r.more).toBeNull();
-  expect(columnView({ status: "Ready", color: "BLUE", count: 0, issues: [] }, {})).toMatchObject({ empty: "No issues", newLabel: "+ New in Ready" });
+  const empty = columnView({ status: "Ready", color: "BLUE", count: 0, issues: [] }, {});
+  expect(empty.empty).toBe("No issues");
+  expect(Object.keys(empty)).not.toContain("newLabel"); // no "+ New" in a column
 });
 
 import { activeFilters, filterChips, filterGroups, isEmptyResult, setFilter } from "../../mod/lib/view.js";
@@ -248,27 +245,25 @@ test("popupHeight fits rows, kickers, search, title and footnote, capped", () =>
   expect(popupHeight({ lines: [1, 2, 3] })).toBe(10 + 72);
 });
 
-import { commentView, conflictText, issueMeta } from "../../mod/lib/view.js";
+import * as viewLib from "../../mod/lib/view.js";
+import { commentView, issueMeta } from "../../mod/lib/view.js";
+import { hubComment } from "./fixtures.js";
 
-const comment = (o = {}) => ({ id: 4, ghId: 9, author: "Tiago-0liveira", hubUser: null, viaHub: false, state: "posted", deleted: false, body: "hi", createdAt: "2026-11-19T12:39:00Z", updatedAt: "2026-11-19T12:39:00Z", ...o });
-
-test("comment tags: via hub, pending, and the Overwritten by hub comment", () => {
-  expect(commentView(comment(), { me: "tiago", now: NOW, conflictIds: [] })).toMatchObject({ author: "Tiago-0liveira", initials: "TI", tags: [], own: false, overwritten: false, time: "4 min ago" });
-  expect(commentView(comment({ hubUser: "tiago", viaHub: true, state: "pending", ghId: null }), { me: "tiago", now: NOW, conflictIds: [] })).toMatchObject({ author: "tiago", tags: ["via hub", "pending"], own: true });
-  const ow = commentView(comment({ id: 7, body: "Overwritten by hub; GitHub had:\n- Status: In review" }), { me: "tiago", now: NOW, conflictIds: [7] });
-  expect(ow).toMatchObject({ author: "hub", overwritten: true, tags: ["Overwritten by hub"] });
-  expect(commentView(comment({ deleted: true }), { me: "tiago", now: NOW, conflictIds: [] })).toMatchObject({ deleted: true, body: "Deleted on GitHub" });
+test("a comment row: who and when; a local note is tagged local; no via hub, pending or Overwritten by hub", () => {
+  const gh = commentView(hubComment(4, { author: "Tiago-0liveira", createdAt: "2026-11-19T12:39:00Z" }), { me: "tiago", now: NOW });
+  expect(gh).toMatchObject({ id: 4, author: "Tiago-0liveira", initials: "TI", tags: [], time: "4 min ago", body: "Comment 4" });
+  for (const k of ["overwritten", "own"]) expect(Object.keys(gh)).not.toContain(k);
+  expect(commentView(hubComment(5, { local: true, kind: "note", author: "tiago" }), { me: "tiago", now: NOW })).toMatchObject({ author: "tiago", tags: ["local"], local: true, kind: "note" });
+  expect(commentView(hubComment(6, { deleted: true }), { me: "tiago", now: NOW })).toMatchObject({ deleted: true, body: "Deleted on GitHub" });
 });
 
-test("conflict text names GitHub's value and the hub's", () => {
-  const i = hubIssue(13, { fields: { Status: "Ready" } });
-  expect(conflictText({ field: "Status", ghValue: "In review", detectedAt: "2026-11-19T12:38:00Z" }, i)).toMatch(/^Changed on both sides in one cycle\. GitHub had In review \(\d\d:\d\d\); the hub pushed Ready\.$/);
-  expect(conflictText({ field: "labels", ghValue: [], detectedAt: "2026-11-19T12:38:00Z" }, hubIssue(1, { fields: { labels: ["bug"] } }))).toMatch(/GitHub had \(empty\) .*the hub pushed bug\./);
+test("conflictText is gone", () => {
+  expect(viewLib.conflictText).toBeUndefined();
 });
 
-test("issue meta line: author and age, sync age, and the parent at wide", () => {
+test("issue meta line: author and age, and the parent at wide", () => {
   const i = hubIssue(12, { author: "alex", createdAt: "2026-11-17T12:00:00Z" });
-  expect(issueMeta(i, { bp: "default", now: NOW, parent: { id: "#101", title: "Epic" } })).toEqual({ status: "Backlog", opened: "@alex opened 2 d ago", sync: "synced 43 min ago", crumb: null });
+  expect(issueMeta(i, { bp: "default", now: NOW, parent: { id: "#101", title: "Epic" } })).toEqual({ status: "Backlog", opened: "@alex opened 2 d ago", crumb: null });
   expect(issueMeta(i, { bp: "wide", now: NOW, parent: { id: "#101", title: "Epic" } }).crumb).toBe("sub-issue of #101 Epic");
 });
 
@@ -278,7 +273,6 @@ test("a row's id is the issue's key, never its display text, at every width (ope
     expect(r.id).toBe("108");
     expect(r.idText).toBe("#108");
   }
-  expect(rowView(hubIssue("L-3", { number: null }), ctx()).id).toBe("L-3");
 });
 
 test("a card's id is the issue's key too", () => {
@@ -288,9 +282,9 @@ test("a card's id is the issue's key too", () => {
 import { parseSort, BOARD_SORT } from "../../mod/lib/sort.js";
 
 test("columnView Done ignores sort", () => {
-  const issues = [1, 2, 3, 4, 5, 6, 7].map((n) => hubIssue(n, { fields: { Status: "Done", Priority: n % 2 ? "P2" : "P0" }, statusChangedAt: `2026-11-19T10:0${n}:00Z` }));
+  const issues = [1, 2, 3, 4, 5, 6, 7].map((n) => hubIssue(n, { fields: { Status: "Done", title: n % 2 ? "b" : "a" }, statusChangedAt: `2026-11-19T10:0${n}:00Z` }));
   const done = { status: "Done", color: "ORANGE", count: 7, issues };
-  const sort = parseSort("priority:asc");
+  const sort = parseSort("title:asc");
   const c = columnView(done, { sort });
   expect(c.issues.map((i) => i.id)).toEqual(["7", "6", "5", "4", "3"]);
   expect(c.more).toBe("Show 2 more");
@@ -304,7 +298,7 @@ test("cardView labels the age by the time sort", () => {
   const age = (sort) => cardView(hubIssue(1), { now, sort: parseSort(sort) }).meta.find((p) => p.key === "age");
   expect(age("updated:desc")).toMatchObject({ text: "updated 4m", sorted: true });
   expect(age("created:asc")).toMatchObject({ text: "created 4m", sorted: true });
-  expect(age("priority:asc").text.startsWith("⟶ ")).toBe(true);
+  expect(age("title:asc").text.startsWith("⟶ ")).toBe(true);
 });
 
 test("a card with no updatedAt doesn't show NaN under the Updated sort", async () => {

@@ -3,7 +3,7 @@
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, layout, theme } from "herdr";
-import { alpha, isWin98, roles, statusColor, syncStyle, agentStateColor } from "../lib/tokens.js";
+import { alpha, isWin98, roles, statusColor, agentStateColor } from "../lib/tokens.js";
 import { wellIn, raised } from "./win98.js";
 
 const OWN = new Set(["filter", "git-pull-request", "link", "ban", "more", "key", "unplug", "corner-down-right", "pause-circle", "issues", "board", "table", "circle-slash", "arrow-up-down", "arrow-up", "arrow-down", "grip", "play",
@@ -21,7 +21,7 @@ export function style(over = {}) {
     mono: win98 ? null : (st.font_family ?? "JetBrains Mono"),
     rad: (n) => (win98 ? 0 : n),
     ts: (n) => (win98 ? 11 / zoom : n),
-    alpha, statusColor: (c) => statusColor(t, c), sync: (state) => syncStyle(t, state, win98), agentColor: (st2) => agentStateColor(t, st2),
+    alpha, statusColor: (c) => statusColor(t, c), agentColor: (st2) => agentStateColor(t, st2),
   };
 }
 
@@ -63,32 +63,8 @@ export const pill = (s, text, bg, fg) => div().flex_none().px(6).h(18).rounded(s
 /** The 14×14 "!" pill (the agents mod's compact Needs you). */
 export const bang = (s) => div().size(14).flex_none().rounded(s.rad(4)).bg(alpha(s.t.blocked, 16)).text_size(s.ts(10.5)).font_bold().text_color(s.r.errorText).flex().items_center().justify_center().child("!");
 
-/** Card sync glyph: check / clock / compare, or the error pill. */
-export function syncGlyph(s, id, state, tooltip) {
-  const y = s.sync(state);
-  const el = y.pill ? bang(s) : svg(iconPath(y.glyph)).size(12).flex_none().text_color(y.color);
-  return tooltip ? div().id(id).flex_none().child(el).tooltip(tooltip) : el;
-}
-
-export function syncBadge(s, state, text) {
-  const y = s.sync(state);
-  return pill(s, text, y.badgeBg, y.badgeFg);
-}
-
 /** Label tag: 11 muted, 1 px border, radius 4. */
 export const tag = (s, text, h = 16) => div().flex_none().px(5).h(h).rounded(s.rad(4)).border_1().border_color(s.r.divider).text_size(s.ts(11)).text_color(s.r.textMuted).flex().items_center().child(text);
-
-/** Size XS..XL: mono, input border. */
-export const sizeTag = (s, text) => {
-  let el = div().flex_none().px(4).h(16).rounded(s.rad(4)).border_1().border_color(s.r.inputBorder).text_size(s.ts(11)).text_color(s.r.textMuted).flex().items_center().child(text);
-  return s.mono ? el.font_family(s.mono) : el;
-};
-
-export function priority(s, text) {
-  const color = text === "P0" ? s.r.p0 : text === "P1" ? s.r.workingText : s.r.sec;
-  let el = div().flex_none().text_size(s.ts(11)).font_semibold().text_color(color).child(text);
-  return s.mono ? el.font_family(s.mono) : el;
-}
 
 export function idText(s, text, color) {
   let el = div().flex_none().text_size(s.ts(11)).text_color(color ?? s.r.sec).child(text);

@@ -2,12 +2,11 @@
 import { Scrollbar, v_virtual_list } from "gpui-base";
 import { alpha } from "../lib/tokens.js";
 import { localCell } from "../lib/local.js";
-import { prCell } from "../lib/pr.js";
 import { agentStack } from "../lib/issue-agents.js";
 import { agentBarWidth, AGENT_COUNT_W } from "../lib/table.js";
-import { div, h_flex, v_flex, icon, svg, iconPath, avatar, idText, segments, syncGlyph, workerChip, tone, agentIcon, openButton } from "./kit.js";
+import { div, h_flex, v_flex, icon, svg, iconPath, avatar, idText, segments, workerChip, agentIcon, openButton } from "./kit.js";
 
-const HEAD_H = 32, ROW_H = 36, FOOT_H = 36; // the footer is a virtual-list item, so it shares the row height
+const HEAD_H = 32, ROW_H = 36;
 /** The resize handle's hit zone, inside the header cell's right edge (the next cell would paint over an outer half). */
 export const HANDLE_W = 8;
 
@@ -72,11 +71,10 @@ function titleCell(s, r, o) {
       .child(icon(s, r.chevron === "open" ? "chevron-down" : "chevron-right", 11, s.r.textMuted)));
   return [chevron, glyph,
     div().min_w(0).flex_shrink_1().truncate().text_size(s.ts(13)).text_color(closed ? s.r.textMuted : s.r.text).child(r.title),
-    div().id(`tb-id-${r.key}`).flex_none().ml(6).child(mono(s, idText(s, r.idText).text_size(s.ts(12)))).when(r.pendingId, (x) => x.tooltip(o.bornTip ?? "Created in the hub · gets a number at the next cycle")),
-    ...(!r.pendingId && hot(r, o) && o.onGithub ? [div().ml(4).child(openButton(s, `tb-gh-${r.key}`, "Open issue on github.com ( g )", (e, cx) => o.onGithub(r.key, "issue", cx)))] : []),
+    div().id(`tb-id-${r.key}`).flex_none().ml(6).child(mono(s, idText(s, r.idText).text_size(s.ts(12)))),
+    ...(hot(r, o) && o.onGithub ? [div().ml(4).child(openButton(s, `tb-gh-${r.key}`, "Open issue on github.com ( g )", (e, cx) => o.onGithub(r.key, cx)))] : []),
     div().flex_1(),
     ...(r.worker ? [div().ml(8).child(workerChip(s, `tb-w-${r.key}`, { text: r.worker, state: "claim" }).h(18))] : []),
-    ...(r.sync ? [div().ml(8).child(syncGlyph(s, `tb-s-${r.key}`, r.sync === "error" ? "error" : r.sync, o.syncTip?.(r)))] : []),
   ];
 }
 
@@ -96,7 +94,6 @@ function bodyCell(s, col, r, o) {
         ...(a.more ? [div().flex_none().text_size(s.ts(11.5)).text_color(s.r.sec).child(`+${a.more}`)] : [])];
     }
     case "status": return [statusPill(s, r.status)];
-    case "prs": return prsCell(s, col, r, o);
     case "local": return localCellEl(s, col, r);
     case "progress": {
       if (!r.progress) return [];
@@ -127,22 +124,6 @@ function localCellEl(s, col, r) {
     ...(v.added ? [h_flex().flex_none().gap(3).child(num(s, v.added, s.t.ansi2)).child(num(s, v.removed, s.t.ansi1))] : []),
     h_flex().flex_none().gap(5).items_center().child(arrow(s, "arrow-up", v.ahead)).child(arrow(s, "arrow-down", v.behind)),
     ...(v.more ? [div().flex_none().text_size(s.ts(11.5)).text_color(s.r.sec).child(v.more)] : [])];
-}
-
-/** Linked PRs: state, review on the newest commit and checks (spec §2); the form follows the column's own width. */
-function prsCell(s, col, r, o) {
-  if (!r.prs) return [];
-  const v = prCell(r.prs.first, col.mode);
-  const out = [svg(iconPath(v.icon)).size(13).flex_none().text_color(tone(s, v.tone)),
-    mono(s, div().flex_none().text_size(s.ts(12)).text_color(s.r.text).child(v.number))];
-  if (v.word) out.push(div().flex_none().text_size(s.ts(11.5)).font_medium().text_color(tone(s, v.tone)).child(v.word));
-  if (v.review) out.push(h_flex().flex_none().gap(3).items_center().child(svg(iconPath(v.review.icon)).size(13).flex_none().text_color(tone(s, v.review.tone)))
-    .child(num(s, v.review.text ?? v.review.count, tone(s, v.review.countTone ?? v.review.tone))));
-  if (v.checks) out.push(h_flex().flex_none().gap(3).items_center().child(svg(iconPath(v.checks.icon)).size(13).flex_none().text_color(tone(s, v.checks.tone)))
-    .child(num(s, v.checks.text, tone(s, v.checks.tone))).when(Boolean(v.checks.of), (x) => x.child(num(s, v.checks.of, s.r.sec))));
-  if (r.prs.more) out.push(div().flex_none().text_size(s.ts(11.5)).text_color(s.r.sec).child(`+${r.prs.more}`));
-  if (r.prUrl && hot(r, o) && o.onGithub) out.push(div().flex_1(), openButton(s, `tb-pr-${r.key}`, `Open PR ${v.number} on github.com ( ⇧G )`, (e, cx) => o.onGithub(r.key, "pr", cx)));
-  return out;
 }
 
 /** Agent column: the agents running in the issue (up to 3 icons, "+n"), then the v2.5 count, a 48 px bar and the step
@@ -187,7 +168,6 @@ function headCell(s, c, n, last, o) {
   if (c.movable) el = el.cursor_grab();
   if (moving) el = el.bg(alpha(s.r.rowHover, 35));
   el = el.on_mouse_down("left", (e, cx) => o.onHeadDown("move", c.id, e, cx));
-  if (c.id === "add") return el.justify_center().child(icon(s, "plus", 13, s.t.dim));
   const on = Boolean(c.sorted) || c.id === "sort";
   const dir = c.sorted ?? c.dir;
   const tip = o.headTip?.(c.id);
@@ -209,8 +189,8 @@ function lifted(s, c, d) {
 }
 
 /**
- * tv: tableView(); o: { width, height, onOpen(key, e, cx), onFold(row, cx), onPick(key, field, e, cx), onMenu, onNew, syncTip(row), reviews?(key) → chips, rowHot, onRowHot(key, on, cx), onStart?(key, e, cx),
- * onGithub?(key, "issue" | "pr", cx), onAgents?(key, e, cx), agentsTip?(row), localTip?(row), prTip?(row), headTip?(columnId),
+ * tv: tableView(); o: { width, height, onOpen(key, e, cx), onFold(row, cx), onMenu, reviews?(key) → chips, rowHot, onRowHot(key, on, cx), onStart?(key, e, cx),
+ * onGithub?(key, cx), onAgents?(key, e, cx), agentsTip?(row), localTip?(row), headTip?(columnId),
  * drag, hot, onHot(id, cx), onHeadDown(kind, id, e, cx), onDragMove(e, cx), onDragUp(e, cx), onDragCancel(cx) }.
  * The move and up events carry `bounds` of the content, so boardtab.js turns them into content x (e.position.x - e.bounds.x).
  */
@@ -238,17 +218,9 @@ export function table(s, tv, o) {
         if (r.agents?.length && o.onAgents) el = el.cursor_pointer().on_click((e, cx) => { cx.stop_propagation(); o.onAgents(r.key, e, cx); });
       }
       if (c.id === "local" && r.local && o.localTip) el = el.id(`tb-local-${r.key}`).tooltip(o.localTip(r));
-      if (c.id === "prs" && r.prs && o.prTip) el = el.id(`tb-prs-${r.key}`).tooltip(o.prTip(r));
-      if (c.id === "status" || c.id === "assignees") {
-        const field = c.id === "status" ? "Status" : "assignees";
-        el = el.id(`tb-${c.id}-${r.key}`).on_click((e, cx) => { cx.stop_propagation(); o.onPick(r.key, field, e, cx); });
-      }
       return el;
     }));
   };
-  const foot = h_flex().id("tb-foot").h(FOOT_H).flex_none().px(14).gap(8).items_center().cursor_pointer().text_size(s.ts(12)).text_color(s.r.textMuted)
-    .hover((x) => x.bg(s.r.rowHover).text_color(s.r.text)).on_click((e, cx) => o.onNew(e, cx))
-    .child(icon(s, "plus", 13, null)).child("New issue").child(div().px(4).rounded(s.rad(4)).border_1().border_color(s.r.divider).text_size(s.ts(10.5)).text_color(s.r.sec).child("n"));
   const bodyH = Math.max(ROW_H, o.height - HEAD_H - 1);
   const mv = cols.filter((c) => c.movable);
   const slotX = live?.kind === "move" && live.slot != null && mv.length ? (live.slot < mv.length ? mv[live.slot].x : mv.at(-1).x + mv.at(-1).width) : null;
@@ -264,10 +236,10 @@ export function table(s, tv, o) {
     .child(head)
     // Up to 60 rows a plain scroll area (as the stacked board does); past that a virtual list of 36 px rows.
     .child(tv.rows.length <= 60
-      ? v_flex().id("tb-body").w(cw).h(bodyH).overflow_y_scrollbar().children(tv.rows.map(rowEl)).child(foot)
+      ? v_flex().id("tb-body").w(cw).h(bodyH).overflow_y_scrollbar().children(tv.rows.map(rowEl))
       : div().relative().w(cw).h(bodyH)
-      .child(v_virtual_list("tb-body", tv.rows.length + 1, ROW_H, (n) => (n < tv.rows.length ? tv.rows[n].key : "__foot"),
-        (range) => Array.from({ length: range.end - range.start }, (_, k) => { const n = range.start + k; return n < tv.rows.length ? rowEl(tv.rows[n]) : foot; })).size_full())
+      .child(v_virtual_list("tb-body", tv.rows.length, ROW_H, (n) => tv.rows[n].key,
+        (range) => Array.from({ length: range.end - range.start }, (_, k) => rowEl(tv.rows[range.start + k]))).size_full())
       .child(Scrollbar.vertical("tb-body").viewport_from_layout().absolute().inset_0()))
     .when(slotX != null, (el) => el.child(div().id("tb-drop").absolute().top(0).left(slotX - 1).w(2).h(markH).bg(s.t.accent)))
     .when(Boolean(carried), (el) => el.child(lifted(s, carried, live)))

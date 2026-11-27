@@ -7,78 +7,79 @@ const NOW = Date.parse("2026-11-19T12:43:00Z");
 const at = (min) => new Date(Date.parse("2026-11-19T12:00:00Z") + min * 60_000).toISOString();
 const ev = (min, field, from, to, by = "tiago", source = by ? "hub" : "github") => ({ at: at(min), by, source, field, from, to });
 
-// ------------------------------------------------------------------ properties (design §8, GitHub's sidebar)
+// ------------------------------------------------------------------ properties (read-only, pane-design v3 "Issue view, read-only")
 
-test("an issue with only Status and Priority set lists exactly those two project rows", () => {
-  const i = hubIssue(1, { fields: { Status: "Ready", Priority: "P1" } });
-  const p = issueView(i, { bp: "default", h: 900, meta: META }).sections.find((s) => s.key === "project");
-  expect(p.rows.map((r) => [r.key, r.value])).toEqual([["Status", "Ready"], ["Priority", "P1"]]);
-  expect(p.title).toBe("hgs-sandbox");
-  expect(p.more).toBe(true);
-});
+const ALLOWED = ["assignees", "labels", "project", "relationships", "agents", "development"];
 
-test("showAllFields adds the empty project fields from meta as Add… rows, never Worker", () => {
-  const i = hubIssue(1, { fields: { Status: "Ready", Priority: "P1" } });
-  const p = issueView(i, { bp: "default", h: 900, meta: META, showAllFields: true }).sections.find((s) => s.key === "project");
-  expect(p.rows.map((r) => [r.key, r.empty])).toEqual([["Status", false], ["Priority", false], ["Size", true], ["Estimate", true]]);
-  expect(p.more).toBe(false);
-});
-
-test("Worker shows only when set, with the claim's age", () => {
-  const i = hubIssue(1, { fields: { Worker: "mbp/claude-1" }, claim: { worker: "mbp/claude-1", owner: "tiago", since: "2026-11-19T12:25:00Z" } });
-  const p = issueView(i, { bp: "default", h: 900, meta: META, now: NOW }).sections.find((s) => s.key === "project");
-  expect(p.rows.find((r) => r.key === "Worker")).toMatchObject({ value: "mbp/claude-1", age: "18m" });
-  expect(issueView(hubIssue(2), { bp: "default", h: 900, meta: META }).sections.find((s) => s.key === "project").rows.map((r) => r.key)).toEqual(["Status"]);
-});
-
-test("sections follow GitHub's order; Milestone, Relationships and Development only when set", () => {
+test("the properties are GitHub's assignees, labels, Status and links, plus the local agents and branch; nothing else", () => {
   const bare = issueView(hubIssue(1), { bp: "default", h: 900, meta: META });
   expect(bare.sections.map((s) => s.key)).toEqual(["assignees", "labels", "project"]);
   expect(bare.sections[0]).toMatchObject({ items: [], empty: "No one assigned" });
   expect(bare.sections[1]).toMatchObject({ items: [], empty: "None yet" });
+  // Fields the hub no longer reads (left over in an old copy) never come back.
   const full = hubIssue(1, {
-    fields: { assignees: ["alex"], labels: ["bug"], milestone: "v0.1", issueType: "Bug" },
-    links: [{ kind: "blocked_by", other: "7" }], prs: [{ number: 31, title: "Fix", state: "OPEN", url: "u" }],
+    fields: { assignees: ["alex"], labels: ["bug"], milestone: "v0.1", issueType: "Bug", Priority: "P1", Size: "M" },
+    links: [{ kind: "blocked_by", from: "I_1", to: "I_7", fromNumber: 1, toNumber: 7 }], prs: [{ number: 31, title: "Fix", state: "OPEN", url: "u" }],
   });
-  const v = issueView(full, { bp: "default", h: 900, meta: META });
-  expect(v.sections.map((s) => s.key)).toEqual(["assignees", "labels", "type", "project", "milestone", "relationships", "development"]);
+  const v = issueView(full, { bp: "default", h: 900, meta: META, local: { kind: "dirty", branch: "1-x", files: 3 } });
+  const keys = v.sections.map((s) => s.key);
+  for (const k of keys) expect(ALLOWED).toContain(k);
+  expect(keys).toEqual(["assignees", "labels", "project", "relationships", "development"]);
   expect(v.sections[0].items).toEqual([{ login: "alex", initials: "AL" }]);
-  expect(v.sections.find((s) => s.key === "milestone").value).toBe("v0.1");
-  expect(v.sections.find((s) => s.key === "development").prs).toHaveLength(1);
+  for (const s of v.sections) expect(Object.keys(s)).not.toContain("mark");
   expect(issueView(hubIssue(3), { bp: "default", h: 900, meta: META, parent: { id: "#1", title: "Epic" } }).sections.map((s) => s.key)).toContain("relationships");
 });
 
-test("field marks: pending clock, conflict compare, failed '!' on project rows and sections", () => {
-  const i = hubIssue(1, { fields: { Priority: "P1", labels: ["bug"], assignees: ["alex"] } });
-  i.sync = { state: "error", matchedAt: null, pendingFields: ["Priority"], conflicts: [{ field: "labels", ghValue: [], detectedAt: "x", commentId: null }], errors: [{ field: "assignees", message: "m", attempts: 1, firstFailedAt: "x", nextTryAt: null, permanent: false }] };
-  const v = issueView(i, { bp: "default", h: 900, meta: META });
-  const by = Object.fromEntries(v.sections.map((s) => [s.key, s]));
-  expect(by.project.rows.find((r) => r.key === "Priority").mark).toBe("pending");
-  expect(by.project.rows.find((r) => r.key === "Status").mark).toBeNull();
-  expect(by.labels.mark).toBe("conflict");
-  expect(by.assignees.mark).toBe("error");
+test("the Project box shows Status only, with no marks and no Show all fields", () => {
+  const i = hubIssue(1, { fields: { Status: "Ready", Priority: "P1", Size: "M", Worker: "mbp/claude-1" }, claim: { worker: "mbp/claude-1", owner: "tiago", since: "2026-11-19T12:25:00Z" } });
+  const p = issueView(i, { bp: "default", h: 900, meta: META, now: NOW, showAllFields: true }).sections.find((s) => s.key === "project");
+  expect(p.rows.map((r) => r.key)).toEqual(["Status"]);
+  expect(p.rows[0]).toMatchObject({ key: "Status", label: "Status", value: "Ready" });
+  expect(Object.keys(p.rows[0])).not.toContain("mark");
+  expect(p.title).toBe("hgs-sandbox");
+  expect(p.more).toBeFalsy();
 });
 
-// ------------------------------------------------------------------ layout (design §8 v2.1)
+test("the relationships section has no add or remove actions", () => {
+  const i = hubIssue(1, { links: [{ kind: "parent", from: "I_1", to: "I_2", fromNumber: 1, toNumber: 2 }] });
+  const rel = issueView(i, { bp: "default", h: 900, meta: META }).sections.find((s) => s.key === "relationships");
+  expect(rel).toBeTruthy();
+  for (const k of ["add", "remove", "actions", "onAdd", "onRemove"]) expect(Object.keys(rel)).not.toContain(k);
+});
 
-test("narrow to wide: head is title + meta, the properties scroll above the body, the composer is pinned outside the scroll", () => {
+test("the issue view is read-only and opens on GitHub", () => {
+  const i = hubIssue(12);
+  const v = issueView(i, { bp: "default", h: 900, meta: { ...META, repo: "o/r" }, connection: "live" });
+  expect(v.editable).toBe(false);
+  expect(v.openOnGitHub).toBe("https://github.com/o/r/issues/12");
+  expect(issueView(i, { bp: "default", h: 900, meta: null }).openOnGitHub).toBeNull();
+});
+
+test("no conflict or error notices", () => {
+  const i = { ...hubIssue(1), sync: { state: "error", matchedAt: null, pendingFields: [], conflicts: [{ field: "labels", ghValue: [], detectedAt: "x", commentId: null }], errors: [{ field: "assignees", message: "m" }] } };
+  const kinds = issueView(i, { bp: "default", h: 900, meta: META }).notices.map((n) => n.kind);
+  expect(kinds).not.toContain("conflict");
+  expect(kinds).not.toContain("error");
+});
+
+// ------------------------------------------------------------------ layout (design §8 v2.1; v3: no Sync block, no comment composer)
+
+test("narrow to wide: head is title + meta, the properties scroll above the body, nothing pinned", () => {
   const v = issueView(hubIssue(1), { bp: "default", h: 900, meta: META });
   expect(v.layout).toBe("single");
-  expect(v.order).toEqual({ head: ["title", "meta"], scroll: ["notices", "properties", "description", "subIssues", "timeline"], side: [], pinned: ["composer"] });
-  expect(v.order.scroll).not.toContain("composer");
+  expect(v.order).toEqual({ head: ["title", "meta"], scroll: ["notices", "properties", "description", "subIssues", "timeline"], side: [], pinned: [] });
 });
 
-test("board width: the properties and the Sync block move to the 280 px sidebar", () => {
+test("board width: the properties move to the 280 px sidebar; the Sync block is gone", () => {
   const v = issueView(hubIssue(1), { bp: "board", h: 900, meta: META });
   expect(v.layout).toBe("sidebar");
-  expect(v.order).toEqual({ head: ["title", "meta"], scroll: ["notices", "description", "subIssues", "timeline"], side: ["properties", "sync"], pinned: ["composer"] });
+  expect(v.order).toEqual({ head: ["title", "meta"], scroll: ["notices", "description", "subIssues", "timeline"], side: ["properties"], pinned: [] });
+  expect(Object.keys(v)).not.toContain("sidebarSync");
 });
 
-test("under 420 the properties collapse and the composer shrinks; unreachable turns editing off", () => {
-  expect(issueView(hubIssue(1), { bp: "default", h: 380, meta: META })).toMatchObject({ fieldsCollapsed: true, composer: "row" });
-  expect(issueView(hubIssue(1), { bp: "narrow", h: 900, meta: META }).composer).toBe("line");
+test("under 420 the properties collapse, except in the sidebar", () => {
+  expect(issueView(hubIssue(1), { bp: "default", h: 380, meta: META }).fieldsCollapsed).toBe(true);
   expect(issueView(hubIssue(1), { bp: "board", h: 380, meta: META }).fieldsCollapsed).toBe(false);
-  expect(issueView(hubIssue(1), { bp: "default", h: 900, connection: "unreachable" }).editable).toBe(false);
 });
 
 // ------------------------------------------------------------------ timeline events
@@ -130,9 +131,8 @@ test("two events, another actor, a comment or a gap over 10 minutes break a run"
 
 // ------------------------------------------------------------------ agents and development (v2.6)
 
-test("an Agents section sits right before Development; Development carries the PR view, its lines and the local branch", () => {
-  const pr = { id: "PR_1", number: 33, url: "u", title: "t", state: "OPEN", draft: false, review: "CHANGES_REQUESTED", reviewsOnHead: 1, deciders: ["alex"], decidedOnHead: true, checks: { passed: 3, failed: 2, running: 0, total: 5 }, failedChecks: ["lint"] };
-  const i = hubIssue(10, { prs: [pr] });
+test("an Agents section sits right before Development; Development carries the local branch only (no PRs)", () => {
+  const i = hubIssue(10, { prs: [{ number: 33, url: "u", title: "t", state: "OPEN" }] }); // an old copy's PRs never show
   const agents = [{ key: "lead:t1", name: "lead-10", role: "lead", status: "blocked" }];
   const local = { kind: "dirty", branch: "10-x", files: 3 };
   const s = issueView(i, { bp: "default", h: 900, meta: META, agents, local }).sections;
@@ -140,11 +140,10 @@ test("an Agents section sits right before Development; Development carries the P
   expect(keys.slice(-2)).toEqual(["agents", "development"]);
   expect(s.find((x) => x.key === "agents").rows).toBe(agents);
   const dev = s.find((x) => x.key === "development");
-  expect(dev.local).toBe(local);
-  expect(dev.prs[0]).toMatchObject({ number: 33, view: { state: "open", review: { kind: "changes", count: 1 } }, lines: { review: "Changes requested by @alex · 1 review since the last commit", checks: "2 of 5 checks failed · lint" } });
+  expect(dev).toEqual({ key: "development", local });
   const bare = issueView(hubIssue(11), { bp: "default", h: 900, meta: META, local }).sections;
   expect(bare.map((x) => x.key)).toContain("development");
-  expect(bare.find((x) => x.key === "development")).toMatchObject({ prs: [], local });
+  expect(bare.find((x) => x.key === "development")).toEqual({ key: "development", local });
   expect(bare.map((x) => x.key)).not.toContain("agents");
   const none = issueView(hubIssue(11), { bp: "default", h: 900, meta: META, agents: [] }).sections.map((x) => x.key);
   expect(none).not.toContain("development");

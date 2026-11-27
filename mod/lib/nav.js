@@ -1,5 +1,4 @@
-// The in-pane view stack, drafts, popup picks and edit decisions (pane-design.md §7, §9, §10).
-import { clock, fieldLabel, issueId } from "./format.js";
+// The in-pane view stack, drafts, popup picks, the row menu and commands (pane-design.md §7, §10).
 import { parseCommand } from "./agents.js";
 import { canStart } from "./runs.js";
 
@@ -68,13 +67,6 @@ export function afterRender(cx, work) {
 
 export const headerKey = (status) => `§${status ?? ""}`;
 
-/** The Status a New issue (n) starts in for a selected row: the issue's own, none for the synthetic Needs you section. */
-export function newStatus(row) {
-  if (!row) return null;
-  if (row.kind === "issue") return row.issue?.fields?.Status ?? null;
-  return row.section?.needsYou ? null : row.status ?? null;
-}
-
 /** Flat rows in display order: a header per section, then its issues (or "No issues"); folded → header only. */
 export function boardRows(sections, folds) {
   const rows = [];
@@ -102,103 +94,17 @@ export function moveSelection(rows, sel, action) {
   return sel;
 }
 
-// ------------------------------------------------------------------ edits: pickers, patches, 409s (pane-design.md §9)
+// ------------------------------------------------------------------ the row menu (read-only: nothing in it edits GitHub)
 
-const optionsOf = (meta, name) => meta?.fields?.find((f) => f.name === name)?.options ?? [];
-const initials = (login) => login.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase();
-const mark = (o, on) => (on ? { ...o, on: true } : o);
-const clearRow = { value: null, text: "Clear" };
-const TEXT_FIELDS = { Worker: { placeholder: "machine/agent", clear: "Clear claim" }, Estimate: { placeholder: "Points", number: true, clear: "Clear" }, "Start date": { placeholder: "YYYY-MM-DD", clear: "Clear" }, "Target date": { placeholder: "YYYY-MM-DD", clear: "Clear" } };
-
-/** The popup a field opens: select (single or multi), text, or issue search; null when read-only. */
-export function pickerSpec(field, issue, meta) {
-  const v = issue.fields[field];
-  const title = fieldLabel(field);
-  if (field === "Created by") return null;
-  if (field === "parent") return { kind: "issue", title: "Parent" };
-  if (TEXT_FIELDS[field]) return { kind: "text", title, value: v == null ? "" : String(v), ...TEXT_FIELDS[field] };
-  if (field === "assignees" || field === "labels") {
-    const values = field === "assignees" ? meta?.assignable ?? [] : meta?.labels ?? [];
-    const on = new Set(v ?? []);
-    return {
-      kind: "select", title, multi: true, search: true,
-      ...(field === "assignees" ? { footnote: `Only people with access to ${meta?.repo ?? "the repo"}` } : {}),
-      groups: [{ options: values.map((x) => mark({ value: x, text: field === "assignees" ? `@${x}` : x, ...(field === "assignees" ? { avatar: initials(x) } : {}) }, on.has(x))) }],
-    };
-  }
-  const opts = field === "milestone" ? (meta?.milestones ?? []).map((name) => ({ name })) : optionsOf(meta, field);
-  if (field === "Status") return { kind: "select", title, digits: true, groups: [{ options: opts.map((o, i) => mark({ value: o.name, text: o.name, dot: o.color, hint: String(i + 1) }, o.name === v)) }] };
-  return { kind: "select", title, groups: [{ options: [...opts.map((o) => mark({ value: o.name, text: o.name }, o.name === v)), clearRow] }] };
-}
-
-/** A popup result → PATCH fields, or null when the value isn't valid for the field. */
-export function pickPatch(field, value) {
-  if (field === "Estimate") {
-    if (value === "" || value == null) return { Estimate: null };
-    const n = Number(value);
-    return Number.isFinite(n) ? { Estimate: n } : null;
-  }
-  if (field === "Start date" || field === "Target date") {
-    if (value === "" || value == null) return { [field]: null };
-    return /^\d{4}-\d{2}-\d{2}$/.test(value) ? { [field]: value } : null;
-  }
-  if (field === "Worker") return { Worker: typeof value === "string" && value.trim() ? value.trim() : null };
-  return { [field]: value };
-}
-
-const same = (a, b) => JSON.stringify(Array.isArray(a) ? [...a].sort() : a ?? null) === JSON.stringify(Array.isArray(b) ? [...b].sort() : b ?? null);
-
-/** A 409 on a picker change (no draft): re-apply against the new version only if that field didn't move. */
-export function resolveStale(field, before, current) {
-  if (same(before.fields[field], current.fields[field])) return { action: "reapply", version: current.version };
-  return { action: "toast", title: `${issueId(current)} ${fieldLabel(field)} changed on the hub`, body: "Your change wasn't saved." };
-}
-
-/** A 409 while an editor is open: the note above the kept draft, and their value. */
-export function staleNote(field, before, current) {
-  const changed = Object.keys({ ...before.fields, ...current.fields }).filter((k) => !same(before.fields[k], current.fields[k])).map(fieldLabel);
-  const names = changed.length <= 1 ? changed.join("") : `${changed.slice(0, -1).join(", ")} and ${changed.at(-1)}`;
-  return {
-    heading: "This issue changed while you were editing",
-    text: `${names || "It"} changed at ${clock(current.updatedAt)}. Your text is kept here; nothing was saved.`,
-    theirs: current.fields[field] ?? "", version: current.version, field,
-  };
-}
-
+/** Right-click on a row or card, and the issue view's ⋯: open, open beside, copy link, github.com; Start first when startable. */
 export function rowMenuSpec(issue, repo, start = null) {
-  const o = [["open", "Open", "chevron-right"], ["openBeside", "Open beside", "panel-right"], ["pick:Status", "Status…"], ["pick:assignees", "Assignees…"], ["pick:labels", "Labels…"], ["pick:Priority", "Priority…"], ["copyLink", "Copy link", "link"]];
-  if (issue.number != null) {
-    o.push(["github", "Open issue on github.com", "external-link", "g"]);
-    if (issue.prs?.length) o.push(["githubPr", `Open PR #${issue.prs[0].number} on github.com`, "git-pull-request", "⇧G"]);
-  }
-  o.push(["close", "Close issue", "x"]);
-  const groups = [{ options: o.map(([value, text, icon, key]) => ({ value, text, ...(icon ? { icon } : {}), ...(key ? { key } : {}), ...(value === "close" ? { danger: true } : {}) })) }];
+  const o = [["open", "Open", "chevron-right"], ["openBeside", "Open beside", "panel-right"], ["copyLink", "Copy link", "link"]];
+  if (issue.number != null) o.push(["github", "Open issue on github.com", "external-link", "g"]);
+  const groups = [{ options: o.map(([value, text, icon, key]) => ({ value, text, icon, ...(key ? { key } : {}) })) }];
   if (start && canStart(issue)) {
     groups.unshift({ options: [{ value: "start", text: "Start with agent", icon: "play", key: "s", sub: start.subtitle }] });
   }
   return { kind: "row", groups };
-}
-
-export function linkKinds() {
-  return { kind: "linkKind", title: "Link as", groups: [{ options: [["blocked_by", "Blocked by"], ["relates_to", "Relates to"], ["parent", "Parent"], ["sub", "Sub-issue"]].map(([value, text]) => ({ value, text })) }] };
-}
-
-/** Issues to pick from (parent, link, sub-issue): searchable by id or title, never the issue itself. */
-export function issueSearchSpec(issues, selfId, title) {
-  return { kind: "issue", title, search: true, searchPlaceholder: "Search by id or title", groups: [{ options: issues.filter((i) => i.id !== selfId).map((i) => ({ value: i.id, text: `${issueId(i)} ${i.fields.title}` })) }] };
-}
-
-/** "Clear claim" on a claimed issue goes through POST /stop (it clears Worker and the claim). */
-export function workerAction(issue, value) {
-  return issue.claim && !(typeof value === "string" && value.trim()) ? "stop" : "patch";
-}
-
-/** A toast for a push of mine that just failed, when the issue isn't on screen (§10 "Toast"). */
-export function pushErrorToast(before, after, { mine, onScreen }) {
-  if (!mine || onScreen) return null;
-  const known = new Set((before?.sync.errors ?? []).map((e) => e.field));
-  const e = after.sync.errors.find((x) => !known.has(x.field));
-  return e ? { title: `${issueId(after)} ${fieldLabel(e.field)} didn't reach GitHub`, body: e.message, level: "error" } : null;
 }
 
 /** Which copy this is. Herdr hands overlay (popup, dialog) and split props through `props()`, not init's

@@ -185,6 +185,26 @@ test("parent, children and sub-issue progress come from parent links", () => {
   expect(m.linksOf(m.issue("1"))).toEqual([{ kind: "blocks", label: "Blocks", issue: m.issue("4") }]);
 });
 
+test("an out-of-scope link end renders as #n; one with no number is skipped", () => {
+  const { m } = model([
+    hubIssue(12, { links: [{ kind: "blocked_by", from: "I_12", to: "I_41", fromNumber: 12, toNumber: 41 }, { kind: "relates_to", from: "I_77", to: "I_12" }] }),
+  ]);
+  expect(m.linksOf(m.issue("12"))).toEqual([{ kind: "blocked_by", label: "Blocked by", issue: null, ref: "#41" }]);
+  const { m: m2 } = model([hubIssue(12, { links: [{ kind: "blocked_by", from: "I_9", to: "I_12", fromNumber: 9, toNumber: 12 }] })]);
+  expect(m2.linksOf(m2.issue("12"))).toEqual([{ kind: "blocks", label: "Blocks", issue: null, ref: "#9" }]);
+});
+
+test("subIssueRows: held children as { issue }, out-of-scope ones as { issue: null, ref }; progress counts held ones only", () => {
+  const held = { kind: "parent", from: "I_12", to: "I_13", fromNumber: 12, toNumber: 13 };
+  const away = { kind: "parent", from: "I_12", to: "I_43", fromNumber: 12, toNumber: 43 };
+  const { m } = model([hubIssue(12, { links: [held, away] }), hubIssue(13, { links: [held], fields: { Status: "Done" } })]);
+  const rows = m.subIssueRows(m.issue("12"));
+  expect(rows).toContainEqual({ issue: null, ref: "#43" });
+  expect(rows).toEqual([{ issue: m.issue("13") }, { issue: null, ref: "#43" }]);
+  expect(m.progress(m.issue("12"))).toEqual({ done: 1, total: 1 });
+  expect(m.subIssueRows(m.issue("13"))).toEqual([]);
+});
+
 test("parent and progress for every row of a 500-issue board take under 20 ms", () => {
   const issues = Array.from({ length: 500 }, (_, i) => {
     const n = i + 1, parent = n > 50 ? ((n % 50) + 1) : null;
@@ -202,19 +222,19 @@ import { parseSort } from "../../mod/lib/sort.js";
 
 test("sections honour sort, Done keeps order", () => {
   const { m } = model([
-    hubIssue(1, { fields: { Priority: "P2" } }), hubIssue(2, { fields: { Priority: "P0" } }), hubIssue(3),
-    hubIssue(4, { fields: { Status: "Done", Priority: "P2" } }), hubIssue(5, { fields: { Status: "Done", Priority: "P0" } }),
+    hubIssue(1, { fields: { title: "b" } }), hubIssue(2, { fields: { title: "a" } }), hubIssue(3, { fields: { title: "c" } }),
+    hubIssue(4, { fields: { Status: "Done", title: "b" } }), hubIssue(5, { fields: { Status: "Done", title: "a" } }),
   ]);
-  const s = m.sections({}, parseSort("priority:asc"));
+  const s = m.sections({}, parseSort("title:asc"));
   expect(s[0].issues.map((i) => i.id)).toEqual(["2", "1", "3"]);
   expect(s[4].issues.map((i) => i.id)).toEqual(["4", "5"]);
   expect(m.sections({})[0].issues.map((i) => i.id)).toEqual(["1", "2", "3"]);
 });
 
-test("a live Priority change re-sorts", () => {
-  const { m } = model([hubIssue(1, { fields: { Priority: "P1" } }), hubIssue(2, { fields: { Priority: "P2" } })]);
-  m.applyEvent(ev(1, "issue.updated", hubIssue(2, { fields: { Priority: "P0" } }), "alex"));
-  expect(m.sections({}, parseSort("priority:asc"))[0].issues.map((i) => i.id)).toEqual(["2", "1"]);
+test("a live title change re-sorts", () => {
+  const { m } = model([hubIssue(1, { fields: { title: "b" } }), hubIssue(2, { fields: { title: "c" } })]);
+  m.applyEvent(ev(1, "issue.updated", hubIssue(2, { fields: { title: "a" } }), "alex"));
+  expect(m.sections({}, parseSort("title:asc"))[0].issues.map((i) => i.id)).toEqual(["2", "1"]);
 });
 
 test("sections sort by local: files, then ahead, an issue without a branch last", async () => {

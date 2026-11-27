@@ -14,8 +14,8 @@ test("buttonStatus turns the button copy's last poll into buttonView's inputs", 
 
 test("the panel's list header has a Board button (it opens the Board tab)", () => {
   const h = (o) => headerView({ view: { kind: "board" }, bp: "default", h: 900, filtersActive: 0, sync: null, connection: "live", boardButton: true, ...o });
-  expect(h({}).icons).toEqual(["filter", "boardTab", "plus", "settings"]);
-  expect(h({ bp: "wide" }).icons).toEqual(["boardTab", "plus", "settings"]);
+  expect(h({}).icons).toEqual(["filter", "boardTab", "settings"]); // no New issue "+"
+  expect(h({ bp: "wide" }).icons).toEqual(["boardTab", "settings"]);
   expect(h({ view: { kind: "issue", id: "1" } }).icons).not.toContain("boardTab");
   expect(h({ boardButton: false }).icons).not.toContain("boardTab");
 });

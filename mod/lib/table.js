@@ -5,16 +5,13 @@ import { issueId } from "./format.js";
 import { BOARD_SORT, compareIssues, withinStatus, sortValue } from "./sort.js";
 import { DEFAULT_LAYOUT, layoutColumns } from "./columns.js";
 import { canStart } from "./runs.js";
-import { prView } from "./pr.js";
 
 const DONE = "Done";
 const initials = (login) => (login ? login.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase() : null);
 
-/** Columns at table width T with the default layout; extraColumns go before the + column. */
-export function tableColumns(T, extraColumns = [], sort = BOARD_SORT) {
-  const cols = layoutColumns(T, DEFAULT_LAYOUT, sort).columns;
-  cols.splice(cols.length - 1, 0, ...extraColumns);
-  return cols;
+/** Columns at table width T with the default layout. */
+export function tableColumns(T, sort = BOARD_SORT) {
+  return layoutColumns(T, DEFAULT_LAYOUT, sort).columns;
 }
 
 /** meta with the Status options reversed: the table's order when the Status header was clicked twice. */
@@ -38,9 +35,9 @@ export function toggleFold(folds, row) {
 
 /**
  * issues: every issue on the board (insertion order); meta: GET /meta.
- * o: { width (T), folds, filters, selected, extraColumns, isFresh?, localOf? (issue → Local | null), agentsOf? (issue → AgentRow[]) }
+ * o: { width (T), folds, filters, selected, isFresh?, localOf? (issue → Local | null), agentsOf? (issue → AgentRow[]) }
  */
-export function tableView(issues, meta, { width, folds = {}, filters = {}, selected = null, extraColumns = [], isFresh = () => false, sort = BOARD_SORT, now = Date.now(), layout = DEFAULT_LAYOUT, runOf = () => null, first = null, localOf = () => null, agentsOf = () => [] }) {
+export function tableView(issues, meta, { width, folds = {}, filters = {}, selected = null, isFresh = () => false, sort = BOARD_SORT, now = Date.now(), layout = DEFAULT_LAYOUT, runOf = () => null, first = null, localOf = () => null, agentsOf = () => [] }) {
   const opts = meta?.fields?.find((f) => f.name === "Status")?.options ?? [];
   const orderMeta = layout.statusDir === "desc" ? statusFlipped(meta) : meta; // order only; colors come from meta
   const rankOpts = orderMeta?.fields?.find((f) => f.name === "Status")?.options ?? [];
@@ -76,23 +73,21 @@ export function tableView(issues, meta, { width, folds = {}, filters = {}, selec
   const inLoop = (i) => { const seen = new Set(); for (let p = parentOf(i); p; p = parentOf(p)) { if (p.id === i.id) return true; if (seen.has(p.id)) return false; seen.add(p.id); } return false; };
   for (const i of board) if (shown.has(i.id) && !placed.has(i.id) && inLoop(i)) emit(i, 0, null); // a loop has no root
   const lc = layoutColumns(width, layout, sort);
-  lc.columns.splice(lc.columns.length - 1, 0, ...extraColumns);
   return { columns: lc.columns, contentWidth: lc.contentWidth, rows };
 }
 
 function rowOf(i, { depth, parentKey, chevron, kids, blocked, opts, selected, fresh, sortValue, agent, local, agents }) {
-  const f = i.fields, as = f.assignees ?? [], prs = i.prs ?? [];
+  const f = i.fields, as = f.assignees ?? [];
   const opt = opts.find((o) => o.name === f.Status);
   const done = kids.filter((k) => k.fields.Status === DONE || isClosed(k)).length;
   return {
     key: i.id, parentKey, number: depth === 0 ? i.number ?? null : null, depth, chevron,
-    state: closedKind(f), blocked, title: f.title ?? "", idText: issueId(i), pendingId: i.number == null,
-    worker: i.claim?.worker ?? f.Worker ?? null, sync: i.sync.state === "synced" ? null : i.sync.state,
+    state: closedKind(f), blocked, title: f.title ?? "", idText: issueId(i),
+    worker: i.claim?.worker ?? f.Worker ?? null,
     assignees: { first: as.length ? { login: as[0], initials: initials(as[0]) } : null, more: Math.max(0, as.length - 1) },
     status: { name: f.Status ?? "No Status", color: opt?.color ?? "GRAY" },
-    prs: prs.length ? { first: prView(prs[0]), more: prs.length - 1 } : null, prUrl: prs[0]?.url || null,
     progress: kids.length ? { done, total: kids.length, pct: Math.round((done / kids.length) * 100), segmented: kids.length <= 10 } : null,
-    fresh, selected: selected === i.id, extra: {}, sortValue, agent, startable: canStart(i), local, agents,
+    fresh, selected: selected === i.id, sortValue, agent, startable: canStart(i), local, agents,
   };
 }
 

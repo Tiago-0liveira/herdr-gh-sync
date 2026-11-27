@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import themesJson from "../../docs/herdr-themes.json";
-import { agentStateColor, alpha, contrast, isWin98, mix, roles, statusColor, syncStyle } from "../../mod/lib/tokens.js";
+import * as tokens from "../../mod/lib/tokens.js";
+import { agentStateColor, alpha, contrast, isWin98, mix, roles, statusColor } from "../../mod/lib/tokens.js";
 
 const themes = themesJson.themes;
 const by = (n) => themes.find((t) => t.name === n).colors;
@@ -68,17 +69,8 @@ test("alpha appends two digits and never doubles a 9-digit token", () => {
   expect(alpha("#E5C07B", 100)).toBe("#E5C07Bff");
 });
 
-test("sync styles: synced dim check, pending accent clock, conflict working compare, error blocked pill", () => {
-  expect(syncStyle(graphite, "synced")).toEqual({ glyph: "check", pill: false, color: graphite.dim, badgeBg: graphite.hover, badgeFg: graphite.muted, label: "Synced" });
-  expect(syncStyle(graphite, "pending")).toEqual({ glyph: "clock", pill: false, color: graphite.accent, badgeBg: alpha(graphite.accent, 16), badgeFg: graphite.accent, label: "Pending" });
-  expect(syncStyle(graphite, "conflict")).toEqual({ glyph: "git-compare", pill: false, color: graphite.working, badgeBg: alpha(graphite.working, 16), badgeFg: graphite.working, label: "Conflict" });
-  expect(syncStyle(graphite, "error")).toEqual({ glyph: "!", pill: true, color: graphite.blocked, badgeBg: alpha(graphite.blocked, 16), badgeFg: graphite.blocked, label: "! Error" });
-});
-
-test("win98 sync text uses ansi1 / ansi3 / muted", () => {
-  expect(syncStyle(win98, "error", true).badgeFg).toBe(win98.ansi1);
-  expect(syncStyle(win98, "conflict", true).color).toBe(win98.ansi3);
-  expect(syncStyle(win98, "synced", true).color).toBe(win98.muted);
+test("the sync-state styles are gone", () => {
+  expect(tokens.syncStyle).toBeUndefined();
 });
 
 test("isWin98 by layout name or theme name", () => {

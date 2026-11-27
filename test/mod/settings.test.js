@@ -8,7 +8,7 @@ const recent = (points) => points.map((p, i) => ({ at: iso(-(i + 1) * 300_000), 
 
 const SYNC = {
   repo: "o/r", project: "hgs-sandbox", lastCycle: { startedAt: iso(-62_000), finishedAt: iso(-58_000), durationMs: 4000, points: 3, pulled: 0, pushed: 0 },
-  nextCycleAt: iso(250_000), running: false, queueLength: 2, errors: [], cycleIntervalS: 300,
+  nextCycleAt: iso(250_000), running: false, cycleIntervalS: 300,
   recent: recent([3, 3, 8, 3]), budget: { remaining: 4812, limit: 5000, resetAt: "2026-11-19T13:00:00Z" }, paused: null,
 };
 const CTX = {
@@ -81,8 +81,11 @@ test("settings model: sync health pill, countdown, bar and stats", () => {
   expect(m.sync.countdown).toBe("4:10");
   expect(m.sync.until).toMatch(/^until the next cycle · \d\d:\d\d$/);
   expect(m.sync.bar).toBeCloseTo(50 / 300);
-  expect(m.sync.stats).toEqual([{ k: "Last cycle", v: expect.stringMatching(/^\d\d:\d\d · 4 s$/) }, { k: "Waiting", v: "2" }, { k: "Errors", v: "0" }]);
-  expect(settingsModel({ ...CTX, sync: { ...SYNC, errors: [{}] } }).sync.pill).toEqual({ text: "1 error", tone: "blocked" });
+  expect(m.sync.stats).toEqual([{ k: "Last cycle", v: expect.stringMatching(/^\d\d:\d\d · 4 s$/) }]);
+  // No Waiting or Errors rows, and no error pill, even from a hub that still sends the old fields.
+  const old = settingsModel({ ...CTX, sync: { ...SYNC, queueLength: 2, errors: [{}] } }).sync;
+  expect(old.pill).toEqual({ text: "Healthy", tone: "ok" });
+  expect(old.stats.map((x) => x.k)).toEqual(["Last cycle"]);
   const paused = settingsModel({ ...CTX, sync: { ...SYNC, paused: { since: iso(-60_000), reason: "budget" } } }).sync;
   expect(paused.pill.tone).toBe("working");
   expect(paused.pill.text).toMatch(/^Paused since \d\d:\d\d$/);

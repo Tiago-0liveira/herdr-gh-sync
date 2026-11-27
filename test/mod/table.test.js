@@ -59,35 +59,28 @@ test("#2's progress is its sub-issues done over total, segmented, with pct round
   expect(row(view(), "23").progress).toBeNull();
 });
 
-test("cells: status with its board color, assignees, no PRs", () => {
+test("cells: status with its board color, assignees; no PR, sync or pending-id cell", () => {
   const r = row(view(), "1");
   expect(r.status).toEqual({ name: "In progress", color: "YELLOW" });
   expect(r.assignees).toEqual({ first: { login: "Tiago-0liveira", initials: "TI" }, more: 0 });
-  expect(r.prs).toBeNull();
+  for (const k of ["prs", "prUrl", "sync", "pendingId", "extra"]) expect(Object.keys(r)).not.toContain(k);
   expect(row(view(), "23").assignees.first === null || row(view(), "23").assignees.first.login).toBeTruthy();
 });
 
 test("the column set follows the table's own width", () => {
   const ids = (w) => view({ width: w }).columns.map((c) => c.id);
-  expect(ids(1004)).toEqual(["num", "title", "local", "assignees", "status", "agent", "prs", "progress", "add"]);
-  expect(ids(930)).toEqual(["num", "title", "local", "assignees", "status", "agent", "prs", "progress", "add"]);
+  expect(ids(1004)).toEqual(["num", "title", "local", "assignees", "status", "agent", "progress"]);
+  expect(ids(930)).toEqual(["num", "title", "local", "assignees", "status", "agent", "progress"]);
   expect(view({ width: 930 }).columns.find((c) => c.id === "local")).toMatchObject({ width: 104, mode: "compact" });
   const c790 = view({ width: 790 }).columns;
   expect(c790.find((c) => c.id === "progress")).toMatchObject({ width: 96, mode: "compact" });
-  expect(c790.map((c) => c.id)).toEqual(["num", "title", "local", "assignees", "status", "agent", "progress", "add"]);
+  expect(c790.map((c) => c.id)).toEqual(["num", "title", "local", "assignees", "status", "agent", "progress"]);
   const c670 = view({ width: 670 }).columns;
-  expect(c670.map((c) => c.id)).toEqual(["title", "local", "assignees", "status", "agent", "progress", "add"]);
+  expect(c670.map((c) => c.id)).toEqual(["title", "local", "assignees", "status", "agent", "progress"]);
   expect(c670.find((c) => c.id === "assignees")).toMatchObject({ width: 48, mode: "avatar", label: "Who" });
   expect(view({ width: 1004 }).columns.find((c) => c.id === "assignees")).toMatchObject({ width: 48, mode: "avatar", label: "Who" });
-  expect(view().columns.find((c) => c.id === "title")).toMatchObject({ width: 344, resizable: true });
+  expect(view().columns.find((c) => c.id === "title")).toMatchObject({ width: 536, resizable: true });
   expect(view().columns.find((c) => c.id === "progress")).toMatchObject({ width: 156, mode: "full" });
-});
-
-test("sync is null for a Synced row and pending for a hub-born L-n row", () => {
-  const born = { ...ISSUES[22], id: "L-3", number: null, nodeId: null, links: [], sync: { ...ISSUES[22].sync, state: "pending", matchedAt: null, pendingFields: ["title"] } };
-  const v = tableView([...ISSUES, born], SANDBOX_META, { width: 1200, folds: {}, filters: {}, selected: null });
-  expect(row(v, "23").sync).toBeNull();
-  expect(row(v, "L-3")).toMatchObject({ sync: "pending", pendingId: true, idText: "L-3", number: null });
 });
 
 test("a parent loop in the data can't hang the table: each issue shows once", () => {
@@ -128,33 +121,34 @@ import { parseSort } from "../../mod/lib/sort.js";
 import { tableColumns } from "../../mod/lib/table.js";
 
 test("tableView sorts within status and per level", () => {
-  const pri = { 2: "P2", 3: "P1", 4: null, 5: "P0" }; // 4 Backlog; 3, 5 Ready; 2 In progress
-  const issues = ISSUES.map((i) => (pri[i.id] !== undefined ? { ...i, fields: { ...i.fields, Priority: pri[i.id] } } : i));
-  const v = tableView(issues, SANDBOX_META, { width: 1200, folds: {}, filters: {}, selected: null, sort: parseSort("priority:asc") });
+  const upd = { 2: "2026-11-19T10:00:00Z", 3: "2026-11-19T09:00:00Z", 4: null, 5: "2026-11-19T11:00:00Z" }; // 4 Backlog; 3, 5 Ready; 2 In progress
+  const issues = ISSUES.map((i) => (upd[i.id] !== undefined ? { ...i, updatedAt: upd[i.id] } : i));
+  const now = Date.parse("2026-11-19T12:00:00Z");
+  const v = tableView(issues, SANDBOX_META, { width: 1200, folds: {}, filters: {}, selected: null, sort: parseSort("updated:desc"), now });
   const at = keys(v).indexOf("1");
   expect(keys(view()).slice(at + 1, at + 5)).toEqual(["4", "3", "5", "2"]); // board order: Status, then insertion
-  expect(keys(v).slice(at + 1, at + 5)).toEqual(["4", "5", "3", "2"]); // Status first, then P0 before P1 inside Ready
+  expect(keys(v).slice(at + 1, at + 5)).toEqual(["4", "5", "3", "2"]); // Status first, then the newer update first inside Ready
   for (const k of ["4", "5", "3", "2"]) expect(row(v, k).depth).toBe(1);
   expect(row(v, "1")).toMatchObject({ depth: 0, number: 1 });
-  expect(row(v, "5").sortValue).toEqual({ text: "P0", missing: false });
+  expect(row(v, "5").sortValue).toEqual({ text: "1h", missing: false });
   expect(row(v, "4").sortValue).toEqual({ text: "—", missing: true });
   // the Status group order of the roots is unchanged
   const plain = view();
   const statusOf = (vv) => vv.rows.filter((r) => r.depth === 0).map((r) => r.status.name);
   expect(statusOf(v)).toEqual(statusOf(plain));
-  // Done roots keep board order: P2 first, then P0
-  const a = { ...ISSUES[22], id: "DA", nodeId: "NDA", number: 100, links: [], fields: { ...ISSUES[22].fields, Status: "Done", Priority: "P2" } };
-  const b = { ...ISSUES[22], id: "DB", nodeId: "NDB", number: 101, links: [], fields: { ...ISSUES[22].fields, Status: "Done", Priority: "P0" } };
-  const d = tableView([a, b], SANDBOX_META, { width: 1200, folds: {}, filters: {}, selected: null, sort: parseSort("priority:asc") });
+  // Done roots keep board order: the older update first, then the newer
+  const a = { ...ISSUES[22], id: "DA", nodeId: "NDA", number: 100, links: [], updatedAt: "2026-11-19T08:00:00Z", fields: { ...ISSUES[22].fields, Status: "Done" } };
+  const b = { ...ISSUES[22], id: "DB", nodeId: "NDB", number: 101, links: [], updatedAt: "2026-11-19T11:00:00Z", fields: { ...ISSUES[22].fields, Status: "Done" } };
+  const d = tableView([a, b], SANDBOX_META, { width: 1200, folds: {}, filters: {}, selected: null, sort: parseSort("updated:desc") });
   expect(keys(d)).toEqual(["DA", "DB"]);
 });
 
 test("sort column", () => {
-  const cols = (T, s) => tableColumns(T, [], parseSort(s)).map((c) => c.id);
-  expect(cols(1200, "priority:asc")).toEqual(["num", "title", "sort", "local", "assignees", "status", "agent", "prs", "progress", "add"]);
-  expect(cols(1000, "priority:asc")).toEqual(["num", "title", "local", "assignees", "status", "agent", "prs", "progress", "add"]);
-  expect(cols(1200, "title:asc")).toEqual(["num", "title", "local", "assignees", "status", "agent", "prs", "progress", "add"]);
-  expect(tableColumns(1200, [], parseSort("title:desc")).find((c) => c.id === "title").sorted).toBe("desc");
+  const cols = (T, s) => tableColumns(T, parseSort(s)).map((c) => c.id);
+  expect(cols(1200, "updated:desc")).toEqual(["num", "title", "sort", "local", "assignees", "status", "agent", "progress"]);
+  expect(cols(1000, "updated:desc")).toEqual(["num", "title", "local", "assignees", "status", "agent", "progress"]);
+  expect(cols(1200, "title:asc")).toEqual(["num", "title", "local", "assignees", "status", "agent", "progress"]);
+  expect(tableColumns(1200, parseSort("title:desc")).find((c) => c.id === "title").sorted).toBe("desc");
   expect(cols(1200, "board")).not.toContain("sort");
 });
 
@@ -162,11 +156,11 @@ test("a parent's Done and open children sort the same whatever the link order", 
   const { hubIssue, META } = await import("./fixtures.js");
   const { parseSort } = await import("../../mod/lib/sort.js");
   const link = (to) => ({ kind: "parent", from: "I_10", to: `I_${to}` });
-  const kid = (n, Status, Priority) => hubIssue(n, { fields: { Status, Priority }, links: [link(n)] });
-  const C = kid(11, "Done", "P2"), A = kid(12, "Done", "P0"), B = kid(13, "Ready", "P1");
+  const kid = (n, Status, title) => hubIssue(n, { fields: { Status, title }, links: [link(n)] });
+  const C = kid(11, "Done", "c"), A = kid(12, "Done", "a"), B = kid(13, "Ready", "b");
   const order = (kids) => {
     const parent = hubIssue(10, { links: kids.map((k) => link(k.number)) });
-    const v = tableView([parent, ...kids], META, { width: 1200, folds: {}, filters: {}, selected: null, sort: parseSort("priority:asc") });
+    const v = tableView([parent, ...kids], META, { width: 1200, folds: {}, filters: {}, selected: null, sort: parseSort("title:asc") });
     return v.rows.filter((r) => r.depth === 1).map((r) => r.key);
   };
   expect(order([C, A, B])).toEqual(["13", "11", "12"]);
@@ -184,9 +178,9 @@ test("status order flips in the table only", () => {
 
 test("the table takes its columns and content width from the layout", () => {
   const v = view({ width: 900, layout: parseLayout({ ...DEFAULT_LAYOUT, widths: { progress: 260, assignees: 220 } }) });
-  // At 900 Local is compact (104), Assignees avatar-only (48, its saved width waits), Agent compact (88), Linked PRs compact (156).
-  expect(v.contentWidth).toBe(40 + 280 + 104 + 48 + 132 + 88 + 156 + 260 + 36);
-  expect(v.columns.map((c) => c.id)).toEqual(["num", "title", "local", "assignees", "status", "agent", "prs", "progress", "add"]);
+  // At 900 Local is compact (104), Assignees avatar-only (48, its saved width waits), Agent compact (88).
+  expect(v.contentWidth).toBe(40 + 280 + 104 + 48 + 132 + 88 + 260);
+  expect(v.columns.map((c) => c.id)).toEqual(["num", "title", "local", "assignees", "status", "agent", "progress"]);
   const w = view({ width: 1400, layout: parseLayout({ ...DEFAULT_LAYOUT, widths: { progress: 260, assignees: 220 } }) });
   expect(w.columns.find((c) => c.id === "assignees").width).toBe(220);
 });
@@ -223,9 +217,9 @@ test("first puts the given ids at the top of their Status group and leaves other
   expect(keys(v).slice(10)).toEqual(base.slice(10));
 });
 
-test("rows carry local, agents and the pr view", async () => {
+test("rows carry local and agents, and no PR cell", async () => {
   const { hubIssue, META } = await import("./fixtures.js");
-  const a = hubIssue(10, { prs: [{ number: 33, url: "https://x/pull/33", title: "t", state: "OPEN", draft: true, reviewsOnHead: 0, review: null, checks: null }, { number: 34, url: "u", title: "t", state: "CLOSED" }] });
+  const a = hubIssue(10);
   const b = hubIssue(11);
   const loc = { kind: "dirty", files: 3, ahead: 1 };
   const agents = [{ key: "lead:t1", name: "lead-10", status: "blocked" }];
@@ -233,11 +227,9 @@ test("rows carry local, agents and the pr view", async () => {
   const r = v.rows.find((x) => x.key === "10");
   expect(r.local).toBe(loc);
   expect(r.agents).toBe(agents);
-  expect(r.prUrl).toBe("https://x/pull/33");
-  expect(r.prs.first).toMatchObject({ number: 33, state: "draft", review: { kind: "none", count: 0, decided: false }, checks: null });
-  expect(r.prs.more).toBe(1);
+  expect(Object.keys(r)).not.toContain("prs");
   const s = v.rows.find((x) => x.key === "11");
-  expect(s).toMatchObject({ local: null, agents: [], prUrl: null, prs: null });
+  expect(s).toMatchObject({ local: null, agents: [] });
   const plain = tableView([a], META, { width: 1400 }).rows[0];
   expect(plain).toMatchObject({ local: null, agents: [] });
 });

@@ -104,7 +104,8 @@ test("afterRender runs the work out of the render phase, so it can notify, then 
   expect(h.notified).toBe(2); // the work's own notify, then afterRender's redraw
 });
 
-import { boardRows, moveSelection, headerKey, newStatus } from "../../mod/lib/nav.js";
+import * as navLib from "../../mod/lib/nav.js";
+import { boardRows, moveSelection, headerKey } from "../../mod/lib/nav.js";
 
 const secs = [
   { status: "Backlog", count: 2, issues: [{ id: "1" }, { id: "2" }] },
@@ -194,8 +195,8 @@ import { META } from "./fixtures.js";
 
 test("navigation follows sorted rows", () => {
   const m = createModel({ me: "tiago" });
-  m.applySnapshot([hubIssue(1, { fields: { Priority: "P2" } }), hubIssue(2, { fields: { Priority: "P0" } }), hubIssue(3)], META);
-  const rows = boardRows(m.sections({}, parseSort("priority:asc")), new Set());
+  m.applySnapshot([hubIssue(1, { fields: { title: "b" } }), hubIssue(2, { fields: { title: "a" } }), hubIssue(3, { fields: { title: "c" } })], META);
+  const rows = boardRows(m.sections({}, parseSort("title:asc")), new Set());
   const walk = [];
   let sel = moveSelection(rows, null, "down");
   for (let i = 0; i < 3; i++) { walk.push(sel); sel = moveSelection(rows, sel, "down"); }
@@ -203,25 +204,19 @@ test("navigation follows sorted rows", () => {
   expect(moveSelection(rows, "3", "up")).toBe("1");
 });
 
-test("newStatus: an issue row gives its real Status, the synthetic Needs you header gives none, other headers their status", () => {
-  const issue = { id: "5", fields: { Status: "In progress" } };
-  const rows = boardRows([{ status: "Needs you", needsYou: true, count: 1, issues: [issue] }, { status: "Ready", count: 0, issues: [] }], new Set());
-  expect(newStatus(rows[0])).toBeNull();
-  expect(newStatus(rows[1])).toBe("In progress");
-  expect(newStatus(rows[2])).toBe("Ready");
-  expect(newStatus(undefined)).toBeNull();
+test("the editing helpers are gone", () => {
+  for (const name of ["pickerSpec", "pickPatch", "resolveStale", "staleNote", "linkKinds", "issueSearchSpec", "workerAction", "pushErrorToast", "newStatus"]) expect(navLib[name]).toBeUndefined();
 });
 
-test("the row menu opens the issue and its first PR on github.com", async () => {
+test("the row menu is read-only: open, open beside, copy link and github.com; Start first when startable", async () => {
   const { rowMenuSpec } = await import("../../mod/lib/nav.js");
-  const opts = (i) => rowMenuSpec(i, "o/r").groups[0].options;
-  const withPr = hubIssue(12, { prs: [{ number: 57, url: "https://github.com/o/r/pull/57", title: "t", state: "OPEN" }] });
-  expect(opts(withPr).map((o) => o.value).slice(-4)).toEqual(["copyLink", "github", "githubPr", "close"]);
-  expect(opts(withPr).find((o) => o.value === "github")).toEqual({ value: "github", text: "Open issue on github.com", icon: "external-link", key: "g" });
-  expect(opts(withPr).find((o) => o.value === "githubPr")).toEqual({ value: "githubPr", text: "Open PR #57 on github.com", icon: "git-pull-request", key: "⇧G" });
-  expect(opts(hubIssue(12)).map((o) => o.value)).not.toContain("githubPr");
-  expect(opts(hubIssue(12)).map((o) => o.value)).toContain("github");
-  const local = opts(hubIssue("L-3", { number: null, prs: [{ number: 1, url: "u", title: "t", state: "OPEN" }] })).map((o) => o.value);
-  expect(local).not.toContain("github");
-  expect(local).not.toContain("githubPr");
+  const values = (spec) => spec.groups.map((g) => g.options.map((o) => o.value));
+  expect(values(rowMenuSpec(hubIssue(12), "o/r"))).toEqual([["open", "openBeside", "copyLink", "github"]]);
+  expect(rowMenuSpec(hubIssue(12), "o/r").groups[0].options.find((o) => o.value === "github")).toEqual({ value: "github", text: "Open issue on github.com", icon: "external-link", key: "g" });
+  const ready = hubIssue(12, { fields: { Status: "Ready" } });
+  expect(values(rowMenuSpec(ready, "o/r", { subtitle: "claude-code" }))).toEqual([["start"], ["open", "openBeside", "copyLink", "github"]]);
+  expect(rowMenuSpec(ready, "o/r", { subtitle: "claude-code" }).groups[0].options[0]).toMatchObject({ value: "start", text: "Start with agent", key: "s", sub: "claude-code" });
+  // A started (claimed) issue has no Start; nothing in the menu edits GitHub.
+  const claimed = hubIssue(12, { fields: { Status: "Ready", Worker: "mbp/claude-1" }, claim: { worker: "mbp/claude-1", owner: "tiago", since: "2026-11-19T12:00:00Z", host: null, terminal: null } });
+  expect(values(rowMenuSpec(claimed, "o/r", { subtitle: "x" }))).toEqual([["open", "openBeside", "copyLink", "github"]]);
 });

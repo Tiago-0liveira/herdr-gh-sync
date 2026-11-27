@@ -3,14 +3,14 @@
 // state machine. Pure: mod/ui/table.js only draws what this returns.
 import { HEADER_KEY, SORT_KEYS, sortColumn, sortedHeader } from "./sort.js";
 
-export const MOVABLE = ["sort", "local", "assignees", "status", "agent", "prs", "progress"];
+export const MOVABLE = ["sort", "local", "assignees", "status", "agent", "progress"];
 export const DEFAULT_LAYOUT = { v: 1, order: [...MOVABLE], widths: {}, titleMin: 280, statusDir: "asc" };
 export const CLICK_PX = 4;
 
-const W = { num: 40, sort: 104, local: 200, assignees: 168, status: 132, prs: 236, agent: 240, progress: 156, add: 36 };
-/** v2.6 narrow rules (spec 2026-11-23 §6): table widths below which a column goes compact, avatar-only or away. */
-const LOCAL_COMPACT = 940, WIDE_COLS = 1240, PRS_DROP = 800, PRS_WORDS = 360, PRS_SELF_COMPACT = 200;
-const LABEL = { local: "Local", assignees: "Assignees", status: "Status", agent: "Agent", prs: "Linked PRs", progress: "Sub-issues", title: "Title" };
+const W = { num: 40, sort: 104, local: 200, assignees: 168, status: 132, agent: 240, progress: 156 };
+/** v2.6 narrow rules (spec 2026-11-23 §6): table widths below which a column goes compact or avatar-only. */
+const LOCAL_COMPACT = 940, WIDE_COLS = 1240;
+const LABEL = { local: "Local", assignees: "Assignees", status: "Status", agent: "Agent", progress: "Sub-issues", title: "Title" };
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v) : null);
 
@@ -41,25 +41,16 @@ export function layoutColumns(T, layout, sort) {
     else if (id === "local") movable.push(T >= LOCAL_COMPACT ? { id, label: LABEL[id], width: w ?? W.local, mode: "full" } : { id, label: LABEL[id], width: 104, mode: "compact" });
     else if (id === "assignees") movable.push(T >= WIDE_COLS ? { id, label: LABEL[id], width: w ?? W.assignees, mode: "full" } : { id, label: "Who", width: 48, mode: "avatar" });
     else if (id === "agent") movable.push(T >= WIDE_COLS ? { id, label: LABEL[id], width: w ?? W.agent, mode: "full" } : { id, label: LABEL[id], width: 88, mode: "compact" });
-    else if (id === "prs") {
-      if (T < PRS_DROP) continue;
-      if (T < WIDE_COLS) { movable.push({ id, label: LABEL[id], width: 156, mode: "compact" }); continue; }
-      const width = w ?? W.prs;
-      // The cell picks its own form from its width; a user-chosen narrow width stays resizable.
-      movable.push({ id, label: LABEL[id], width, mode: width >= PRS_WORDS ? "words" : width >= PRS_SELF_COMPACT ? "full" : "compact", self: true });
-    }
     else if (id === "progress") movable.push(T >= 800 ? { id, label: LABEL[id], width: w ?? W.progress, mode: "full" } : { id, label: LABEL[id], width: 96, mode: "compact" });
     else if (id === "status") movable.push({ id, label: LABEL[id], width: w ?? W.status, ...(layout.statusDir === "desc" ? { sorted: "desc" } : {}) });
   }
   const left = wide ? [{ id: "num", label: "", width: W.num }] : [];
-  const right = [{ id: "add", label: "", width: W.add }];
-  const others = [...left, ...movable, ...right].reduce((n, c) => n + c.width, 0);
+  const others = [...left, ...movable].reduce((n, c) => n + c.width, 0);
   const titleWidth = Math.max(layout.titleMin, T - others);
-  const all = [...left, { id: "title", label: LABEL.title, width: titleWidth, fill: T - others }, ...movable, ...right];
+  const all = [...left, { id: "title", label: LABEL.title, width: titleWidth, fill: T - others }, ...movable];
   let x = 0;
   const columns = all.map((c) => {
-    const { self, ...rest } = c;
-    const col = { ...rest, x, movable: MOVABLE.includes(c.id), resizable: !(c.id === "num" || c.id === "add" || c.mode === "avatar" || (c.mode === "compact" && !self)) };
+    const col = { ...c, x, movable: MOVABLE.includes(c.id), resizable: !(c.id === "num" || c.mode === "avatar" || c.mode === "compact") };
     if (sh && sh.column === c.id) col.sorted = sh.dir;
     x += c.width;
     return col;
@@ -81,7 +72,7 @@ export function resetWidth(layout, id) {
   return { ...layout, widths };
 }
 
-/** The boundary among the visible movable columns nearest to x: 0 (just after Title) to n (before +). */
+/** The boundary among the visible movable columns nearest to x: 0 (just after Title) to n (after the last). */
 export function dropSlot(columns, x) {
   const mv = columns.filter((c) => c.movable);
   if (!mv.length) return 0;

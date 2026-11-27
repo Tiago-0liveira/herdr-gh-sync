@@ -138,16 +138,30 @@ export function createModel({ me = null, owner = me, now = () => Date.now() } = 
       if (!kids.length) return null;
       return { done: kids.filter((k) => k.fields.Status === DONE || k.fields.state === "CLOSED").length, total: kids.length };
     },
-    /** Blocked by / Blocks / Relates to rows (parent links are the sub-issue section's). */
+    /** Blocked by / Blocks / Relates to rows (parent links are the sub-issue section's). An end the hub doesn't hold
+     *  (outside the scope) is { issue: null, ref: "#n" } from the link's number; with no number the row is skipped. */
     linksOf(issue) {
       const out = [];
       for (const l of issue.links) {
         if (l.kind === "parent") continue;
         const mine = l.from === issue.nodeId;
         const other = m.byNode(mine ? l.to : l.from);
-        if (!other) continue;
+        const n = mine ? l.toNumber : l.fromNumber;
+        if (!other && n == null) continue;
         const kind = l.kind === "relates_to" ? "relates_to" : mine ? "blocked_by" : "blocks";
-        out.push({ kind, label: { blocked_by: "Blocked by", blocks: "Blocks", relates_to: "Relates to" }[kind], issue: other });
+        const label = { blocked_by: "Blocked by", blocks: "Blocks", relates_to: "Relates to" }[kind];
+        out.push(other ? { kind, label, issue: other } : { kind, label, issue: null, ref: `#${n}` });
+      }
+      return out;
+    },
+    /** Every sub-issue GitHub lists: a held one as { issue }, one outside the scope as { issue: null, ref: "#n" }. */
+    subIssueRows(issue) {
+      const out = [];
+      for (const l of issue.links) {
+        if (l.kind !== "parent" || l.from !== issue.nodeId) continue;
+        const kid = m.byNode(l.to);
+        if (kid) out.push({ issue: kid });
+        else if (l.toNumber != null) out.push({ issue: null, ref: `#${l.toNumber}` });
       }
       return out;
     },
