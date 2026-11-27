@@ -4,6 +4,7 @@ import { ROLE_RANK, checkIdentity } from "./auth.ts";
 import type { EventHub } from "./events.ts";
 import type { CycleReport, EventType, FieldName, HubIssue, Json, ProjectFieldDef, RepoLabel, Role, SyncStatus } from "../shared/types.ts";
 import { nextProgress } from "../shared/agent-runs.ts";
+import { checkOptions } from "../sync/needs.ts";
 import { BusyError, ForbiddenError, NotFoundError, ScopeError, StaleVersionError, StateError, ValidationError } from "../shared/errors.ts";
 
 export interface SyncControl {
@@ -21,6 +22,8 @@ export interface FieldOptions {
 export interface ApiDeps { store: Store; auth: Auth; events: EventHub; sync: SyncControl; options: FieldOptions }
 
 const AGENT_RE = /^[a-z0-9._-]{1,40}$/;
+export const MAX_TEXT = 65_536;
+const CLEAR_HOW = ["done", "resume", "drag"] as const;
 
 interface Ctx { req: Request; url: URL; params: Record<string, string>; me: Identity; body: any }
 type Handler = (d: ApiDeps, c: Ctx) => Promise<Response> | Response;
@@ -33,6 +36,18 @@ function publishIssue(d: ApiDeps, type: EventType, issue: HubIssue, by: string) 
   d.events.publish(type, { issue: issue as unknown as Json, by });
 }
 
+/** A note's text: a string of 1–65 536 characters after trim, trimmed. */
+function textBody(body: any, field: string): string {
+  const t = typeof body?.[field] === "string" ? (body[field] as string).trim() : "";
+  if (t === "") throw new ValidationError(`${field} must be a non-empty string`, { field });
+  if (t.length > MAX_TEXT) throw new ValidationError(`${field} is over ${MAX_TEXT} characters`, { field, max: MAX_TEXT });
+  return t;
+}
+function versionOf(body: any): number {
+  if (typeof body?.version !== "number") throw new ValidationError("version is required", { field: "version" });
+  return body.version;
+}
+
 function mustIssue(d: ApiDeps, id: string): HubIssue {
   const i = d.store.getIssue(id);
   if (!i) throw new NotFoundError(`issue ${id} not found`);
@@ -41,7 +56,7 @@ function mustIssue(d: ApiDeps, id: string): HubIssue {
 
 const TABLE: Route[] = [
   { method: "GET", path: "/meta", role: "read", handler: (d, c) => ok({
-    me: { ...c.me, needsYou: [] }, repo: d.options.repo(), project: d.options.project(),
+    me: { ...c.me, needsYou: d.store.flaggedIds() }, repo: d.options.repo(), project: d.options.project(),
     fields: d.options.fieldDefs().map((f) => ({ name: f.name, dataType: f.dataType, options: f.options.map((o) => ({ name: o.name, color: o.color })) })),
     assignable: d.options.assignable(), labels: d.options.labels(),
     labelColors: Object.fromEntries(d.options.labelInfo().map((l) => [l.name, l.color])),
@@ -96,6 +111,39 @@ const TABLE: Route[] = [
     const i = mustIssue(d, cur.id);
     publishIssue(d, "issue.updated", i, c.me.name);
     return ok(i);
+  } },
+  { method: "POST", path: "/issues/:id/ask", role: "write", handler: (d, c) => {
+    const cur = mustIssue(d, c.params.id!);
+    const text = textBody(c.body, "text");
+    const options = checkOptions(c.body?.options);
+    // No terminal given: the claim's terminal and host. A terminal given: the body's host with it.
+    const terminal = str(c.body?.terminal);
+    const where = terminal ? { host: str(c.body?.host), terminal } : { host: cur.claim?.host ?? null, terminal: cur.claim?.terminal ?? null };
+    const i = d.store.ask(cur.id, { text, options, by: c.me.name, ...where });
+    publishIssue(d, "needs_you", i, c.me.name);
+    return ok(i);
+  } },
+  { method: "POST", path: "/issues/:id/answer", role: "write", handler: (d, c) => {
+    const cur = mustIssue(d, c.params.id!);
+    const text = textBody(c.body, "text");
+    const i = d.store.answer(cur.id, text, c.me.name, versionOf(c.body));
+    publishIssue(d, "needs_you", i, c.me.name);
+    return ok(i);
+  } },
+  { method: "POST", path: "/issues/:id/clear", role: "write", handler: (d, c) => {
+    const cur = mustIssue(d, c.params.id!);
+    const version = versionOf(c.body);
+    const how = c.body?.how;
+    if (!(CLEAR_HOW as readonly unknown[]).includes(how)) throw new ValidationError("how must be done, resume or drag", { field: "how", allowed: [...CLEAR_HOW] });
+    const i = d.store.clearFlag(cur.id, c.me.name, how, version);
+    if (i.version !== version) publishIssue(d, "needs_you", i, c.me.name);
+    return ok(i);
+  } },
+  { method: "POST", path: "/issues/:id/notes", role: "write", handler: (d, c) => {
+    const cur = mustIssue(d, c.params.id!);
+    const i = d.store.addNote(cur.id, textBody(c.body, "text"), c.me.name);
+    publishIssue(d, "note", i, c.me.name);
+    return json(201, i);
   } },
   { method: "GET", path: "/labels", role: "read", handler: (d) => ok(d.options.labelInfo()) },
   { method: "GET", path: "/users", role: "read", handler: (d) => {

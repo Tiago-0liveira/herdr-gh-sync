@@ -104,12 +104,14 @@ export async function runCycle(deps: CycleDeps): Promise<CycleReport> {
       for (const [type, list] of [["comment.created", r.comments.created], ["comment.updated", r.comments.updated], ["comment.deleted", r.comments.deleted]] as const) {
         for (const c of list) { log({ dir: "pull", issue: id, field: "comment", comment: c.id, op: type.slice(8) }); publish(type, r.issue); }
       }
+      if (r.flagCleared) { log({ dir: "pull", issue: id, field: "needsYou", reason: "closed" }); publish("needs_you", r.issue); }
       if (r.created || r.changed || r.comments.created.length || r.comments.updated.length || r.comments.deleted.length) report.pulled++;
     } else {
       const r = store.applyListed(row);
       if (r?.changed) {
         log({ dir: "pull", issue: r.issue.id, field: "listed", status: r.issue.fields.Status ?? null, state: r.issue.fields.state ?? null });
         publish("issue.updated", r.issue);
+        if (r.flagCleared) { log({ dir: "pull", issue: r.issue.id, field: "needsYou", reason: "closed" }); publish("needs_you", r.issue); }
         report.pulled++;
       }
     }

@@ -16,9 +16,9 @@ export type LinkKind = "parent" | "blocked_by" | "relates_to";
  *  The numbers, when GitHub gave them, let an end outside the hub's scope render as #n. */
 export interface Link { kind: LinkKind; from: string; to: string; fromNumber?: number; toNumber?: number }
 
-export const EVENT_TYPES = ["issue.updated", "issue.created", "comment.created", "comment.updated", "comment.deleted", "sync.state", "cycle", "needs_you"] as const;
+export const EVENT_TYPES = ["issue.updated", "issue.created", "comment.created", "comment.updated", "comment.deleted", "sync.state", "cycle", "needs_you", "note"] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
-/** issue.* and comment.*: data = { issue: HubIssue, by: string | null }. cycle / sync.state: data = GET /sync body. needs_you: { user, ids }. */
+/** issue.* and comment.*: data = { issue: HubIssue, by: string | null }. cycle / sync.state: data = GET /sync body. needs_you and note: { issue: HubIssue, by: string | null } (by null: the cycle cleared a flag when the issue closed). */
 export type HubEvent = { seq: number; type: EventType; data: Json };
 
 export function isFieldName(s: string): s is FieldName {

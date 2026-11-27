@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
-import { nextFlag, HUB_AUTHOR, CLOSED_ANSWER } from "../../src/sync/needs.ts";
-import { StateError } from "../../src/shared/errors.ts";
+import { nextFlag, checkOptions, HUB_AUTHOR, CLOSED_ANSWER, MAX_OPTIONS, MAX_OPTION_LEN } from "../../src/sync/needs.ts";
+import { StateError, ValidationError } from "../../src/shared/errors.ts";
 import type { NeedsYou } from "../../src/shared/types.ts";
 
 const F: NeedsYou = { at: "T0", by: "mbp", host: "mac", terminal: "t3" };
@@ -51,4 +51,36 @@ test("closed clears with a note by hub", () => {
 });
 test("closed with no flag changes nothing", () => {
   expect(nextFlag(open(null), { kind: "closed", at: "T3" })).toEqual({ flag: null, changed: false, note: null });
+});
+
+// ---- question options
+
+function throwsValidation(fn: () => unknown, message: string) {
+  try { fn(); throw new Error("no throw"); }
+  catch (e) {
+    expect(e).toBeInstanceOf(ValidationError); expect((e as Error).message).toBe(message);
+    expect((e as ValidationError).details.field).toBe("options");
+  }
+}
+
+test("checkOptions: none is null; items are trimmed", () => {
+  expect(MAX_OPTIONS).toBe(6);
+  expect(MAX_OPTION_LEN).toBe(200);
+  expect(checkOptions(undefined)).toBeNull();
+  expect(checkOptions(null)).toBeNull();
+  expect(checkOptions([])).toBeNull();
+  expect(checkOptions([" SQLite ", "Postgres"])).toEqual(["SQLite", "Postgres"]);
+  expect(checkOptions(["a".repeat(200)])).toEqual(["a".repeat(200)]);
+});
+test("checkOptions refuses bad lists", () => {
+  throwsValidation(() => checkOptions(["1", "2", "3", "4", "5", "6", "7"]), "at most 6 options");
+  throwsValidation(() => checkOptions(["a", "  "]), "an option is empty");
+  throwsValidation(() => checkOptions(["a".repeat(201)]), "an option is over 200 characters");
+  throwsValidation(() => checkOptions(["a", " a"]), "options must be unique");
+  throwsValidation(() => checkOptions("a"), "options must be a list of strings");
+  throwsValidation(() => checkOptions([1]), "options must be a list of strings");
+});
+test("ask carries its options on the question note", () => {
+  expect(nextFlag(open(null), { kind: "ask", at: "T1", by: "mbp", host: null, terminal: null, text: "Which store?", options: ["SQLite", "Postgres"] }).note)
+    .toEqual({ kind: "question", author: "mbp", body: "Which store?", at: "T1", options: ["SQLite", "Postgres"] });
 });

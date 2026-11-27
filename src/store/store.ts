@@ -7,7 +7,8 @@ import type {
 } from "../shared/types.ts";
 import { ALL_FIELDS, isFieldName } from "../shared/types.ts";
 import { DEFAULT_STEPS } from "../shared/agent-runs.ts";
-import { NotFoundError } from "../shared/errors.ts";
+import { NotFoundError, StaleVersionError } from "../shared/errors.ts";
+import { nextFlag, type FlagEvent } from "../sync/needs.ts";
 import { canonLink, ghFieldMap, linkKey, normalize, sameValue } from "../sync/fields.ts";
 import { statusSince, type HeldRef } from "../sync/plan.ts";
 
@@ -137,8 +138,9 @@ export class Store {
   /**
    * One transaction: inserts or refreshes an issue from its details read and its search row (Status). GitHub wins
    * every field, link and comment. `changed`: a field, the links, closedAt or gone moved (comments are in `comments`).
+   * `flagCleared`: it is CLOSED while flagged, so the close rule cleared the flag with an "issue closed" answer.
    */
-  upsertFromGitHub(gh: GhIssue, row: ListedIssue): { issue: HubIssue; created: boolean; changed: boolean; comments: CommentSyncResult } {
+  upsertFromGitHub(gh: GhIssue, row: ListedIssue): { issue: HubIssue; created: boolean; changed: boolean; comments: CommentSyncResult; flagCleared: boolean } {
     return this.tx(() => {
       const now = this.iso();
       const m = ghFieldMap(gh, row.status);
@@ -166,13 +168,15 @@ export class Store {
         if (!created) changed = true;
       }
       const comments = this.syncComments(r.id, gh.comments, { complete: !gh.commentsEndCursor && gh.comments.length < 100 });
+      const flagCleared = this.closeRule(r.id);
+      if (flagCleared) changed = true;
       if (changed) this.db.query("UPDATE issues SET version = version + 1, updated_at = ? WHERE id = ?").run(now, r.id);
-      return { issue: this.getIssue(r.id)!, created, changed: created || changed, comments };
+      return { issue: this.getIssue(r.id)!, created, changed: created || changed, comments, flagCleared };
     });
   }
 
   /** A search row for an issue the hub holds and didn't detail: Status, state and closedAt, and it is back (gone cleared). Null for an unknown node. */
-  applyListed(row: ListedIssue): { issue: HubIssue; changed: boolean } | null {
+  applyListed(row: ListedIssue): { issue: HubIssue; changed: boolean; flagCleared: boolean } | null {
     return this.tx(() => {
       const r = this.db.query("SELECT * FROM issues WHERE node_id = ?").get(row.nodeId) as IssueRow | null;
       if (!r) return null;
@@ -180,8 +184,10 @@ export class Store {
       const closedAt = row.state === "CLOSED" ? row.closedAt : null;
       if (r.closed_at !== closedAt) { changed = true; this.db.query("UPDATE issues SET closed_at = ? WHERE id = ?").run(closedAt, r.id); }
       if (r.gone) { changed = true; this.addHistory(r.id, "gone", r.gone, null, null, "github"); this.db.query("UPDATE issues SET gone = NULL WHERE id = ?").run(r.id); }
+      const flagCleared = this.closeRule(r.id);
+      if (flagCleared) changed = true;
       if (changed) this.db.query("UPDATE issues SET version = version + 1, updated_at = ? WHERE id = ?").run(this.iso(), r.id);
-      return { issue: this.getIssue(r.id)!, changed };
+      return { issue: this.getIssue(r.id)!, changed, flagCleared };
     });
   }
 
@@ -238,6 +244,78 @@ export class Store {
     });
   }
 
+  // ---------------------------------------------------------------- Needs you, local notes
+
+  /** Flags the issue with a local question. Asking again keeps the first `at`. StateError on a closed issue. */
+  ask(id: IssueId, a: { text: string; options?: string[] | null; by: string; host: string | null; terminal: string | null }): HubIssue {
+    return this.tx(() => {
+      const r = this.mustRow(id);
+      this.flagStep(r, { kind: "ask", at: this.iso(), by: a.by, host: a.host, terminal: a.terminal, text: a.text, options: a.options ?? null });
+      return this.getIssue(r.id)!;
+    });
+  }
+  /** Clears the flag with a local answer. StaleVersionError, or StateError when nothing is waiting. */
+  answer(id: IssueId, text: string, by: string, expectedVersion: number): HubIssue {
+    return this.tx(() => {
+      const r = this.atVersion(id, expectedVersion);
+      this.flagStep(r, { kind: "answer", at: this.iso(), by, text });
+      return this.getIssue(r.id)!;
+    });
+  }
+  /** Clears the flag with no note (Done, hgs resume, dragged out). Unflagged: nothing changes. */
+  clearFlag(id: IssueId, by: string, how: "done" | "resume" | "drag", expectedVersion: number): HubIssue {
+    return this.tx(() => {
+      const r = this.atVersion(id, expectedVersion);
+      this.flagStep(r, { kind: "clear", at: this.iso(), by, how });
+      return this.getIssue(r.id)!;
+    });
+  }
+  /** A hub-only note on the issue's timeline. */
+  addNote(id: IssueId, text: string, by: string): HubIssue {
+    return this.tx(() => {
+      const r = this.mustRow(id);
+      const now = this.iso();
+      this.insertNote(r.id, { kind: "note", author: by, body: text, at: now, options: null });
+      this.db.query("UPDATE issues SET version = version + 1, updated_at = ? WHERE id = ?").run(now, r.id);
+      return this.getIssue(r.id)!;
+    });
+  }
+  /** Flagged issues that are open and not gone, in numeric order. */
+  flaggedIds(): IssueId[] {
+    const rows = this.db.query(`SELECT i.id FROM issues i LEFT JOIN fields f ON f.issue = i.id AND f.field = 'state'
+      WHERE i.needs_you_at IS NOT NULL AND i.needs_you_by IS NOT NULL AND i.gone IS NULL AND (f.value IS NULL OR f.value != '"CLOSED"')`).all() as { id: string }[];
+    return rows.map((r) => r.id).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  }
+
+  private atVersion(id: IssueId, expected: number): IssueRow {
+    const r = this.mustRow(id);
+    if (r.version !== expected) throw new StaleVersionError(this.build(r));
+    return r;
+  }
+  /** Runs one flag event: writes the four flag columns together, its note, and bumps the version when it changed. */
+  private flagStep(r: IssueRow, ev: FlagEvent): boolean {
+    const step = nextFlag({ flag: needsYouOf(r), closed: this.fieldsOf(r.id).state === "CLOSED" }, ev);
+    if (!step.changed) return false;
+    const f = step.flag;
+    this.db.query("UPDATE issues SET needs_you_at = ?, needs_you_by = ?, needs_you_host = ?, needs_you_terminal = ?, version = version + 1, updated_at = ? WHERE id = ?")
+      .run(f?.at ?? null, f?.by ?? null, f?.host ?? null, f?.terminal ?? null, this.iso(), r.id);
+    if (step.note) this.insertNote(r.id, { ...step.note, options: step.note.options ?? null });
+    return true;
+  }
+  /** The close rule: a flagged issue whose state is now CLOSED clears with an "issue closed" answer. No version bump here. */
+  private closeRule(id: IssueId): boolean {
+    const r = this.mustRow(id);
+    if (!needsYouOf(r) || this.fieldsOf(id).state !== "CLOSED") return false;
+    const step = nextFlag({ flag: needsYouOf(r), closed: true }, { kind: "closed", at: this.iso() });
+    this.db.query("UPDATE issues SET needs_you_at = NULL, needs_you_by = NULL, needs_you_host = NULL, needs_you_terminal = NULL WHERE id = ?").run(id);
+    if (step.note) this.insertNote(id, { ...step.note, options: null });
+    return step.changed;
+  }
+  private insertNote(issue: IssueId, n: { kind: NoteKind; author: string; body: string; at: string; options: string[] | null }) {
+    this.db.query("INSERT INTO comments (issue, gh_id, node_id, author, body, created_at, updated_at, local, kind, options) VALUES (?, NULL, NULL, ?, ?, ?, ?, 1, ?, ?)")
+      .run(issue, n.author, n.body, n.at, n.at, n.kind, n.options && n.options.length ? JSON.stringify(n.options) : null);
+  }
+
   /** Reconciles GitHub's comments of one issue: GitHub's copy, as it is (body and author), wins. */
   syncComments(id: IssueId, gh: GhComment[], opts: { complete?: boolean } = {}): CommentSyncResult {
     return this.tx(() => {
@@ -246,7 +324,7 @@ export class Store {
       const seen = new Set<number>();
       for (const c of gh) {
         seen.add(c.id);
-        const ex = this.db.query("SELECT * FROM comments WHERE gh_id = ?").get(c.id) as CommentRow | null;
+        const ex = this.db.query("SELECT * FROM comments WHERE gh_id = ? AND local = 0").get(c.id) as CommentRow | null;
         if (ex) {
           if (ex.body !== c.body || ex.author !== c.author || ex.deleted) {
             this.db.query("UPDATE comments SET body = ?, author = ?, updated_at = ?, deleted = 0 WHERE id = ?").run(c.body, c.author, c.updatedAt, ex.id);
@@ -259,7 +337,7 @@ export class Store {
         out.created.push(this.comment(Number(res.lastInsertRowid)));
       }
       const oldest = gh.reduce<string | null>((m, c) => (m === null || c.createdAt < m ? c.createdAt : m), null);
-      const stored = this.db.query("SELECT * FROM comments WHERE issue = ? AND gh_id IS NOT NULL AND deleted = 0").all(issue) as CommentRow[];
+      const stored = this.db.query("SELECT * FROM comments WHERE issue = ? AND local = 0 AND gh_id IS NOT NULL AND deleted = 0").all(issue) as CommentRow[];
       for (const s of stored) {
         if (seen.has(s.gh_id!)) continue;
         if (!opts.complete && (oldest === null || s.created_at < oldest)) continue;

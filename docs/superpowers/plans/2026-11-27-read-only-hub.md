@@ -943,3 +943,4 @@ export function nextFlag(s: { flag: NeedsYou | null; closed: boolean }, ev: Flag
 ## Deviations
 
 - **Tasks 1–2 were implemented before the 27 Nov compact-cards and question-options changes.** Their text is left as built. T6 now extends T1's `src/sync/needs.ts`: the `ask` event gains `options?: string[]`, `FlagStep.note` gains `options: string[] | null`, and `checkOptions`, `MAX_OPTIONS` and `MAX_OPTION_LEN` are added, with their rows in `test/unit/needs.test.ts`.
+- **T6: `FlagStep.note.options` is optional (`options?: string[] | null`), set only when the question has choices.** That keeps T1's `toEqual` rows unchanged. The stored `HubComment.options` is still `string[] | null`. `upsertFromGitHub` and `applyListed` also return `flagCleared`, so the cycle knows when to publish `needs_you` with `by: null`.

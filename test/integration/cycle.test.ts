@@ -324,3 +324,17 @@ test("an aged-out child stays in its held parent's links, with its number", asyn
   expect(t.store.getIssue(String(n))).toBeNull();
   expect(t.store.getIssue(String(p))!.links).toContainEqual(expect.objectContaining({ kind: "parent", from: node(t, p), to: node(t, n), toNumber: n }));
 });
+
+test("C16 a flagged issue closed on GitHub: the flag clears with an 'issue closed' answer by hub", async () => {
+  const t = await setupCycle();
+  const n = t.mine()[0]!;
+  t.store.ask(String(n), { text: "Run gh auth login", by: "mbp", host: "mac", terminal: "t3" });
+  t.fake.closeOnGitHub(n);
+  await t.run();
+  const i = t.store.getIssue(String(n))!;
+  expect(i.needsYou).toBeNull();
+  expect(i.comments.at(-1)).toMatchObject({ kind: "answer", author: "hub", body: "issue closed", local: true });
+  const ev = eventsFor(t, "needs_you", n);
+  expect(ev).toHaveLength(1);
+  expect((ev[0]!.data as any).by).toBeNull();
+});
