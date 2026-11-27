@@ -22,6 +22,15 @@ export function openQuestions(issue) {
 }
 
 /**
+ * Which question an action is for: the newest open question's comment id, or `at:<flag.at>` for a flag without one;
+ * null when unflagged. Not the flag's `at`: an agent asking again keeps the first `at` (src/sync/needs.ts).
+ */
+export function askKey(issue) {
+  if (!issue?.needsYou) return null;
+  return openQuestions(issue).at(-1)?.id ?? `at:${issue.needsYou.at}`;
+}
+
+/**
  * Where a reply goes. at: the flag, or the claim for a permission-only card ({ host, terminal }).
  * live: { terminals: Herdr's terminals() here, hostname: this machine's }. here: the host is this machine; exists: the
  * terminal is in Herdr's live state here. One on another machine can't be seen from here, so it counts as existing.
@@ -146,11 +155,11 @@ export function replyPost(view, text) {
   return view.kind === "permission" ? { route: "note", text: `typed into ${view.session}: ${t}` } : { route: "answer", text: t };
 }
 
-/** A 409 on the answer: the same question still open retries once with the issue's new version; else a toast. */
+/** A 409 on the answer: the same newest question (askKey) still open retries once with the issue's new version; else a toast. */
 export function answerRetry(before, current) {
   const id = issueId(current ?? before);
   if (!current?.needsYou) return { action: "toast", title: `${id} was answered elsewhere` };
-  if (before?.needsYou?.at !== current.needsYou.at) return { action: "toast", title: `${id} has a new question` };
+  if (askKey(before) !== askKey(current)) return { action: "toast", title: `${id} has a new question` };
   return { action: "retry", version: current.version };
 }
 
@@ -158,20 +167,20 @@ export function answerRetry(before, current) {
 
 const isStale = (e) => e?.status === 409 && e.current != null;
 
-/** What a typed reply keeps until it is saved: the issue's version and flag at that moment (so it answers that
- *  question only), and whether it surely went in (unsure: the send step threw). */
+/** What a typed reply keeps until it is saved: the issue's version and newest open question (askKey) at that moment
+ *  (so it answers that question only), and whether it surely went in (unsure: the send step threw). */
 export function typedEntry(issue, view, text, { unsure = false } = {}) {
-  return { post: replyPost(view, text), text: paragraph(text), session: view.session, version: issue.version, at: issue.needsYou?.at ?? null, before: issue, unsure };
+  return { post: replyPost(view, text), text: paragraph(text), session: view.session, version: issue.version, key: askKey(issue), before: issue, unsure };
 }
 
-/** The entry still belongs to the issue's flag: the same question set (or still none, on a permission-only card). */
+/** The entry still belongs to the issue's question: the same newest question (or still no flag, on a permission-only card). */
 export function typedValid(entry, current) {
-  return !!current && (current.needsYou?.at ?? null) === entry.at;
+  return !!current && askKey(current) === entry.key;
 }
 
-/** When a stale entry is dropped: "#n has a new question" if another flag took its place, else nothing to say. */
+/** When a stale entry is dropped: "#n has a new question" if another question took its place, else nothing to say. */
 export function typedDropTitle(entry, current) {
-  return current?.needsYou && current.needsYou.at !== entry.at ? `${issueId(current)} has a new question` : null;
+  return current?.needsYou && askKey(current) !== entry.key ? `${issueId(current)} has a new question` : null;
 }
 
 /**
@@ -191,19 +200,19 @@ export async function saveTyped(id, entry, api) {
   }
 }
 
-/** A 409 on clear: retry only for the flag the person acted on (`at`); a cleared one is done; a new one toasts. */
-export function clearRetry(at, current) {
+/** A 409 on clear: retry only for the question the person acted on (`key`, askKey); a cleared one is done; a new one toasts. */
+export function clearRetry(key, current) {
   if (!current?.needsYou) return { action: "done" };
-  if (current.needsYou.at !== at) return { action: "toast", title: `${issueId(current)} has a new question` };
+  if (askKey(current) !== key) return { action: "toast", title: `${issueId(current)} has a new question` };
   return { action: "retry", version: current.version };
 }
 
-/** Done or a drag out of Needs you: POST clear with the version and flag captured when the person acted. → { cleared, toast? } */
-export async function clearFlag(id, { version, at, how }, api) {
+/** Done or a drag out of Needs you: POST clear with the version and question (askKey) captured when the person acted. → { cleared, toast? } */
+export async function clearFlag(id, { version, key, how }, api) {
   try { await api.clear(id, version, how); return { cleared: true }; }
   catch (e) {
     if (!isStale(e)) throw e;
-    const r = clearRetry(at, e.current);
+    const r = clearRetry(key, e.current);
     if (r.action === "done") return { cleared: true };
     if (r.action === "toast") return { cleared: false, toast: r.title };
     await api.clear(id, r.version, how);

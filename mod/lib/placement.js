@@ -1,6 +1,8 @@
 // Which column an issue sits in (spec 2026-11-27 "Columns"; pane-design v3 "Columns and order"):
 // Needs you first, then the Project's Status options in their order, Done holding today's only, then Archive.
-// Pure and self-contained: it imports nothing. Archive is derived here, so nothing runs at midnight.
+// Pure: it imports asks.js only (askKey). Archive is derived here, so nothing runs at midnight.
+
+import { askKey } from "./asks.js";
 
 export const NEEDS_YOU = "Needs you", ARCHIVE = "Archive", DONE = "Done";
 /** Needs you is first (where reading starts, never scrolled away); Archive is last. */
@@ -86,7 +88,7 @@ export const DRAG_SLOP = 4;
 /** A press on a card: a drag starts only on a flagged Needs you card (a permission-only one has no flag to clear). */
 export function beginCardDrag(issue, fromKey, x, y) {
   if (fromKey !== NEEDS_YOU || !issue?.needsYou) return null;
-  return { id: issue.id, version: issue.version, at: issue.needsYou.at, from: fromKey, x0: x, y0: y, live: false, over: fromKey };
+  return { id: issue.id, version: issue.version, key: askKey(issue), from: fromKey, x0: x, y0: y, live: false, over: fromKey };
 }
 
 /** The pointer moved (over: the column under it, if known): DRAG_SLOP px makes the drag live. */
@@ -96,10 +98,10 @@ export function moveCardDrag(d, x, y, over = null) {
   return { ...d, live, over: over ?? d.over };
 }
 
-/** The release over column `over`: { clear: id, version, at (the flag it was pressed on) } out of Needs you, { cancel } back inside, { click } when it
+/** The release over column `over`: { clear: id, version, key (the question it was pressed on, askKey) } out of Needs you, { cancel } back inside, { click } when it
  *  never moved, {} with no drag. */
 export function endCardDrag(d, over) {
   if (!d) return {};
   if (!d.live) return { click: true };
-  return dropAction(d.from, over ?? d.over) === "clear" ? { clear: d.id, version: d.version, at: d.at } : { cancel: true };
+  return dropAction(d.from, over ?? d.over) === "clear" ? { clear: d.id, version: d.version, key: d.key } : { cancel: true };
 }

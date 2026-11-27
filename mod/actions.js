@@ -3,7 +3,7 @@
 // so nothing here writes GitHub. Mixed into the Pane class in main.js; the decisions are in ./lib.
 import { openOverlay, notify, exec, run, focused, panes, spaces, terminals, agents } from "herdr";
 import { rowMenuSpec, openAction, afterRender } from "./lib/nav.js";
-import { optionReply, sendReply, replyArgs, typedEntry, typedValid, saveTyped, clearFlag, markDonePlan } from "./lib/asks.js";
+import { optionReply, sendReply, replyArgs, typedEntry, typedValid, saveTyped, clearFlag, markDonePlan, askKey } from "./lib/asks.js";
 import { UnreachableError } from "./lib/api.js";
 import { issueUrl } from "./lib/issue-page.js";
 import { issueId, githubLink } from "./lib/format.js";
@@ -230,18 +230,18 @@ export const actions = {
       if (plan === "drop") return;
     } else if (t) this.typed.delete(id);
     if (!i.needsYou || this.connection !== "live") return;
-    this.askClear(id, { version: i.version, at: i.needsYou.at, how: "done" }, cx);
+    this.askClear(id, { version: i.version, key: askKey(i), how: "done" }, cx);
   },
 
-  /** POST /issues/:id/clear (Done or a drag out of Needs you) for the flag `at` the person acted on: a 409 retries only
-   *  for that flag; a new one toasts (lib/asks.js clearFlag). */
-  askClear(id, { version, at, how }, cx) {
+  /** POST /issues/:id/clear (Done or a drag out of Needs you) for the question `key` (askKey) the person acted on: a 409
+   *  retries only for that question; a new one toasts (lib/asks.js clearFlag). */
+  askClear(id, { version, key, how }, cx) {
     if (this.saving.has(id)) return;
     this.saving.add(id);
     afterRender(cx, async () => {
       try {
         if (!this.api) return;
-        const r = await clearFlag(id, { version, at, how }, this.api);
+        const r = await clearFlag(id, { version, key, how }, this.api);
         if (r.toast) this.toast(r.toast, "The flag you acted on was already cleared; this one is still waiting.", "info", id);
         this.jumped.delete(id);
       } catch (e) {

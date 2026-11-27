@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { openQuestions, askTarget, askView, askCard, optionReply, replyArgs, escArgs, sendReply, replyPost, answerRetry, ESC, DISMISS_WAIT_MS, DISMISS_POLL_MS } from "../../mod/lib/asks.js";
 import { hubIssue } from "./fixtures.js";
-import { typedEntry, typedValid, typedDropTitle, saveTyped, clearRetry, clearFlag, markDonePlan } from "../../mod/lib/asks.js";
+import { typedEntry, typedValid, typedDropTitle, saveTyped, clearRetry, clearFlag, markDonePlan, askKey } from "../../mod/lib/asks.js";
 
 
 // The Needs you ask (pane-design v3 "The ask block"; spec 2026-11-27 "Clearing the flag").
@@ -11,6 +11,8 @@ const q = (id, at, o = {}) => ({ id, ghId: null, author: "lead-12", body: `Quest
 const note = (id, at) => ({ ...q(id, at), kind: "note", body: "a note" });
 const flagged = (comments = [q(1, "2026-11-27T10:00:00Z")], o = {}) => hubIssue(12, { needsYou: FLAG, claim: { worker: "lead-12", owner: "tiago", since: "2026-11-27T09:00:00Z", host: "mac.local", terminal: "t3" }, comments, ...o });
 const HERE = { terminal: "t3", name: "lead-12", here: true, exists: true };
+/** The agent asks again while flagged: the hub keeps the first `at` (src/sync/needs.ts) and adds a new question comment. */
+const askedAgain = (i, o = {}) => ({ ...i, ...o, comments: [...(i.comments ?? []), q(2, "2026-11-27T10:03:00Z")] });
 
 test("the dismiss numbers are the plan's", () => {
   expect(ESC).toBe("\u001b");
@@ -215,7 +217,7 @@ test("answerRetry: the same question retries with the new version; otherwise a t
   const before = flagged();
   expect(answerRetry(before, { ...before, version: 9 })).toEqual({ action: "retry", version: 9 });
   expect(answerRetry(before, { ...before, version: 9, needsYou: null })).toEqual({ action: "toast", title: "#12 was answered elsewhere" });
-  expect(answerRetry(before, { ...before, version: 9, needsYou: { ...FLAG, at: "2026-11-27T10:03:00Z" } })).toEqual({ action: "toast", title: "#12 has a new question" });
+  expect(answerRetry(before, askedAgain(before, { version: 9 }))).toEqual({ action: "toast", title: "#12 has a new question" });
 });
 
 test("askView: after Go to terminal, Done comes first; hub unreachable turns replies and Done off, not the terminal", () => {
@@ -237,10 +239,17 @@ function fakeApi(answers = []) {
   return { calls, answer: (...a) => step("answer", a), note: (...a) => step("note", a), clear: (...a) => step("clear", a) };
 }
 
-test("a typed entry keeps the version and the flag of the moment the reply went", () => {
-  const i = flagged([], { version: 7 });
+test("a typed entry keeps the version and the newest open question of the moment the reply went", () => {
+  const i = flagged(undefined, { version: 7 });
   const e = typedEntry(i, { kind: "question", session: "lead-12" }, "yes");
-  expect(e).toMatchObject({ version: 7, at: FLAG.at, text: "yes", post: { route: "answer", text: "yes" }, unsure: false });
+  expect(e).toMatchObject({ version: 7, key: 1, text: "yes", post: { route: "answer", text: "yes" }, unsure: false });
+});
+
+test("askKey: the newest open question's id; the flag's at when it has no question; null when unflagged", () => {
+  expect(askKey(flagged())).toBe(1);
+  expect(askKey(askedAgain(flagged()))).toBe(2);
+  expect(askKey(flagged([]))).toBe(`at:${FLAG.at}`);
+  expect(askKey(hubIssue(12))).toBeNull();
 });
 
 test("saveTyped posts the answer with the captured version, not the issue's newer one", async () => {
@@ -251,12 +260,12 @@ test("saveTyped posts the answer with the captured version, not the issue's newe
 });
 
 test("saveTyped: a 409 with the same question retries once; a new question or a cleared flag toasts", async () => {
-  const before = flagged([], { version: 7 });
+  const before = flagged(undefined, { version: 7 });
   const e = typedEntry(before, { kind: "question", session: "lead-12" }, "yes");
   const same = fakeApi([stale({ ...before, version: 8 })]);
   expect(await saveTyped("12", e, same)).toEqual({ saved: true });
   expect(same.calls).toEqual([["answer", "12", "yes", 7], ["answer", "12", "yes", 8]]);
-  const fresh = fakeApi([stale({ ...before, version: 9, needsYou: { ...FLAG, at: "2026-11-27T10:03:00Z" } })]);
+  const fresh = fakeApi([stale(askedAgain(before, { version: 9 }))]); // a second question, same flag at
   expect(await saveTyped("12", e, fresh)).toEqual({ saved: true, toast: "#12 has a new question" });
   expect(fresh.calls).toHaveLength(1);
   const gone = fakeApi([stale({ ...before, version: 9, needsYou: null })]);
@@ -276,27 +285,27 @@ test("a typed entry is dropped once its flag is gone or replaced", () => {
   const e = typedEntry(flagged(), { kind: "question", session: "lead-12" }, "yes");
   expect(typedValid(e, flagged())).toBe(true);
   expect(typedValid(e, { ...flagged(), needsYou: null })).toBe(false);
-  expect(typedValid(e, { ...flagged(), needsYou: { ...FLAG, at: "2026-11-27T10:03:00Z" } })).toBe(false);
-  expect(typedDropTitle(e, { ...flagged(), needsYou: { ...FLAG, at: "2026-11-27T10:03:00Z" } })).toBe("#12 has a new question");
+  expect(typedValid(e, askedAgain(flagged()))).toBe(false); // a second question while flagged: Mark done won't answer it
+  expect(typedDropTitle(e, askedAgain(flagged()))).toBe("#12 has a new question");
   expect(typedDropTitle(e, { ...flagged(), needsYou: null })).toBeNull();
   expect(typedValid(e, null)).toBe(false);
 });
 
-test("clearRetry: retry only for the flag the person acted on", () => {
-  expect(clearRetry(FLAG.at, { ...flagged(), version: 9 })).toEqual({ action: "retry", version: 9 });
-  expect(clearRetry(FLAG.at, { ...flagged(), needsYou: null })).toEqual({ action: "done" });
-  expect(clearRetry(FLAG.at, { ...flagged(), needsYou: { ...FLAG, at: "2026-11-27T10:03:00Z" } })).toEqual({ action: "toast", title: "#12 has a new question" });
+test("clearRetry: retry only for the question the person acted on", () => {
+  expect(clearRetry(1, { ...flagged(), version: 9 })).toEqual({ action: "retry", version: 9 });
+  expect(clearRetry(1, { ...flagged(), needsYou: null })).toEqual({ action: "done" });
+  expect(clearRetry(1, askedAgain(flagged(), { version: 9 }))).toEqual({ action: "toast", title: "#12 has a new question" });
 });
 
 test("clearFlag: Done or a drag on question A never clears question B", async () => {
   const same = fakeApi([stale({ ...flagged(), version: 9 })]);
-  expect(await clearFlag("12", { version: 4, at: FLAG.at, how: "drag" }, same)).toEqual({ cleared: true });
+  expect(await clearFlag("12", { version: 4, key: 1, how: "drag" }, same)).toEqual({ cleared: true });
   expect(same.calls).toEqual([["clear", "12", 4, "drag"], ["clear", "12", 9, "drag"]]);
-  const other = fakeApi([stale({ ...flagged(), version: 9, needsYou: { ...FLAG, at: "2026-11-27T10:03:00Z" } })]);
-  expect(await clearFlag("12", { version: 4, at: FLAG.at, how: "done" }, other)).toEqual({ cleared: false, toast: "#12 has a new question" });
+  const other = fakeApi([stale(askedAgain(flagged(), { version: 9 }))]);
+  expect(await clearFlag("12", { version: 4, key: 1, how: "done" }, other)).toEqual({ cleared: false, toast: "#12 has a new question" });
   expect(other.calls).toHaveLength(1);
   const done = fakeApi([stale({ ...flagged(), needsYou: null })]);
-  expect(await clearFlag("12", { version: 4, at: FLAG.at, how: "done" }, done)).toEqual({ cleared: true });
+  expect(await clearFlag("12", { version: 4, key: 1, how: "done" }, done)).toEqual({ cleared: true });
 });
 
 test("the ask block's Esc comes from the asker terminal's own status, not the claim's", () => {

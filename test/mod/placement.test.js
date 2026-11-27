@@ -106,8 +106,10 @@ test("a card drag: 4 px makes it live; releasing outside Needs you clears, insid
   expect(moveCardDrag(d0, 12, 11, "Needs you").live).toBe(false);
   const d1 = moveCardDrag(d0, 10, 15, "Ready");
   expect(d1).toMatchObject({ live: true, over: "Ready" });
-  expect(endCardDrag(d1, "Ready")).toEqual({ clear: "12", version: 4, at: "2026-11-27T09:00:00Z" }); // the flag it was pressed on
-  expect(endCardDrag(d1, "Archive")).toEqual({ clear: "12", version: 4, at: "2026-11-27T09:00:00Z" });
+  expect(endCardDrag(d1, "Ready")).toEqual({ clear: "12", version: 4, key: "at:2026-11-27T09:00:00Z" }); // the question it was pressed on (none: the flag)
+  expect(endCardDrag(d1, "Archive")).toEqual({ clear: "12", version: 4, key: "at:2026-11-27T09:00:00Z" });
+  const asked = { ...flagged, comments: [{ id: 7, ghId: null, author: "lead-12", body: "Which?", createdAt: "2026-11-27T09:00:00Z", updatedAt: "2026-11-27T09:00:00Z", deleted: false, local: true, kind: "question", options: null }] };
+  expect(endCardDrag(moveCardDrag(beginCardDrag(asked, "Needs you", 10, 10), 10, 20, "Ready"), "Ready")).toEqual({ clear: "12", version: 4, key: 7 });
   expect(endCardDrag(d1, "Needs you")).toEqual({ cancel: true });
   expect(endCardDrag(d0, "Needs you")).toEqual({ click: true });
   expect(endCardDrag(null, "Ready")).toEqual({});

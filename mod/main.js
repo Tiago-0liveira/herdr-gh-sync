@@ -803,7 +803,7 @@ class Pane extends View {
     this.cardDrag = null;
     const r = endCardDrag(d, key);
     if (d.live) this.dragEndedAt = Date.now();
-    if (r.clear) this.askClear(r.clear, { version: r.version, at: r.at, how: "drag" }, cx);
+    if (r.clear) this.askClear(r.clear, { version: r.version, key: r.key, how: "drag" }, cx);
     cx.notify();
   }
   /** A card's click right after a drag (its release) must not open the card. */
