@@ -15,7 +15,7 @@ The hub keeps a full local copy of a GitHub Project board: its issues, fields, c
 | **Issues pane** | `mod/` | A Herdr app mod docked in the right panel, with a list, a board and a table, plus the issue page, full editing, PR state, local branch state and the agents running on each issue. |
 | **`hgs-pane`** | `mod-header/` | A copy of Herdr's `pane` header mod (Herdr 0.1.16), changed only on the Board tab's pane. |
 | **`hgs-agents`** | `mod-agents/` | A copy of Herdr's `agents` sidebar mod (Herdr 0.1.16), plus a 2 px progress bar for each agent's issue. |
-| **Scripts** | `scripts/` | Install the mods and the layout, run the hub with your `gh` login, run a fake hub for pane work, and record test fixtures. |
+| **Scripts** | `scripts/` | One-time setup (`setup.sh`), starting and stopping the hub (`start.sh`, `stop.sh`), installing the mods and the layout, running a fake hub for pane work, and recording test fixtures. |
 | **Sandbox** | `sandbox/` | The test repo, the Project ids and the seed scripts (Python 3, stdlib, calling `gh`). |
 | **Tests** | `test/` | Unit, integration and mod tests (no network), plus opt-in live tests. |
 | **Docs** | `docs/` | The spec, the design, the project structure and the build plans (see [Docs](#docs)). |
@@ -47,7 +47,39 @@ There are no runtime npm dependencies, frameworks, linters or bundlers.
 - **Herdr's `pane` and `agents` mods** are the base of `mod-header/` and `mod-agents/`, cloned with `mod.clone`.
 - **[Lucide](https://lucide.dev)** (ISC): the pane's new icons are drawn in Lucide's style to match Herdr's shipped icons.
 
-## First-time setup
+## Quick start
+
+```sh
+git clone <this repo> ~/Projects/herdr-gh-sync
+cd ~/Projects/herdr-gh-sync
+scripts/setup.sh        # once: tools, GitHub login, config, first import, your user, hub, hgs, Herdr pane
+```
+
+Then quit and reopen Herdr. From then on:
+
+| Script | Does |
+| --- | --- |
+| `scripts/start.sh` | Starts the hub in the background and waits until it answers. If it's already running, it does nothing. |
+| `scripts/start.sh --restart` | Restarts the hub, for example after pulling new code. |
+| `scripts/stop.sh` | Stops the hub. |
+| `scripts/setup.sh --no-herdr` | Sets up only the hub and `hgs`, without the Herdr mods and layout. |
+
+`setup.sh` is safe to re-run, because every step checks first and skips what's already done. Here's what it does:
+- installs Bun and `gh` with Homebrew if they're missing
+- asks `gh` for the `project` scope
+- checks that your account can see the sandbox repo
+- writes `hub.json`
+- runs the first import
+- creates your admin hub user from your GitHub login
+- starts the hub and logs `hgs` in
+- links `hgs` into `~/.local/bin`
+- installs the mods and the `main-issues` layout
+
+Inside Herdr, `start.sh` runs the hub in a detached terminal labelled `app=herdr-gh-sync-hub`; `hc read <t>` shows its log. Without Herdr it uses `nohup` and logs to `~/.local/state/herdr-gh-sync/hub.log`.
+
+The steps below are the same setup done by hand.
+
+## Manual setup
 
 These steps set up everything on one machine: the hub, `hgs` and the Herdr pane. Paths are the defaults.
 
