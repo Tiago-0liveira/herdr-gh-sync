@@ -27,11 +27,14 @@
   - Answer note written when an issue closes: `issue closed`, authored by `hub`.
   - Reply button while the terminal is at a permission prompt: `Dismiss prompt & send`. Its timeout hint: `The prompt is still open; nothing was typed`.
   - Note written after a reply on a permission-only card: `typed into <session>: <reply>`.
+  - Needs you card pill: `Question · <age>`, `Permission · <age>`, `Agent gone` (ages from `short()`, e.g. `Question · 4m`). Options hint: `<N> options` (`1 option`). After a typed reply whose save failed, the ask block's only button is `Mark done`.
+  - `hgs show` options line: `  options: <a> · <b>`.
 - **Numbers:**
   - Archive keeps closed issues for 30 days (`ARCHIVE_DAYS = 30`), and the first import goes back the same 30 days.
   - The closed-issues search overlaps the last cycle by 10 minutes (`CLOSED_OVERLAP_MS = 600_000`).
   - The open search pages at 100.
   - Details are batched by 10 node ids, as today.
+  - Question options: at most 6 per question, each 1–200 characters after trim, unique after trim (`MAX_OPTIONS = 6`, `MAX_OPTION_LEN = 200`).
   - Dismissing a permission prompt waits at most 3 s for Herdr to stop reporting the agent blocked, polling every 250 ms (`DISMISS_WAIT_MS = 3000`, `DISMISS_POLL_MS = 250`).
   - A cycle costs about 1–3 points. On the fake, a quiet cycle is 2 points.
 - **Workflow:** test first in every task. Run each new test and see it fail for the stated reason, then implement, then run it green. Finish every task with `bun run check` green (tsc, all tests, and `herdr-app check` on `mod`, `mod-header` and `mod-agents`), then one commit ending with the session's `Co-Authored-By` line.
@@ -101,6 +104,18 @@
     - The pane first sends Esc (`hc send <terminal> "\u001b"`), then waits up to 3 s until Herdr no longer reports the agent blocked. On timeout nothing is typed and the hint says "The prompt is still open; nothing was typed".
     - Then it types the reply plus a newline. A flagged issue posts the answer as in AC 10. A permission-only card has no question to answer, so it posts a local `note` "typed into <session>: <reply>" and clears nothing.
 
+26. **Compact cards.**
+    - Board cards and panel rows never hold the reply box, the option buttons or the Needs you buttons.
+    - A Needs you card shows the pulse, a kind pill (`Question · 4m`, `Permission · 2m`, `Agent gone`), the open question's first line, and an `N options` hint when it has options.
+    - Clicking it opens the issue: in the Board tab's side detail pane (as the Table does), or in place in the panel. The ask block (questions, options, reply box, send or dismiss & send, terminal, peek, done) lives only in the issue view.
+    - On a selected Needs you card, `r` opens the issue with the reply box focused, `t` jumps to the terminal, `d` is Done and `p` peeks. On other cards they do nothing.
+    - The pane never types the same reply twice: when the save fails after the text was typed, the ask block keeps only `Mark done`.
+27. **Question options.**
+    - `hgs ask <id> "<text>" --option "<choice>" …` attaches up to 6 choices, each 1–200 characters after trim and unique. They're stored with the question note (`comments.options`, JSON) and returned as `HubComment.options`.
+    - `POST /issues/:id/ask` answers 422 for more than 6, an empty one, one over 200, or duplicates.
+    - `hgs show` prints them. The launch prompt tells the agent to add `--option` for each choice when the answer is one of a few.
+    - The issue view's ask block shows them as buttons. A click sends the choice as the reply through the same `sendReply` path, including dismiss first. Keys `1`–`6` pick an option when the reply box isn't focused. The answer note's body is the chosen text. A free-text reply stays possible.
+
 ## Traceability
 
 | AC | Tests (task) |
@@ -130,6 +145,8 @@
 | 23 | `scope.test.ts` unit rows (T3) |
 | 24 | `graphql-parse.test.ts` "details of #1 parse with 4 sub-issue links" and "link ends carry numbers" (T4); C17 "a removed sub-issue disappears", C18 "an out-of-scope link is kept" `cycle.test.ts` (T4); `migrate.test.ts` "links kept" (T5); `model.test.js` "an out-of-scope link renders as #n" and the kept links rows (T8); `table.test.js` nesting rows (T8) |
 | 25 | `asks.test.js` askView dismissFirst rows, sendReply rows, replyPost rows (T10) |
+| 26 | `asks.test.js` askCard rows, "Mark done after a failed save" (T10); `view.test.js` "cards carry no ask controls" (T10); `keys.test.js` r/t/d/p rows (T10) |
+| 27 | `needs.test.ts` checkOptions rows (T6); `store-needs.test.ts` "ask with options" (T6); `needs-api.test.ts` "ask options validation" (T6); `migrate.test.ts` options column (T5); `hgs.test.ts` "ask with options", "show prints options" (T7); `agent-runs.test.ts` `--option` row (T7); `asks.test.js` optionReply and "an option goes through sendReply" (T10); `keys.test.js` digit rows (T10) |
 
 ## Non-goals (don't build these)
 
@@ -142,6 +159,7 @@
 - **The sandbox lock stays.** Lifting it is a separate step with its own go.
 - **The `sync-log` branch stays unmerged.**
 - **No "read-only switch".** Approach B was not picked, so the write path is deleted, not kept dormant.
+- **Later, not in this plan: capturing Claude Code's native question picker through a hook**, so its questions and options reach the hub without `hgs ask`. Agents ask only through `hgs ask`.
 
 ## Review Focus
 
@@ -522,14 +540,14 @@ export function nextFlag(s: { flag: NeedsYou | null; closed: boolean }, ev: Flag
   // types.ts
   export type NoteKind = "note" | "question" | "answer";
   export interface HubComment { id: number; ghId: number | null; author: string; body: string; createdAt: string; updatedAt: string;
-    deleted: boolean; local: boolean; kind: NoteKind | null }
+    deleted: boolean; local: boolean; kind: NoteKind | null; options: string[] | null }
   HubIssue.needsYou: NeedsYou | null                              // built from the columns; always null until T6 writes it
   ```
 - **v3 DDL:**
   - Tables: `schema_version`, `issues`, `fields`, `comments`, `links`, `history`, `users`, `meta`.
   - `links`: `(kind, src, dst, src_number, dst_number)`, primary key `(kind, src, dst)`.
   - `issues`: `(id, node_id, number, repo, version, author, created_at, updated_at, closed_at, status_changed_at, claim, gone, gh_updated_at, progress, needs_you_at, needs_you_by, needs_you_host, needs_you_terminal)`.
-  - `comments`: `(id, issue, gh_id, node_id, author, deleted, body, created_at, updated_at, local INTEGER NOT NULL DEFAULT 0, kind TEXT)`.
+  - `comments`: `(id, issue, gh_id, node_id, author, deleted, body, created_at, updated_at, local INTEGER NOT NULL DEFAULT 0, kind TEXT, options TEXT)`. `options` is a nullable JSON list, set only on questions.
 - **`migrate` from v1 or v2, in one transaction:**
   1. Add `progress` if missing (v1).
   2. Collect a `DropInput`: changes in state `pending` or `failed`; comments in state `pending`; issues `LIKE 'L-%'`; every `conflicts` row.
@@ -551,10 +569,10 @@ export function nextFlag(s: { flag: NeedsYou | null; closed: boolean }, ev: Flag
   | summary counts and text (`drops.test.ts`) | changes `[{id:9},{id:4}]`, comments `[{id:17}]`, local `["L-2"]`, conflicts `[{issue:"12",field:"Status"}]` → counts `{changes:2,comments:1,localIssues:1,conflicts:1}`, ids `{changes:[4,9],comments:[17],localIssues:["L-2"],conflicts:["12/Status"]}`, text `"dropped 2 changes [4, 9], 1 comment [17], 1 local issue [L-2], 1 conflict [12/Status]"` |
   | nothing to drop (`drops.test.ts`) | empty input → all counts 0, text `"nothing unpushed to drop"` |
   | plural and omitted kinds (`drops.test.ts`) | only 2 comments `[3,1]` → text `"dropped 2 comments [1, 3]"` |
-  | v2 → v3 (`migrate.test.ts`) | **v2 db from `v2.sql`:** issue `8`: base Status `Ready`, field Status `In review`, pending Status change, failed Priority change, pending comment (gh_id null), posted via-hub comment gh_id 555. `L-2`: fields, history, a pending create, a pending comment. Conflict `12/Status`; rows in `links`, `link_base`, `seen`, `items`; `prs` JSON. **After `new Store(path)`:** `migration.counts` = `{changes:3,comments:2,localIssues:1,conflicts:1}`; `schema_version` 3; `sqlite_master` has none of the 6 dropped tables (`changes`, `conflicts`, `base`, `link_base`, `seen`, `items`); "links kept": `links` keeps its rows and has `src_number`, `dst_number`; `PRAGMA table_info(issues)` lacks `prs`, `matched_at` and has the 4 `needs_you_*` and `closed_at`; `comments` lacks `hub_user`, `via_hub`, `state` and has `local`, `kind`; `getIssue("8").fields.Status === "Ready"`; no `fields` row named `Priority`; `getIssue("L-2") === null` and 0 rows for `L-2` in `fields`, `comments`, `history`, `links`; comment `ghId 555` kept with its body; `gh_updated_at` of `8` is null; meta `migrationV3` equals `migration`; meta `lastItemsPull`, `assignees`, `nextLocalId` are null |
+  | v2 → v3 (`migrate.test.ts`) | **v2 db from `v2.sql`:** issue `8`: base Status `Ready`, field Status `In review`, pending Status change, failed Priority change, pending comment (gh_id null), posted via-hub comment gh_id 555. `L-2`: fields, history, a pending create, a pending comment. Conflict `12/Status`; rows in `links`, `link_base`, `seen`, `items`; `prs` JSON. **After `new Store(path)`:** `migration.counts` = `{changes:3,comments:2,localIssues:1,conflicts:1}`; `schema_version` 3; `sqlite_master` has none of the 6 dropped tables (`changes`, `conflicts`, `base`, `link_base`, `seen`, `items`); "links kept": `links` keeps its rows and has `src_number`, `dst_number`; `PRAGMA table_info(issues)` lacks `prs`, `matched_at` and has the 4 `needs_you_*` and `closed_at`; `comments` lacks `hub_user`, `via_hub`, `state` and has `local`, `kind`, `options`; `getIssue("8").fields.Status === "Ready"`; no `fields` row named `Priority`; `getIssue("L-2") === null` and 0 rows for `L-2` in `fields`, `comments`, `history`, `links`; comment `ghId 555` kept with its body; `gh_updated_at` of `8` is null; meta `migrationV3` equals `migration`; meta `lastItemsPull`, `assignees`, `nextLocalId` are null |
   | v1 → v3 (`migrate.test.ts`) | the same db without `progress` at version 1 → the same results, plus a `progress` column |
   | idempotent (`migrate.test.ts`) | reopen the migrated file → `migration === null`; a row count per table is unchanged |
-  | fresh store (`migrate.test.ts`) | `new Store(":memory:")` → version 3, `migration === null`, `getIssue` of an upserted issue has `needsYou: null` and comments with `local:false, kind:null` |
+  | fresh store (`migrate.test.ts`) | `new Store(":memory:")` → version 3, `migration === null`, `getIssue` of an upserted issue has `needsYou: null` and comments with `local:false, kind:null, options:null` |
   | backup before (`migrate.test.ts`) | v2 file → `backupBefore` returns true, dest exists at version 2; again → false, because dest exists; v3 file → false; missing path → false |
 - [ ] **Step 2:** `bun test test/unit/drops.test.ts test/unit/migrate.test.ts` fails because the module and v3 don't exist yet.
 - [ ] **Step 3: Implement.** Use `ALTER TABLE … DROP COLUMN`. Bun's SQLite is newer than 3.35. Check with `select sqlite_version()` in a test, and record the version in Deviations if it's lower.
@@ -563,20 +581,23 @@ export function nextFlag(s: { flag: NeedsYou | null; closed: boolean }, ev: Flag
 ### Task 6: Needs you and local notes in the hub
 
 **Files:**
-- Modify: `src/store/store.ts`, `src/hub/api.ts`, `src/sync/cycle.ts`, `src/shared/types.ts` (`EVENT_TYPES` gains `"note"`).
-- Test: `test/unit/store-needs.test.ts`, `test/integration/needs-api.test.ts`, `test/integration/cycle.test.ts` (C16).
+- Modify: `src/store/store.ts`, `src/hub/api.ts`, `src/sync/cycle.ts`, `src/sync/needs.ts` (options; see Deviations), `src/shared/types.ts` (`EVENT_TYPES` gains `"note"`).
+- Test: `test/unit/needs.test.ts` (checkOptions rows), `test/unit/store-needs.test.ts`, `test/integration/needs-api.test.ts`, `test/integration/cycle.test.ts` (C16).
 
 **Interfaces:**
 - Consumes: `nextFlag` (T1); the v3 columns and `HubIssue.needsYou` (T5).
+- Extends T1's `src/sync/needs.ts` (recorded in Deviations): the `ask` event gains `options?: string[]`, `FlagStep.note` gains `options: string[] | null`, and a pure `checkOptions` is added.
 - Produces:
   ```ts
-  Store.ask(id, a: { text: string; by: string; host: string | null; terminal: string | null }): HubIssue
+  export const MAX_OPTIONS = 6, MAX_OPTION_LEN = 200;          // needs.ts
+  export function checkOptions(raw: unknown): string[] | null  // needs.ts; trims; undefined, null or [] → null; throws ValidationError (field "options")
+  Store.ask(id, a: { text: string; options?: string[] | null; by: string; host: string | null; terminal: string | null }): HubIssue
   Store.answer(id, text: string, by: string, expectedVersion: number): HubIssue   // StaleVersionError, StateError
   Store.clearFlag(id, by: string, how: "done" | "resume" | "drag", expectedVersion: number): HubIssue
   Store.addNote(id, text: string, by: string): HubIssue
   Store.flaggedIds(): IssueId[]          // flagged, open, not gone; numeric order
   // API (role write; text 1–65 536 chars after trim, else 422)
-  POST /issues/:id/ask    { text, host?, terminal? }   → 200 HubIssue; event needs_you
+  POST /issues/:id/ask    { text, options?, host?, terminal? } → 200 HubIssue; options through checkOptions (422); event needs_you
   POST /issues/:id/answer { text, version }            → 200; 409 stale { current } or 409 state; event needs_you
   POST /issues/:id/clear  { version, how }             → 200; how not in done|resume|drag → 422; event needs_you when it changed
   POST /issues/:id/notes  { text }                     → 201 HubIssue; event note
@@ -593,6 +614,8 @@ export function nextFlag(s: { flag: NeedsYou | null; closed: boolean }, ev: Flag
   | Test (file) | Asserts |
   | --- | --- |
   | ask (`store-needs.test.ts`) | `ask("12",{text:"Run gh auth login",by:"mbp",host:"mac",terminal:"t3"})` → `needsYou {at: now, by:"mbp", host:"mac", terminal:"t3"}`; last comment `{local:true, kind:"question", author:"mbp", body:"Run gh auth login", ghId:null}`; version +1 |
+  | ask with options (`store-needs.test.ts`) | `ask("12",{text:"Which store?",options:["SQLite","Postgres"],…})` → the question note has `options ["SQLite","Postgres"]`; a later `answer("12","SQLite",…)` note has `body "SQLite"` and `options null` |
+  | checkOptions (`needs.test.ts`) | `undefined`, `null`, `[]` → `null`; `[" SQLite ","Postgres"]` → `["SQLite","Postgres"]`; 7 items → `ValidationError` "at most 6 options"; `["a","  "]` → "an option is empty"; a 201-char item → "an option is over 200 characters"; `["a"," a"]` → "options must be unique"; `"a"` (not a list) or `[1]` → "options must be a list of strings" |
   | ask again (`store-needs.test.ts`) | second ask with `terminal:"t4"` → same `at`, `terminal:"t4"`; two question notes |
   | ask on closed (`store-needs.test.ts`) | issue state CLOSED → `StateError` |
   | answer (`store-needs.test.ts`) | `answer("12","yes","tiago",v)` → `needsYou null`; an answer note by `tiago`; `answer` with `v-1` → `StaleVersionError`; `answer` again with fresh version → `StateError` |
@@ -603,6 +626,7 @@ export function nextFlag(s: { flag: NeedsYou | null; closed: boolean }, ev: Flag
   | ask route (`needs-api.test.ts`) | write token `POST /issues/12/ask {text:"hi",host:"mac",terminal:"t3"}` → 200; one event `needs_you` with `data.issue.id "12"`, `data.by "alex"` |
   | ask falls back to the claim (`needs-api.test.ts`) | issue claimed with host `"mac"`, terminal `"t9"`; ask without terminal → `needsYou.terminal "t9"`, `host "mac"` |
   | ask validation (`needs-api.test.ts`) | empty or whitespace text → 422; 65 537 chars → 422; read token → 403; `/issues/999/ask` → 404 |
+  | ask options validation (`needs-api.test.ts`) | `options` of 7 → 422 `{field:"options"}`; `[""]` → 422; a 201-char option → 422; `["x","x"]` → 422; `["SQLite","Postgres"]` → 200 and the question carries them; nothing is stored on a 422 (comment count unchanged, `needsYou` unchanged) |
   | answer route (`needs-api.test.ts`) | stale version → 409 with `current`; fresh → 200 `needsYou null`; repeat with the new version → 409 `{error:"nothing is waiting on an answer"}` |
   | clear route (`needs-api.test.ts`) | `{version, how:"drag"}` → 200 `needsYou null`; `how:"x"` → 422 `allowed ["done","resume","drag"]` |
   | notes route (`needs-api.test.ts`) | `POST /issues/12/notes {text:"n"}` → 201; one event `note` |
@@ -622,9 +646,9 @@ export function nextFlag(s: { flag: NeedsYou | null; closed: boolean }, ev: Flag
 
 **Interfaces:**
 - Consumes: T6's routes.
-- Produces: `HubClient.ask(id, text, host, terminal)`, `answer(id, text, version)`, `clear(id, version, how)` and `note(id, text)`.
+- Produces: `HubClient.ask(id, text, options, host, terminal)`, `answer(id, text, version)`, `clear(id, version, how)` and `note(id, text)`.
 - Commands:
-  - `hgs ask <id> <text…>` sends `env.host` and `env.terminal`. It prints `asked on #<n>: waiting for the author`.
+  - `hgs ask <id> <text…> [--option <choice>]…` sends the options (repeatable `--option`, in order; none → omitted), `env.host` and `env.terminal`. It prints `asked on #<n>: waiting for the author`, with ` (<N> options)` appended when it sent any. The hub validates them; a 422 exits 1 with the hub's message.
   - `hgs note <id> <text…>` prints `noted on #<n>`.
   - `hgs resume <id>` runs `show`, then `clear(version, "resume")`. It prints `resumed #<n>`, or `nothing was waiting on #<n>` when the issue wasn't flagged. Both exit 0.
   - `--json` prints the HubIssue for each of these.
@@ -632,7 +656,7 @@ export function nextFlag(s: { flag: NeedsYou | null; closed: boolean }, ev: Flag
 - `issueText`:
   - drops the removed fields (Priority, Size, Estimate, Iteration, the dates, milestone, `Worker`);
   - adds `Needs you since <at> (asked by <by>)` when flagged;
-  - prints each comment as `— <author> <createdAt>` plus ` · local <kind>` for local ones.
+  - prints each comment as `— <author> <createdAt>` plus ` · local <kind>` for local ones, and under a question with options a line `  options: <a> · <b>`.
 - `USAGE` lists `ask`, `note` and `resume`, and drops the removed commands.
 - `DEFAULT_START_PROMPT` becomes, exactly:
   ```
@@ -644,6 +668,7 @@ export function nextFlag(s: { flag: NeedsYou | null; closed: boolean }, ev: Flag
   3. When the PR is open, run `hgs review {n} --pr <its number>`.
   4. When the loop closes the issue, run `hgs step {n} close`, then `hgs stop {n} --clean`.
   When you need the author to answer or do something by hand (run a command, log in, approve), run `hgs ask {n} "<question or what to run>"` and wait for the reply.
+  When the answer is one of a few choices, add `--option "<choice>"` for each (at most 6).
   For progress notes only the author needs to see, run `hgs note {n} "<text>"`.
   ```
 
@@ -652,11 +677,13 @@ export function nextFlag(s: { flag: NeedsYou | null; closed: boolean }, ev: Flag
   | Test (file) | Asserts |
   | --- | --- |
   | ask (`hgs.test.ts`) | env `HC_TERMINAL_ID=t3`, `hgs ask 12 Run gh auth login` → exit 0, stdout `asked on #12: waiting for the author`; hub issue `needsYou.terminal "t3"`, last question body `"Run gh auth login"` |
+  | ask with options (`hgs.test.ts`) | `hgs ask 12 Which store? --option SQLite --option Postgres` → stdout `asked on #12: waiting for the author (2 options)`; last question `options ["SQLite","Postgres"]`; 7 `--option`s → exit 1, stderr contains `at most 6 options` |
+  | show prints options (`hgs.test.ts`) | after that ask, `hgs show 12` contains the line `  options: SQLite · Postgres` |
   | note (`hgs.test.ts`) | `hgs note 12 tests pass` → `noted on #12`; kind `note` |
   | resume (`hgs.test.ts`) | flagged → `resumed #12`, flag null; again → `nothing was waiting on #12`, exit 0 |
   | show (`hgs.test.ts`) | flagged with one question → text contains `Needs you since` and `· local question`; no `Priority:` line |
   | list (`hgs.test.ts`) | flagged 12 → its line ends with `[needs you]`; no line contains `(pending)` |
-  | prompt (`agent-runs.test.ts`) | `DEFAULT_START_PROMPT` has none of `"Use hgs, not gh"`, `"hgs edit"`, `"hgs comment"`, `"moves the issue"`; contains `hgs ask {n}` and `hgs note {n}`; `fill(…)` of it with `n`, `title`, `url`, `name` leaves no `{…}` |
+  | prompt (`agent-runs.test.ts`) | `DEFAULT_START_PROMPT` has none of `"Use hgs, not gh"`, `"hgs edit"`, `"hgs comment"`, `"moves the issue"`; contains `hgs ask {n}`, `hgs note {n}` and `--option "<choice>"`; `fill(…)` of it with `n`, `title`, `url`, `name` leaves no `{…}` |
 - [ ] **Step 2:** `bun test test/integration/hgs.test.ts test/unit/agent-runs.test.ts` fails on the unknown commands and the old prompt.
 - [ ] **Step 3: Implement.** Copy the prompt into `mod/lib/runs.js` byte for byte.
 - [ ] **Step 4:** `bun run check`, which must pass (`contract.test.js` checks the mirror). Commit `feat(cli): hgs ask, note and resume; the launch prompt asks through hgs`.
@@ -777,20 +804,23 @@ export function nextFlag(s: { flag: NeedsYou | null; closed: boolean }, ev: Flag
 - Modify:
   - `mod/lib/api.js` (`answer`, `clear`, `note`; `ROUTES_USED` + `POST /issues/:id/answer`, `POST /issues/:id/clear`, `POST /issues/:id/notes`)
   - `mod/lib/model.js` (`EVENTS_HANDLED` and `ISSUE_EVENTS` gain `needs_you` and `note`)
-  - `mod/lib/timeline.js`, `view.js` (`commentView`: `tag`, `question`)
+  - `mod/lib/timeline.js`, `view.js` (`commentView`: `tag`, `question`, `options`; `cardView` and `rowView` gain `ask`)
+  - `mod/lib/keys.js` (board `r`, `t`, `d`, `p`; issue `r`, `t`, `d`, `p`, `1`–`6`)
   - `mod/actions.js`, `mod/main.js`, `mod/boardtab.js`
   - `mod/ui/card.js`, `row.js`, `columns.js`, `issue.js`, `comments.js`
-- Test: `test/mod/asks.test.js` (new), `api.test.js`, `model.test.js`, `view.test.js`, `contract.test.js` (unchanged; it must pass).
+- Test: `test/mod/asks.test.js` (new), `api.test.js`, `model.test.js`, `view.test.js`, `keys.test.js`, `contract.test.js` (unchanged; it must pass).
 
 **Interfaces:**
-- Consumes: T6's routes; T9's `NEEDS_YOU` and `dropAction`; `matchAgent` from `mod/lib/agents.js`.
+- Consumes: T6's routes (and `HubComment.options`); T9's `NEEDS_YOU` and `dropAction`; `matchAgent` from `mod/lib/agents.js`.
 - Produces (`mod/lib/asks.js`, imports `format.js` only):
   ```js
   export function openQuestions(issue) {}  // local comments of kind "question" with createdAt >= needsYou.at, oldest first; [] when unflagged
   export const ESC = "\u001b", DISMISS_WAIT_MS = 3000, DISMISS_POLL_MS = 250;
   export function askTarget(at, { terminals, hostname }) {} // at: the flag, or the claim for a permission-only card ({host, terminal})
                                                           // → { terminal, name, here, exists }; here: at.host matches this machine's hostname (agents.js host rule); name: the terminal's name, else its address
-  export function askView(issue, { target, blocked, now }) {} // → null | { kind: "question"|"gone"|"permission", label, questions, canReply, canJump, dismissFirst, button, terminal, session }
+  export function askView(issue, { target, blocked, now, typed = false }) {} // the issue view's ask block → null | { kind: "question"|"gone"|"permission", label, questions, options, canReply, canJump, canPeek, dismissFirst, button, terminal, session }
+  export function askCard(issue, { target, blocked, now }) {} // board card / panel row → null | { pill, line, optionsHint }; no controls
+  export function optionReply(view, n) {}       // 1-based → the n-th option's text, or null (no such option, or !view.canReply)
   export function replyArgs(terminal, text) {} // one paragraph: whitespace runs (newlines too) → one space, trimmed; → ["send", terminal, text + "\n"] | null for blank text
   export function escArgs(terminal) {}         // → ["send", terminal, ESC]
   export async function sendReply(view, text, { exec, isBlocked, sleep, now }) {} // → { typed: boolean, hint: string | null }; deps injected
@@ -801,6 +831,8 @@ export function nextFlag(s: { flag: NeedsYou | null; closed: boolean }, ev: Flag
   clear: (id, version, how) => POST /issues/:id/clear { version, how }
   note: (id, text) => POST /issues/:id/notes { text }
   ```
+- **Where it shows.** `askCard` feeds `cardView` and `rowView` (key `ask`) for Needs you cards only. `askView` feeds only the issue view's ask block, at the top of the page. A click on a Needs you card opens the issue the way a click on any card does: in the Board tab's side detail pane (as the Table does) or in place in the panel.
+- **askCard rules:** kind as `askView`. `pill`: `Question · <short(needsYou.at)>`, `Permission · <short(blocked since, else now)>` or `Agent gone`. `line`: the first line of the newest open question, else `waiting for permission`. `optionsHint`: `<N> options` / `1 option` from the newest open question, else `null`.
 - **askView rules:**
   - Flagged and the target doesn't exist → `gone`, "agent gone", no reply, no jump.
   - Flagged, exists, not here → `question`, no reply, no jump.
@@ -808,19 +840,23 @@ export function nextFlag(s: { flag: NeedsYou | null; closed: boolean }, ev: Flag
   - Not flagged, blocked → `permission`, "waiting for permission"; `canReply` and `canJump` are `here && exists` of the claim's target.
   - Whenever `canReply` and `blocked`: `dismissFirst:true`, `button:"Dismiss prompt & send"`; otherwise `dismissFirst:false`, `button:"Send"`. Otherwise `null`.
   - `session` is the target's `name`.
+  - `options` are the newest open question's options (`[]` when none). `canPeek` = `exists && here`.
+  - `typed: true` (a reply was typed but its save failed): `canReply:false`, `options:[]`, `button:"Mark done"`; the only action is Done.
 - **sendReply:** blank text → nothing sent. With `dismissFirst`, send `escArgs`, then poll `isBlocked()` every `DISMISS_POLL_MS` until it's false or `DISMISS_WAIT_MS` passed; on timeout return `{typed:false, hint:"The prompt is still open; nothing was typed"}` without typing. Then send `replyArgs`. A throwing `exec` returns `{typed:false, hint:"That terminal is gone"}`.
 - **Reply** (`actions.js`, from a click, through `afterRender`):
   1. `sendReply(view, text, { exec: (a) => exec("hc", a), isBlocked: () => <Herdr's agent at the target is blocked>, sleep: cx.sleep, now: Date.now })`. If `typed` is false, show the hint under the box and stop.
   2. Then `replyPost`: `answer` → `api.answer(id, text, i.version)`; `note` → `api.note(id, "typed into <session>: <reply>")`, which clears nothing.
   3. On `StaleError` for an answer, apply `answerRetry` and either retry once or toast.
-- **The reply box is one line (one paragraph).** It stays open on a flagged card and on a permission-only card whenever `canReply`.
+- **The reply box is one line (one paragraph).** In the issue view's ask block it stays open on a flagged issue and on a permission-only one whenever `canReply`.
+- **Options:** a button per option. A click, or a key `1`–`6` while the reply box isn't focused, runs the same Reply sequence with `optionReply(view, n)` as the text; the answer note's body is that text. A free-text reply stays possible.
+- **Keys:** the board map gains `r: "ask:reply"`, `t: "ask:terminal"`, `d: "ask:done"`, `p: "ask:peek"` (`p` was `pick:priority`, removed in T8). `main.js` acts on them only when the selected card is in Needs you: `r` opens the issue with the reply box focused, `t` jumps, `d` is Done, `p` peeks (`run("terminal.peek", { terminal })`). The issue map gains `r`, `t`, `d`, `p` and `"1"`…`"6"` → `"ask:option:<n>"`. While the reply box is focused the editing map applies, so digits type.
 - **Jump:** `run("pane.focus", { terminal })`. It throws when the terminal is gone, which shows the "That terminal is gone" toast.
 - **Done:** `api.clear(id, version, "done")`.
 - **Drag:** a mouse-down on a Needs you card, then a mouse-up over another column whose `dropAction` is `"clear"`, calls `api.clear(id, version, "drag")`. Cards in other columns don't start a drag. Use the same open-drag shield and lost-mouse-up handling as `ui/table.js`'s header drag.
 - **Local note box:** in the issue view (where the composer was), it calls `api.note`.
 - **Timeline:** local comments render with the `local` tag. A `question` renders as a question, and an `answer` as an answer.
 
-- [ ] **Step 1: Read `docs/pane-design.md` "Read-only hub (v3)"** for the Needs you card, the reply box, the "agent gone" and "waiting for permission" visuals, the drag feedback and the Local note box. Run `hc send --help` locally; that's no network. If it supports `--` before the text, `replyArgs` and `escArgs` put `"--"` before the text. Update the test rows below to match and record it in Deviations. Also check that `hc send` passes `\u001b` through as the Esc key.
+- [ ] **Step 1: Read `docs/pane-design.md` "Read-only hub (v3)"** for the compact Needs you card, the issue view's ask block (questions, options, reply box), the "agent gone" and "waiting for permission" visuals, the drag feedback and the Local note box. Run `hc send --help` locally; that's no network. If it supports `--` before the text, `replyArgs` and `escArgs` put `"--"` before the text. Update the test rows below to match and record it in Deviations. Also check that `hc send` passes `\u001b` through as the Esc key.
 
 - [ ] **Step 2: Write the failing tests.** `flag` = `{at:"2026-11-27T10:00:00Z",by:"mbp",host:"mac.local",terminal:"t3"}`.
 
@@ -839,6 +875,17 @@ export function nextFlag(s: { flag: NeedsYou | null; closed: boolean }, ev: Flag
   | askView permission | not flagged, `blocked:true`, claim target here and exists with name `"lead-12"` → `{kind:"permission", label:"waiting for permission", canReply:true, canJump:true, dismissFirst:true, button:"Dismiss prompt & send", session:"lead-12"}` |
   | askView permission elsewhere | not flagged, `blocked:true`, claim target not here → `canReply:false`, `canJump:false` |
   | askView none | not flagged, not blocked → `null` |
+  | askView options | the newest open question has `options ["SQLite","Postgres"]` → `options ["SQLite","Postgres"]`; none → `[]` |
+  | Mark done after a failed save | flagged, here and exists, `typed:true` → `{canReply:false, options:[], button:"Mark done"}` |
+  | askCard question | flagged 4 min ago, open question `"Which store?\nmore"` with 2 options → `{pill:"Question · 4m", line:"Which store?", optionsHint:"2 options"}`; 1 option → `"1 option"`; none → `optionsHint:null` |
+  | askCard permission | not flagged, blocked → `{pill:"Permission · <age>", line:"waiting for permission", optionsHint:null}` |
+  | askCard gone | flagged, target `exists:false` → `pill:"Agent gone"` |
+  | askCard none | not flagged, not blocked → `null` |
+  | optionReply | view with options `["SQLite","Postgres"]`, `canReply:true`: `n=2` → `"Postgres"`; `n=3` → `null`; `n=0` → `null`; `canReply:false` → `null` |
+  | an option goes through sendReply | `dismissFirst:true` view, text `optionReply(view,1)` = `"SQLite"`, `isBlocked` → false → exec calls `[["send","t3","\u001b"],["send","t3","SQLite\n"]]`; `replyPost(view,"SQLite")` → `{route:"answer",text:"SQLite"}` |
+  | cards carry no ask controls (`view.test.js`) | `cardView` / `rowView` of a flagged issue → `ask` equals `askCard`'s result; no keys `reply`, `options`, `button`, `canReply` anywhere in the card or row view |
+  | board keys (`keys.test.js`) | board `r` → `"ask:reply"`, `t` → `"ask:terminal"`, `d` → `"ask:done"`, `p` → `"ask:peek"` |
+  | issue keys (`keys.test.js`) | issue `"1"` → `"ask:option:1"`, `"6"` → `"ask:option:6"`, `"7"` → `null`; with `{editing:true}`, `"1"` → `null` (the box types it) |
   | replyArgs keeps text whole, one paragraph | `("t3", '  yes "now"\n\n$(rm) -x ')` → `["send","t3",'yes "now" $(rm) -x\n']` |
   | escArgs | `("t3")` → `["send","t3","\u001b"]` |
   | sendReply plain | view `dismissFirst:false`, text `"yes"` → exec calls `[["send","t3","yes\n"]]`; `isBlocked` never called; `{typed:true,hint:null}` |
@@ -857,7 +904,7 @@ export function nextFlag(s: { flag: NeedsYou | null; closed: boolean }, ev: Flag
   | contract (`contract.test.js`) | passes with the three new routes in `ROUTES_USED` |
 - [ ] **Step 3:** `bun test test/mod` fails because `asks.js` is missing.
 - [ ] **Step 4: Implement and wire the UI.** No `exec`, `run` or API call happens in render.
-- [ ] **Step 5:** `bun run check`, which must pass. Commit `feat(pane): answer (dismissing a permission prompt first), jump, Done and drag on Needs you; local notes in the timeline`.
+- [ ] **Step 5:** `bun run check`, which must pass. Commit `feat(pane): compact Needs you cards; the issue view answers (options, dismissing a permission prompt first), jumps, peeks, Done and drag; local notes in the timeline`.
 
 ### Task 11: Finish — docs, install, fixtures, live check
 
@@ -886,7 +933,7 @@ export function nextFlag(s: { flag: NeedsYou | null; closed: boolean }, ev: Flag
 - [ ] **Step 6 (needs the author's go): live check on the sandbox only.**
   1. One quiet cycle costs ≤ 3 points (`hgs sync status`).
   2. The author changes an issue's Status on GitHub by hand, and the card moves within one cycle.
-  3. `hgs ask <n> "test"` from an agent terminal shows the card in Needs you.
+  3. `hgs ask <n> "test" --option yes --option no` from an agent terminal shows the compact card in Needs you (`2 options`), and the issue view shows the two buttons.
   4. A pane reply types into that terminal and clears the flag. With the agent at a permission prompt, "Dismiss prompt & send" closes the prompt and then types the reply.
   5. The author closes a flagged issue on GitHub, and the flag clears.
 
@@ -894,3 +941,5 @@ export function nextFlag(s: { flag: NeedsYou | null; closed: boolean }, ev: Flag
 - [ ] **Step 7:** Record the measured points and any surprises in Deviations. Commit `docs: read-only hub — README and live-check notes`.
 
 ## Deviations
+
+- **Tasks 1–2 were implemented before the 27 Nov compact-cards and question-options changes.** Their text is left as built. T6 now extends T1's `src/sync/needs.ts`: the `ask` event gains `options?: string[]`, `FlagStep.note` gains `options: string[] | null`, and `checkOptions`, `MAX_OPTIONS` and `MAX_OPTION_LEN` are added, with their rows in `test/unit/needs.test.ts`.

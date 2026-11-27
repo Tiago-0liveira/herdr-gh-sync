@@ -159,9 +159,16 @@ starts with recent history.
   - It stores the text as a local note of kind `question`, sets the issue's flag, and records the asker's
     terminal (`$HC_TERMINAL_ID` first, else the claim's).
   - Asking again while flagged adds another question.
+  - **Options.** `hgs ask <id> "<text>" --option "<choice>" [--option …]` attaches up to 6 choices to the
+    question. Each choice is 1–200 characters, and they must be unique. They're stored with the question
+    note. The pane shows them as buttons. Clicking one sends that choice as the reply, through the same
+    path as a typed reply, including "Dismiss prompt & send". A free-text reply stays possible.
+  - **Later, not in this plan:** capturing Claude Code's own question picker through a hook, so its
+    questions and options reach the hub without `hgs ask`.
   - The launch prompt (`DEFAULT_START_PROMPT` in `src/shared/agent-runs.ts`) loses its "use hgs, not gh,
     for every issue action" line, along with the `hgs edit --status` and `hgs comment` uses. It gains two
-    lines: use `hgs ask` when you need the author to answer or do something, and `hgs note` for progress
+    lines (plus one on `--option`): use `hgs ask` when you need the author to answer or do something, and
+    `hgs note` for progress
     notes. Nothing else about how agents work with GitHub changes.
 - **Blocked terminal.** When the claimed agent's Herdr terminal is blocked (a permission prompt), the pane
   shows the card in Needs you with "waiting for permission".
@@ -192,6 +199,12 @@ starts with recent history.
     closed".
 - **Agent gone.** If the recorded terminal no longer exists, the card keeps its question but shows "agent
   gone", and the reply box is hidden.
+- **Compact cards.** Board cards and panel rows never hold the reply box or the buttons. A Needs you card
+  shows the pulse, a kind pill ("Question · 4m", "Permission · 2m", "Agent gone") and the question's first
+  line. Clicking it opens the issue: in the Board tab's side pane (as the Table does), or in place in the
+  368 px panel. The question, its options, the reply box and the buttons sit at the top of the issue view,
+  following the 960 px issue design (`#artboard-V3Issue`). The keys `r` (open with the reply box focused),
+  `t` (terminal) and `d` (done) also work on a selected card.
 - **Visible everywhere.** The existing pulse and Needs you pill keep working, and the Issues button counts
   Needs-you cards. The old Needs you count, which counted sync errors and conflicts, goes away with them.
 
@@ -244,6 +257,10 @@ No new mechanism.
 - Local notes: yes, tagged local.
 - Unpushed data at the switch: dropped, with a summary logged.
 - Approach A: strip in place. `sync-log` stays unmerged.
+
+- Later on 27 Nov: board cards and panel rows are compact, and the reply lives in the issue view, opened at
+  the side. `hgs ask` takes `--option` choices, shown as buttons. Capturing Claude Code's native question
+  picker is for later.
 
 ## My calls (correct any)
 
