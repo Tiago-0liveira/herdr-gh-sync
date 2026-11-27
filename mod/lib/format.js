@@ -27,6 +27,13 @@ export function clock(iso) {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** Local "26 Nov" (Archive's dates). */
+export function dayMonth(iso) {
+  const d = new Date(ms(iso));
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+}
+
 export function issueId(issue) {
   return issue.number != null ? `#${issue.number}` : issue.id;
 }
@@ -46,19 +53,21 @@ export function nextCycleAt(sync) {
   return next;
 }
 
-/** The cycle strip's text at a breakpoint: the last cycle and the next. The hub only reads, so nothing waits. */
+/** The fetch strip's text at a breakpoint (pane-design v3 "Fetch"): when the board was last fetched and when the
+ *  next fetch is. "board" (the Board tab header at ≥ 1100) gives the next time in full. The hub only reads. */
 export function cycleStrip(sync, bp, now) {
-  const full = bp === "wide" || bp === "board";
-  const parts = [];
+  const last = sync.lastCycle ? clock(sync.lastCycle.finishedAt) : null;
+  if (sync.running) return last ? `Fetching… · last ${last}` : "Fetching…";
   const next = nextCycleAt(sync);
-  if (sync.lastCycle && bp !== "narrow") parts.push(`${full ? "Last cycle" : "Cycle"} ${clock(sync.lastCycle.finishedAt)}`);
-  if (sync.running) parts.push("cycle running");
-  else if (next != null) parts.push(full ? `next ${clock(next)} (in ${inMin(next, now)}m)` : `next ${inMin(next, now)}m`);
-  return parts.length ? parts.join(" · ") : "No cycle yet";
+  const parts = [];
+  if (last && bp !== "narrow") parts.push(`Fetched ${last}`);
+  if (next != null) parts.push(bp === "board" ? `next ${clock(next)} (in ${inMin(next, now)}m)` : `next ${inMin(next, now)}m`);
+  return parts.length ? parts.join(" · ") : "No fetch yet";
 }
 
+/** The pane's own words for a pause (the hub's `paused.banner` is its log text). */
 export function pausedBanner(sync) {
-  return `GitHub reads paused since ${clock(sync.paused.since)}`;
+  return `GitHub fetch paused since ${clock(sync.paused.since)}`;
 }
 
 /** The URL when it is a github.com page, else null: the open buttons, g / ⇧G and the menu items hand it to `open`. */

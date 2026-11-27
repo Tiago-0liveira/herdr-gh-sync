@@ -8,7 +8,7 @@ export function createNav() {
   const drafts = new Map(); // "<issue>\u0000<field>" → text; kept across views and breakpoints
   const key = (id, field) => `${id}\u0000${field}`;
   return {
-    board: { selection: null, scroll: 0, folds: new Set(["Done"]) },
+    board: { selection: null, scroll: 0, folds: new Set() }, // Archive's fold is saved per person (main.js archiveFolded)
     get depth() { return stack.length; },
     top: () => stack[stack.length - 1],
     push(view) {
@@ -67,15 +67,20 @@ export function afterRender(cx, work) {
 
 export const headerKey = (status) => `§${status ?? ""}`;
 
-/** Flat rows in display order: a header per section, then its issues (or "No issues"); folded → header only. */
-export function boardRows(sections, folds) {
+/**
+ * Flat rows in display order: a header per section, then its issues (or "No issues"); folded → header only.
+ * An empty Needs you is its header line only. limits: { [status]: n } shows the first n, then a "Show N more" row.
+ */
+export function boardRows(sections, folds, { limits = {} } = {}) {
   const rows = [];
   for (const s of sections) {
     const key = s.status ?? "__none";
     rows.push({ kind: "header", key: headerKey(s.status), status: s.status, section: s });
     if (folds.has(key)) continue;
-    if (!s.issues.length) rows.push({ kind: "empty", key: `empty:${s.status}`, status: s.status });
-    for (const i of s.issues) rows.push({ kind: "issue", key: i.id, id: i.id, status: s.status, issue: i });
+    if (!s.issues.length && s.status !== "Needs you") rows.push({ kind: "empty", key: `empty:${s.status}`, status: s.status });
+    const n = limits[key] ?? Infinity;
+    for (const i of s.issues.slice(0, n)) rows.push({ kind: "issue", key: i.id, id: i.id, status: s.status, issue: i });
+    if (s.issues.length > n) rows.push({ kind: "more", key: `more:${s.status}`, status: s.status, text: `Show ${s.issues.length - n} more` });
   }
   return rows;
 }

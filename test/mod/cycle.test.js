@@ -13,13 +13,13 @@ test("a cycle event moves the model's nextCycleAt on, and the strip shows the ne
   m.sync = status("15:15", "15:20");
   m.applyEvent({ seq: 1, type: "cycle", data: status("15:20", "15:25") });
   expect(m.sync.nextCycleAt).toBe(iso("15:25"));
-  const text = cycleStrip(m.sync, "wide", at("15:20") + 30_000);
-  expect(text).toContain("Last cycle 15:20");
+  const text = cycleStrip(m.sync, "board", at("15:20") + 30_000);
+  expect(text).toContain("Fetched 15:20");
   expect(text).toContain("next 15:25");
 });
 
 test("a status whose next time isn't after the last cycle (an older hub) shows finish + interval", () => {
-  const text = cycleStrip(status("15:20", "15:20"), "wide", at("15:20") + 30_000);
+  const text = cycleStrip(status("15:20", "15:20"), "board", at("15:20") + 30_000);
   expect(text).toContain("next 15:25 (in 5m)");
   expect(cycleStrip(status("15:20", "15:20"), "narrow", at("15:20") + 30_000)).toBe("next 5m");
 });

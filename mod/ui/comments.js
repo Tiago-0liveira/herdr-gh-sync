@@ -1,13 +1,10 @@
 // Comments, read-only: avatar, login, tags (the local tag on a hub-only note), time, the body.
 import { alpha } from "../lib/tokens.js";
-import { div, svg, h_flex, v_flex, avatar, icon } from "./kit.js";
+import { div, svg, h_flex, v_flex, avatar, icon, localTag } from "./kit.js";
 import { markdown } from "./markdown.js";
 
-/** The local tag (pane-design v3 "Words and tokens"): h16, px5, radius 4, 10.5 semibold, hover bg, muted text. */
-function tagEl(s, t) {
-  return div().flex_none().px(5).h(16).rounded(s.rad(4)).text_size(s.ts(10.5)).font_semibold().flex().items_center()
-    .bg(s.r.rowHover).text_color(s.r.textMuted).child(t);
-}
+/** A tag after the name: only "local" (kit.js localTag). */
+const tagEl = (s, t) => (t === "local" ? localTag(s) : div().flex_none().text_size(s.ts(10.5)).text_color(s.r.textMuted).child(t));
 
 const OWN_GLYPH = new Set(["circle-slash"]);
 const CHROME_GLYPH = new Set(["circle-check", "square-pen", "layers"]);

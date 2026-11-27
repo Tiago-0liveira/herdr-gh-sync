@@ -1,11 +1,11 @@
 import { BOARD_SORT, sortIssues } from "./sort.js";
+import { boardColumns, needsYouOrder, finishedFirst, NEEDS_YOU, ARCHIVE, DONE } from "./placement.js";
 
-// The board as the pane holds it: snapshot + live events, filters, Status sections (pane-design.md §8, §13).
+// The board as the pane holds it: snapshot + live events, filters, the columns (pane-design.md §8, §13, v3).
 
-export const EVENTS_HANDLED = ["issue.updated", "issue.created", "comment.created", "comment.updated", "comment.deleted", "cycle", "sync.state"];
-const ISSUE_EVENTS = new Set(["issue.updated", "issue.created", "comment.created", "comment.updated", "comment.deleted"]);
+export const EVENTS_HANDLED = ["issue.updated", "issue.created", "comment.created", "comment.updated", "comment.deleted", "needs_you", "note", "cycle", "sync.state"];
+const ISSUE_EVENTS = new Set(["issue.updated", "issue.created", "comment.created", "comment.updated", "comment.deleted", "needs_you", "note"]);
 const FRESH_MS = 60_000;
-const DONE = "Done";
 
 /** The filter rule; it mirrors the hub's GET /issues (every set filter must hold). */
 export function matchesFilters(issue, f = {}) {
@@ -22,7 +22,7 @@ export function matchesFilters(issue, f = {}) {
   if (f.state === "open" && fl.state === "CLOSED") return false; // State is client-side (the pane holds every issue)
   if (f.state === "closed" && fl.state !== "CLOSED") return false;
   if (f.worker) {
-    const w = fl.Worker ?? issue.claim?.worker ?? null;
+    const w = issue.claim?.worker ?? null; // the hub doesn't read a Worker field: the claim names the agent
     if (f.worker === "any" ? !w : w !== f.worker) return false;
   }
   if (f.q) {
@@ -91,30 +91,19 @@ export function createModel({ me = null, owner = me, now = () => Date.now() } = 
 
     matches: (issue, f) => matchesFilters(issue, f),
 
-    /** ctx: { local?(issue) → Local | null } for the Local sort (the same per-render lookup the Table uses). */
+    /**
+     * The columns (placement.js boardColumns) of the issues that pass the filters, each sorted: Status columns by
+     * `sort`, Needs you by waiting time, Done and Archive newest first.
+     * ctx: { local?(issue) → Local | null (the Local sort), blocked?: Set of ids, now?: ms }.
+     */
     sections(f = {}, sort = BOARD_SORT, ctx = {}) {
-      const opts = m.statusOptions();
-      const out = opts.map((o) => ({ status: o.name, color: o.color, count: 0, issues: [] }));
-      const by = new Map(out.map((s) => [s.status, s]));
-      let none = null;
-      for (const i of issues.values()) {
-        if (!m.matches(i, f)) continue;
-        let s = by.get(i.fields.Status);
-        if (!s) s = none ??= { status: null, color: "GRAY", count: 0, issues: [] };
-        s.issues.push(i);
-        s.count++;
+      const shown = [...issues.values()].filter((i) => m.matches(i, f));
+      const cols = boardColumns(shown, { options: m.statusOptions(), blocked: ctx.blocked ?? new Set(), now: ctx.now ?? now() });
+      for (const c of cols) {
+        c.issues = c.key === NEEDS_YOU ? needsYouOrder(c.issues) : c.key === DONE || c.key === ARCHIVE ? finishedFirst(c.issues)
+          : sortIssues(c.issues, sort, meta, { progress: m.progress, local: ctx.local });
       }
-      if (none) out.push(none);
-      for (const s of out) if (s.status !== DONE) s.issues = sortIssues(s.issues, sort, meta, { progress: m.progress, local: ctx.local });
-      return out;
-    },
-
-    doneBadge(seenAt) {
-      if (!seenAt) return 0;
-      const seen = Date.parse(seenAt);
-      let n = 0;
-      for (const i of issues.values()) if (i.fields.Status === DONE && i.statusChangedAt && Date.parse(i.statusChangedAt) > seen) n++;
-      return n;
+      return cols;
     },
 
     myClaims() {

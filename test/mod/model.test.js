@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { createModel, EVENTS_HANDLED } from "../../mod/lib/model.js";
 import { META, hubIssue } from "./fixtures.js";
+import { BOARD_SORT } from "../../mod/lib/sort.js";
 
 const T0 = Date.parse("2026-11-19T12:00:00Z");
 function model(issues, me = "tiago") {
@@ -10,25 +11,67 @@ function model(issues, me = "tiago") {
   return { m, advance: (ms) => { now += ms; } };
 }
 const ev = (seq, type, issue, by) => ({ seq, type, data: { issue, by } });
+const claim = (worker) => ({ worker, owner: "tiago", since: "2026-11-19T11:00:00Z", host: null, terminal: null });
 
-test("EVENTS_HANDLED lists the issue, comment and sync events", () => {
-  expect(EVENTS_HANDLED.sort()).toEqual(["comment.created", "comment.deleted", "comment.updated", "cycle", "issue.created", "issue.updated", "sync.state"].sort());
+test("EVENTS_HANDLED lists the issue, comment, Needs you, note and sync events", () => {
+  expect(EVENTS_HANDLED.sort()).toEqual(["comment.created", "comment.deleted", "comment.updated", "cycle", "issue.created", "issue.updated", "needs_you", "note", "sync.state"].sort());
 });
 
-test("sections follow the board's Status order and include empty ones", () => {
+test("a needs_you event moves the issue into Needs you; clearing it moves it back", () => {
+  const { m } = model([hubIssue(1, { fields: { Status: "Ready" } })]);
+  m.applyEvent(ev(1, "needs_you", hubIssue(1, { version: 2, fields: { Status: "Ready" }, needsYou: { at: "2026-11-19T11:00:00Z", by: "mbp", host: null, terminal: null } }), "mbp"));
+  expect(m.sections({})[0]).toMatchObject({ key: "Needs you", count: 1 });
+  m.applyEvent(ev(2, "needs_you", hubIssue(1, { version: 3, fields: { Status: "Ready" } }), "tiago"));
+  expect(m.sections({})[0].count).toBe(0);
+  expect(m.sections({}).find((x) => x.key === "Ready").count).toBe(1);
+});
+
+test("sections: Needs you, the board's Status order, Archive; empty ones included", () => {
   const { m } = model([hubIssue(1, { fields: { Status: "Ready" } }), hubIssue(2), hubIssue(3, { fields: { Status: "Ready" } })]);
   const s = m.sections({});
-  expect(s.map((x) => x.status)).toEqual(["Backlog", "Ready", "In progress", "In review", "Done"]);
-  expect(s.map((x) => x.count)).toEqual([1, 2, 0, 0, 0]);
-  expect(s[1].issues.map((i) => i.id)).toEqual(["1", "3"]);
-  expect(s[4].color).toBe("ORANGE");
+  expect(s.map((x) => x.status)).toEqual(["Needs you", "Backlog", "Ready", "In progress", "In review", "Done", "Archive"]);
+  expect(s.map((x) => x.count)).toEqual([0, 1, 2, 0, 0, 0, 0]);
+  expect(s[2].issues.map((i) => i.id)).toEqual(["1", "3"]);
+  expect(s[5].color).toBe("ORANGE");
 });
 
-test("an issue with a Status the board doesn't list goes to a trailing 'No Status' section", () => {
-  const { m } = model([hubIssue(1, { fields: { Status: null } })]);
+test("an issue with no Status, or one the board doesn't list, sits in the first option", () => {
+  const { m } = model([hubIssue(1, { fields: { Status: null } }), hubIssue(2, { fields: { Status: "Shipped" } })]);
   const s = m.sections({});
-  expect(s.at(-1)).toMatchObject({ status: null, count: 1 });
-  expect(model([hubIssue(2)]).m.sections({}).some((x) => x.status === null)).toBe(false);
+  expect(s.find((x) => x.status === "Backlog").issues.map((i) => i.id)).toEqual(["1", "2"]);
+  expect(s.some((x) => x.status === null)).toBe(false);
+});
+
+test("sections put a blocked issue in Needs you only, not also in its Status", () => {
+  const now = Date.parse("2026-11-19T12:00:00Z");
+  const { m } = model([hubIssue(7), hubIssue(8)]);
+  const s = m.sections({}, BOARD_SORT, { blocked: new Set(["7"]), now });
+  expect(s[0]).toMatchObject({ key: "Needs you", count: 1 });
+  expect(s[0].issues.map((i) => i.id)).toEqual(["7"]);
+  expect(s.find((x) => x.key === "Backlog").issues.map((i) => i.id)).toEqual(["8"]);
+});
+
+test("Done holds today's only, newest first; the rest are in Archive, newest first", () => {
+  const now = new Date(2026, 10, 27, 10, 0).getTime();
+  const at = (d, h) => new Date(2026, 10, d, h).toISOString();
+  const done = (n, when) => hubIssue(n, { fields: { Status: "Done" }, statusChangedAt: when });
+  const { m } = model([done(1, at(27, 8)), done(2, at(27, 9)), done(3, at(25, 9)), done(4, at(26, 9)), done(5, null)]);
+  const s = m.sections({}, BOARD_SORT, { now });
+  expect(s.find((x) => x.key === "Done").issues.map((i) => i.id)).toEqual(["2", "1"]);
+  expect(s.find((x) => x.key === "Archive").issues.map((i) => i.id)).toEqual(["4", "3", "5"]);
+});
+
+test("Needs you lists the longest waiting first", () => {
+  const flag = (at) => ({ at, by: "mbp", host: null, terminal: null });
+  const { m } = model([hubIssue(1, { needsYou: flag("2026-11-19T11:00:00Z") }), hubIssue(2, { needsYou: flag("2026-11-19T10:00:00Z") })]);
+  expect(m.sections({})[0].issues.map((i) => i.id)).toEqual(["2", "1"]);
+});
+
+test("an issue.updated that says gone drops the issue", () => {
+  const i = hubIssue(1);
+  const { m } = model([i]);
+  m.applyEvent({ type: "issue.updated", data: { issue: { ...i, gone: "older than 30 days" } } });
+  expect(m.issue(i.id)).toBeNull();
 });
 
 test("an issue.updated from someone else marks it fresh; my own does not", () => {
@@ -57,7 +100,7 @@ test("fresh clears on clearFresh and expires at the tick after 60 s", () => {
 test("a status move updates both sections' counts", () => {
   const { m } = model([hubIssue(1), hubIssue(2)]);
   m.applyEvent(ev(1, "issue.updated", hubIssue(1, { version: 2, fields: { Status: "In progress" } }), "alex"));
-  expect(m.sections({}).map((x) => x.count)).toEqual([1, 0, 1, 0, 0]);
+  expect(m.sections({}).map((x) => x.count)).toEqual([0, 1, 0, 1, 0, 0, 0]);
 });
 
 test("issue.created adds it; a gone issue leaves the board; events don't go backwards", () => {
@@ -78,22 +121,13 @@ test("cycle and sync.state events replace the sync status", () => {
   expect(m.sync.queueLength).toBe(0);
 });
 
-test("doneBadge counts only issues that reached Done after seenAt", () => {
-  const seen = "2026-11-19T11:00:00Z";
-  const done = (n, at) => hubIssue(n, { fields: { Status: "Done" }, statusChangedAt: at });
-  const { m } = model([done(1, "2026-11-19T11:30:00Z"), done(2, "2026-11-19T11:05:00Z"), done(3, "2026-11-19T11:59:00Z"),
-    done(4, "2026-11-19T10:00:00Z"), done(5, "2026-11-19T09:00:00Z"), hubIssue(6, { statusChangedAt: "2026-11-19T11:50:00Z" })]);
-  expect(m.doneBadge(seen)).toBe(3);
-  expect(m.doneBadge(null)).toBe(0);
-});
-
 test("unreachable keeps the last snapshot; signedOut clears it", () => {
   const { m } = model([hubIssue(1)]);
   m.connection("reconnecting");
   m.connection("unreachable");
   expect(m.state).toBe("unreachable");
   expect(m.hasSnapshot).toBe(true);
-  expect(m.sections({})[0].count).toBe(1);
+  expect(m.sections({})[1].count).toBe(1);
   m.connection("signedOut");
   expect(m.hasSnapshot).toBe(false);
   expect(m.sections({}).every((s) => s.count === 0)).toBe(true);
@@ -107,9 +141,9 @@ test("with no snapshot yet, unreachable has nothing to show", () => {
 
 test("filters combine: label bug + worker any + q 'slug'", () => {
   const { m } = model([
-    hubIssue(1, { fields: { title: "Fix the slug parser", labels: ["bug"], Worker: "mbp/claude-1" } }),
-    hubIssue(2, { fields: { title: "Slug docs", labels: ["chore"], Worker: "mbp/claude-2" } }),
-    hubIssue(3, { fields: { title: "Other", body: "mentions SLUG here", labels: ["bug"], Worker: "vps/codex" } }),
+    hubIssue(1, { fields: { title: "Fix the slug parser", labels: ["bug"] }, claim: claim("mbp/claude-1") }),
+    hubIssue(2, { fields: { title: "Slug docs", labels: ["chore"] }, claim: claim("mbp/claude-2") }),
+    hubIssue(3, { fields: { title: "Other", body: "mentions SLUG here", labels: ["bug"] }, claim: claim("vps/codex") }),
     hubIssue(4, { fields: { title: "slug, unclaimed", labels: ["bug"] } }),
   ]);
   const ids = m.sections({ label: "bug", worker: "any", q: "slug" }).flatMap((s) => s.issues.map((i) => i.id));
@@ -118,7 +152,7 @@ test("filters combine: label bug + worker any + q 'slug'", () => {
 
 test("matches: assignee, unassigned, exact worker, and q over the id", () => {
   const { m } = model([]);
-  const a = hubIssue(108, { fields: { assignees: ["alex"], Worker: "mbp/claude-1" } }), b = hubIssue("L-3", { number: null });
+  const a = hubIssue(108, { fields: { assignees: ["alex"] }, claim: claim("mbp/claude-1") }), b = hubIssue("L-3", { number: null });
   expect(m.matches(a, { assignee: "alex" })).toBe(true);
   expect(m.matches(a, { assignee: "none" })).toBe(false);
   expect(m.matches(b, { assignee: "none" })).toBe(true);
@@ -131,9 +165,9 @@ test("matches: assignee, unassigned, exact worker, and q over the id", () => {
 
 test("an L-3 that gets number 125 keeps its place", () => {
   const { m } = model([hubIssue(1), hubIssue("L-3", { number: null }), hubIssue(2)]);
-  const before = m.sections({})[0].issues.map((i) => i.id);
+  const before = m.sections({})[1].issues.map((i) => i.id);
   m.applyEvent(ev(1, "issue.updated", hubIssue("L-3", { number: 125, version: 2 }), null));
-  const after = m.sections({})[0].issues;
+  const after = m.sections({})[1].issues;
   expect(after.map((i) => i.id)).toEqual(before);
   expect(after[1].number).toBe(125);
 });
@@ -220,21 +254,22 @@ test("parent and progress for every row of a 500-issue board take under 20 ms", 
 
 import { parseSort } from "../../mod/lib/sort.js";
 
-test("sections honour sort, Done keeps order", () => {
+test("sections honour sort; Done keeps newest first", () => {
+  const today = (h) => new Date(new Date(T0).setHours(h, 0, 0, 0)).toISOString();
   const { m } = model([
     hubIssue(1, { fields: { title: "b" } }), hubIssue(2, { fields: { title: "a" } }), hubIssue(3, { fields: { title: "c" } }),
-    hubIssue(4, { fields: { Status: "Done", title: "b" } }), hubIssue(5, { fields: { Status: "Done", title: "a" } }),
+    hubIssue(4, { fields: { Status: "Done", title: "b" }, statusChangedAt: today(2) }), hubIssue(5, { fields: { Status: "Done", title: "a" }, statusChangedAt: today(1) }),
   ]);
   const s = m.sections({}, parseSort("title:asc"));
-  expect(s[0].issues.map((i) => i.id)).toEqual(["2", "1", "3"]);
-  expect(s[4].issues.map((i) => i.id)).toEqual(["4", "5"]);
-  expect(m.sections({})[0].issues.map((i) => i.id)).toEqual(["1", "2", "3"]);
+  expect(s[1].issues.map((i) => i.id)).toEqual(["2", "1", "3"]);
+  expect(s[5].issues.map((i) => i.id)).toEqual(["4", "5"]);
+  expect(m.sections({})[1].issues.map((i) => i.id)).toEqual(["1", "2", "3"]);
 });
 
 test("a live title change re-sorts", () => {
   const { m } = model([hubIssue(1, { fields: { title: "b" } }), hubIssue(2, { fields: { title: "c" } })]);
   m.applyEvent(ev(1, "issue.updated", hubIssue(2, { fields: { title: "a" } }), "alex"));
-  expect(m.sections({}, parseSort("title:asc"))[0].issues.map((i) => i.id)).toEqual(["2", "1"]);
+  expect(m.sections({}, parseSort("title:asc"))[1].issues.map((i) => i.id)).toEqual(["2", "1"]);
 });
 
 test("sections sort by local: files, then ahead, an issue without a branch last", async () => {

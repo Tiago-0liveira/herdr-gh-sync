@@ -1,6 +1,6 @@
 // The Issues button beside the tab bar and the one-per-space Board tab (pane-design.md §2).
 import { detailPane, logicalSize } from "./layout.js";
-import { cycleStrip } from "./format.js";
+import { cycleStrip, pausedBanner } from "./format.js";
 import { needsYouCount } from "./runs.js";
 
 /** The Board tab's body: the issue in place (below 1100), or the main view with the detail pane beside it. */
@@ -81,7 +81,7 @@ export function buttonView({ panelShown, active, needsYou = 0, connection, sync 
   const paused = !down && !!sync?.paused;
   const dot = badge ? null : down ? "down" : paused ? "paused" : null;
   const tooltip = badge ? `Issues · ${badge} of your changes ${badge === 1 ? "needs" : "need"} you`
-    : down ? "Issues · can't reach the hub" : paused ? sync.paused.banner : "Issues";
+    : down ? "Issues · can't reach the hub" : paused ? pausedBanner(sync) : "Issues";
   return { on, label: "Issues", badge, dot, tooltip };
 }
 

@@ -6,11 +6,11 @@ const ids = (r) => r.columns.map((c) => c.id);
 const L = (o = {}) => parseLayout({ ...DEFAULT_LAYOUT, ...o });
 const UPD = parseSort("updated:desc"), BOARD = parseSort("board");
 
-test("the movable columns: no Linked PRs", () => {
-  expect(MOVABLE).toEqual(["sort", "local", "assignees", "status", "agent", "progress"]);
+test("the movable columns: no Linked PRs; Labels last (v3: a default column)", () => {
+  expect(MOVABLE).toEqual(["sort", "local", "assignees", "status", "agent", "progress", "labels"]);
 });
 test("a saved layout drops the ids it no longer knows", () => {
-  expect(parseLayout({ v: 1, order: ["prs", "local", "progress", "status"] }).order).toEqual(["local", "progress", "status", "sort", "assignees", "agent"]);
+  expect(parseLayout({ v: 1, order: ["prs", "local", "progress", "status"] }).order).toEqual(["local", "progress", "status", "sort", "assignees", "agent", "labels"]);
   expect(parseLayout({ v: 1, order: ["local"], widths: { prs: 300, status: 150 } }).widths).toEqual({ status: 150 });
 });
 test("default layout matches §6a, with no Linked PRs and no + column", () => {
@@ -27,7 +27,7 @@ test("default layout matches §6a, with no Linked PRs and no + column", () => {
 test("widths and overflow", () => {
   const r = layoutColumns(1300, L({ widths: { progress: 260, assignees: 220 } }), BOARD);
   expect(r.titleWidth).toBe(280);
-  expect(r.contentWidth).toBe(40 + 280 + 200 + 220 + 132 + 240 + 260);
+  expect(r.contentWidth).toBe(40 + 280 + 200 + 220 + 132 + 240 + 260 + 200); // Labels (200) shows from 1240
   expect(r.columns.find((c) => c.id === "status").x).toBe(40 + 280 + 200 + 220);
   expect(parseLayout({ v: 1, order: [], widths: { status: 9999, progress: 3 }, titleMin: 5 }).widths).toEqual({ status: 480, progress: 60 });
 });
@@ -45,8 +45,8 @@ test("a hidden column keeps its slot", () => {
 });
 test("move keeps pins", () => {
   const cols = layoutColumns(1200, DEFAULT_LAYOUT, BOARD).columns;
-  expect(moveTo(DEFAULT_LAYOUT, "status", 0, cols).order).toEqual(["sort", "status", "local", "assignees", "agent", "progress"]);
-  expect(moveTo(DEFAULT_LAYOUT, "assignees", 5, cols).order).toEqual(["sort", "local", "status", "agent", "progress", "assignees"]);
+  expect(moveTo(DEFAULT_LAYOUT, "status", 0, cols).order).toEqual(["sort", "status", "local", "assignees", "agent", "progress", "labels"]);
+  expect(moveTo(DEFAULT_LAYOUT, "assignees", 5, cols).order).toEqual(["sort", "local", "status", "agent", "progress", "assignees", "labels"]); // Labels is hidden at 1200 and keeps its slot
   expect(moveTo(DEFAULT_LAYOUT, "title", 2, cols)).toEqual(DEFAULT_LAYOUT);
 });
 test("drop slot from x", () => {
@@ -66,7 +66,7 @@ test("header click", () => {
 });
 test("parseLayout falls back", () => {
   for (const v of [undefined, null, 3, "x", { v: 2 }]) expect(parseLayout(v)).toEqual(DEFAULT_LAYOUT);
-  expect(parseLayout({ v: 1, order: ["bogus", "status"], widths: {} }).order).toEqual(["local", "status", "sort", "assignees", "agent", "progress"]);
+  expect(parseLayout({ v: 1, order: ["bogus", "status"], widths: {} }).order).toEqual(["local", "status", "sort", "assignees", "agent", "progress", "labels"]);
 });
 test("resize and reset", () => {
   expect(resizeTo(DEFAULT_LAYOUT, "title", 400).titleMin).toBe(400);
@@ -108,17 +108,17 @@ test("dragging a pinned header changes nothing; a click on it sorts", () => {
 });
 
 test("Title's handle only raises the minimum past the room it already fills", () => {
-  const wide = layoutColumns(1856, DEFAULT_LAYOUT, BOARD).columns; // Title fills 920
+  const wide = layoutColumns(1856, DEFAULT_LAYOUT, BOARD).columns; // Title fills 720 (Labels takes 200)
   const drag = (dx) => { const d = beginDrag("resize", "title", 1000, wide); const m = dragTo(d, 1000 + dx, DEFAULT_LAYOUT, wide); return endDrag(m.drag, 1000 + dx, DEFAULT_LAYOUT, wide, BOARD).layout; };
   expect(drag(-100).titleMin).toBe(280); // inside the fill: nothing to force, the minimum stays
-  expect(drag(+200).titleMin).toBe(800); // 1120 is past the fill: capped at 800
+  expect(drag(+200).titleMin).toBe(800); // 920 is past the fill: capped at 800
   const at = layoutColumns(1200, DEFAULT_LAYOUT, BOARD).columns; // Title fills 536
   const d = beginDrag("resize", "title", 1000, at);
   expect(endDrag(dragTo(d, 1060, DEFAULT_LAYOUT, at).drag, 1060, DEFAULT_LAYOUT, at, BOARD).layout.titleMin).toBe(596);
   const high = parseLayout({ ...DEFAULT_LAYOUT, titleMin: 600 });
-  const hc = layoutColumns(1856, high, BOARD).columns; // fill 920 > 600
+  const hc = layoutColumns(1856, high, BOARD).columns; // fill 720 > 600
   const h = beginDrag("resize", "title", 1000, hc);
-  expect(endDrag(dragTo(h, 500, high, hc).drag, 500, high, hc, BOARD).layout.titleMin).toBe(420); // lowered within the fill
+  expect(endDrag(dragTo(h, 700, high, hc).drag, 700, high, hc, BOARD).layout.titleMin).toBe(420); // lowered within the fill
 });
 
 test("a pinned header never shows a drop slot", () => {
@@ -139,8 +139,8 @@ test("a header click on Agent sorts by agent", () => { expect(headerClick(BOARD,
 
 test("v2.6 layout", () => {
   const a = layoutColumns(1498, DEFAULT_LAYOUT, BOARD);
-  expect(ids(a)).toEqual(["num", "title", "local", "assignees", "status", "agent", "progress"]);
-  expect(a.columns.map((c) => c.width)).toEqual([40, 562, 200, 168, 132, 240, 156]);
+  expect(ids(a)).toEqual(["num", "title", "local", "assignees", "status", "agent", "progress", "labels"]);
+  expect(a.columns.map((c) => c.width)).toEqual([40, 362, 200, 168, 132, 240, 156, 200]);
   const b = layoutColumns(1018, DEFAULT_LAYOUT, BOARD), col = (r, id) => r.columns.find((c) => c.id === id);
   expect(col(b, "assignees")).toMatchObject({ width: 48, mode: "avatar", label: "Who" });
   expect(col(b, "agent")).toMatchObject({ width: 88, mode: "compact" });
@@ -154,7 +154,7 @@ test("v2.6 layout", () => {
 });
 test("adds local first", () => {
   const l = parseLayout({ v: 1, order: ["status", "assignees", "agent", "progress", "sort"], widths: { status: 150 } });
-  expect(l.order).toEqual(["local", "status", "assignees", "agent", "progress", "sort"]);
+  expect(l.order).toEqual(["local", "status", "assignees", "agent", "progress", "sort", "labels"]);
   expect(l.widths).toEqual({ status: 150 });
   expect(parseLayout({ v: 1, order: ["status", "local", "sort"] }).order.slice(0, 3)).toEqual(["status", "local", "sort"]);
 });

@@ -7,7 +7,7 @@ import { alpha, isWin98, roles, statusColor, agentStateColor } from "../lib/toke
 import { wellIn, raised } from "./win98.js";
 
 const OWN = new Set(["filter", "git-pull-request", "link", "ban", "more", "key", "unplug", "corner-down-right", "pause-circle", "issues", "board", "table", "circle-slash", "arrow-up-down", "arrow-up", "arrow-down", "grip", "play",
-  "external-link", "git-pull-request-draft", "git-pull-request-closed", "git-merge", "user", "user-check", "user-x", "circle-x", "square-terminal", "eye"]);
+  "external-link", "git-pull-request-draft", "git-pull-request-closed", "git-merge", "user", "user-check", "user-x", "circle-x", "square-terminal", "eye", "archive"]);
 export const iconPath = (name) => (OWN.has(name) ? `mods/herdr-gh-sync/icons/${name}.svg` : name === "agent" ? "icons/agent.svg" : `mods/workspace-chrome/${name}.svg`);
 
 /** over: { win98 } forces the win98 look (the check's gallery draws it in any theme). */
@@ -59,6 +59,27 @@ export const statusDot = (s, ghColor, size = 8) => dot(s.statusColor(ghColor), s
 
 /** Pills and badges: h18 radius 5, 10.5 semibold. */
 export const pill = (s, text, bg, fg) => div().flex_none().px(6).h(18).rounded(s.rad(5)).bg(bg).text_size(s.ts(10.5)).font_semibold().text_color(fg).flex().items_center().child(text);
+
+/** The local tag (pane-design v3 "Words and tokens"): h16, px5, radius 4, 10.5 semibold, hover bg, muted text.
+ *  It marks what exists only in the hub: the Needs you and Archive headers, local notes. */
+export const localTag = (s) => div().flex_none().px(5).h(16).rounded(s.rad(4)).text_size(s.ts(10.5)).font_semibold().flex().items_center()
+  .bg(s.win98 ? s.t.input : s.r.rowHover).when(s.win98, (x) => x.border_1().border_color(s.r.divider)).text_color(s.r.textMuted).child("local");
+
+/** A column or section mark: Needs you's blocked dot (hollow at 0), Archive's icon, else the Status dot. */
+export function columnMark(s, v) {
+  if (v.mark === "needsYou") return v.hollow ? div().size(8).flex_none().rounded(8).border(1.5).border_color(s.t.dim) : dot(s.r.errorText, 8);
+  if (v.mark === "archive") return icon(s, "archive", 12, s.r.sec);
+  return statusDot(s, v.color);
+}
+
+/** The Needs you kind pill ("Question · 4m", "Permission", "Agent gone"): blocked tint while live, quiet when not. */
+export function kindPill(s, needs, id) {
+  const el = needs.live ? pill(s, needs.pill, alpha(s.t.blocked, 15), s.r.errorText) : pill(s, needs.pill, s.r.rowHover, s.r.textMuted);
+  return needs.tip && id ? el.id(id).tooltip(needs.tip) : el;
+}
+
+/** The closed glyph before the id on Done and Archive cards and rows. */
+export const closedGlyph = (s) => icon(s, "circle-check", 12, s.t.ansi5);
 
 /** The 14×14 "!" pill (the agents mod's compact Needs you). */
 export const bang = (s) => div().size(14).flex_none().rounded(s.rad(4)).bg(alpha(s.t.blocked, 16)).text_size(s.ts(10.5)).font_bold().text_color(s.r.errorText).flex().items_center().justify_center().child("!");

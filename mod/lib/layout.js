@@ -13,13 +13,17 @@ export function heightMode(h) {
   return h < 260 ? "tiny" : h < 420 ? "short" : "full";
 }
 
+/** A folded board column (Needs you at 0, Archive by default): pane-design v3 "Folded column". */
+export const FOLDED_W = 96;
+
 /**
  * Board columns in an area of A px (measured, logical): they fill it exactly, A = Σwidths + (n−1)·gap + 2·pad + 2·lead.
  * Each gets floor(inner / n) and the last the remainder. Below `min` they are all `min` and the row scrolls;
  * above `max` they are `max` and the leftover is split either side (`lead`), never left on the right.
+ * `folded` more columns sit in the row at FOLDED_W each (with their gaps); `widths` are the n unfolded ones.
  */
-export function columns(A, n, { min = 220, max = 480, gap = 8, pad = 8 } = {}) {
-  const inner = Math.floor(A) - 2 * pad - gap * (n - 1);
+export function columns(A, n, { min = 220, max = 480, gap = 8, pad = 8, folded = 0 } = {}) {
+  const inner = Math.floor(A) - 2 * pad - gap * (n + folded - 1) - FOLDED_W * folded;
   const each = Math.floor(inner / Math.max(1, n));
   if (each < min) return { widths: Array(n).fill(min), width: min, scroll: true, lead: 0 };
   if (each > max) return { widths: Array(n).fill(max), width: max, scroll: false, lead: (inner - max * n) / 2 };
@@ -28,17 +32,17 @@ export function columns(A, n, { min = 220, max = 480, gap = 8, pad = 8 } = {}) {
   return { widths, width: each, scroll: false, lead: 0 };
 }
 
-export const DROP_ORDER = ["review", "labels", "parent", "age", "size", "progress", "priority", "worker", "agents", "step", "avatar"];
+export const DROP_ORDER = ["review", "labels", "parent", "age", "progress", "worker", "agents", "step", "avatar"];
 export const NEVER_DROP = ["id"];
 const GAP = 6, DOT = 5;
 
 /**
- * Which row parts fit in `available` px. Parts are { key, w, p0? } in display order; they drop in
- * DROP_ORDER, except the never-drop ones and a P0 priority. A dropped Worker chip or agent stack becomes "workerDot".
+ * Which row parts fit in `available` px. Parts are { key, w } in display order; they drop in DROP_ORDER,
+ * except the never-drop ones. A dropped Worker chip or agent stack becomes "workerDot".
  * Narrow rows keep only the never-drop parts and the dot.
  */
 export function fitRow(bp, parts, available) {
-  const keep = (p) => NEVER_DROP.includes(p.key) || (p.key === "priority" && p.p0);
+  const keep = (p) => NEVER_DROP.includes(p.key);
   let shown = parts.map((p) => ({ ...p }));
   const dropped = [];
   const drop = (key) => {

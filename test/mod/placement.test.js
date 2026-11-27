@@ -1,0 +1,105 @@
+import { expect, test } from "bun:test";
+import { NEEDS_YOU, ARCHIVE, DONE, LOCAL_ORDER, localMidnight, isArchived, columnOf, boardColumns, dropAction, needsByStatus, needsYouOrder, finishedFirst } from "../../mod/lib/placement.js";
+import { STATUS_OPTIONS, hubIssue } from "./fixtures.js";
+
+// Local time throughout: the Archive cutoff is the viewer's own midnight.
+const now = new Date(2026, 10, 27, 10, 0).getTime();
+const today0 = new Date(2026, 10, 27).toISOString(); // 00:00:00.000 local
+const lastNight = new Date(2026, 10, 27, 0, 0, 0, -1).toISOString(); // yesterday 23:59:59.999 local
+const yesterday = new Date(2026, 10, 26, 15, 0).toISOString();
+const options = STATUS_OPTIONS;
+const ctx = (o = {}) => ({ options, blocked: new Set(), now, ...o });
+const flag = { at: "2026-11-27T09:00:00Z", by: "mbp", host: "mac", terminal: "t3" };
+const st = (Status, o = {}) => hubIssue(o.n ?? 1, { fields: { Status, ...(o.fields ?? {}) }, ...(o.rest ?? {}) });
+
+test("the names and the local columns' places", () => {
+  expect([NEEDS_YOU, ARCHIVE, DONE]).toEqual(["Needs you", "Archive", "Done"]);
+  expect(LOCAL_ORDER).toEqual({ needsYou: "first", archive: "last" });
+});
+
+test("localMidnight is today's 00:00 local", () => {
+  expect(localMidnight(now)).toBe(new Date(2026, 10, 27).getTime());
+});
+
+test("flagged: Needs you, whatever the Status, even Done yesterday", () => {
+  expect(columnOf(st("Ready", { rest: { needsYou: flag } }), ctx())).toBe("Needs you");
+  expect(columnOf(st("Done", { rest: { needsYou: flag, statusChangedAt: yesterday } }), ctx())).toBe("Needs you");
+});
+
+test("blocked: Needs you", () => {
+  expect(columnOf(st("Ready"), ctx({ blocked: new Set(["1"]) }))).toBe("Needs you");
+});
+
+test("by status", () => {
+  expect(columnOf(st("Ready"), ctx())).toBe("Ready");
+  expect(columnOf(st("In review"), ctx())).toBe("In review");
+});
+
+test("no or unknown status: the first option", () => {
+  expect(columnOf(st(null), ctx())).toBe("Backlog");
+  expect(columnOf(st("Shipped"), ctx())).toBe("Backlog");
+});
+
+test("Done today stays in Done; Done before local midnight is Archive; Done at an unknown time is Archive", () => {
+  expect(columnOf(st("Done", { rest: { statusChangedAt: today0 } }), ctx())).toBe("Done");
+  expect(columnOf(st("Done", { rest: { statusChangedAt: lastNight } }), ctx())).toBe("Archive");
+  expect(columnOf(st("Done", { rest: { statusChangedAt: null } }), ctx())).toBe("Archive");
+  expect(isArchived(st("Done", { rest: { statusChangedAt: today0 } }), now)).toBe(false);
+  expect(isArchived(st("Ready", { rest: { statusChangedAt: lastNight } }), now)).toBe(false);
+});
+
+test("closed elsewhere: the Status decides, not the state", () => {
+  expect(columnOf(st("In progress", { fields: { state: "CLOSED" } }), ctx())).toBe("In progress");
+  expect(columnOf(st("Done", { fields: { state: "CLOSED" }, rest: { statusChangedAt: today0 } }), ctx())).toBe("Done");
+});
+
+test("no options yet: the status itself", () => {
+  expect(columnOf(st("X"), ctx({ options: [] }))).toBe("X");
+});
+
+test("boardColumns: Needs you, the options, Archive; counts; an empty Needs you is there with 0", () => {
+  const issues = [
+    st("Ready", { n: 1, rest: { needsYou: flag } }),
+    st("Ready", { n: 2 }),
+    st("Ready", { n: 3 }),
+    st(null, { n: 4 }),
+    st("Done", { n: 5, rest: { statusChangedAt: today0 } }),
+    st("Done", { n: 6, rest: { statusChangedAt: lastNight } }),
+    st("Done", { n: 7, rest: { statusChangedAt: null } }),
+    st("In review", { n: 8 }),
+  ];
+  const cols = boardColumns(issues, ctx({ blocked: new Set(["2"]) }));
+  expect(cols.map((c) => c.key)).toEqual(["Needs you", "Backlog", "Ready", "In progress", "In review", "Done", "Archive"]);
+  expect(cols.map((c) => c.count)).toEqual([2, 1, 1, 0, 1, 1, 2]);
+  expect(cols.map((c) => c.issues.map((i) => i.id))).toEqual([["1", "2"], ["4"], ["3"], [], ["8"], ["5"], ["6", "7"]]);
+  expect(cols.filter((c) => c.local).map((c) => c.key)).toEqual(["Needs you", "Archive"]);
+  expect(cols.find((c) => c.key === "Ready")).toMatchObject({ label: "Ready", color: "BLUE", local: false });
+  const empty = boardColumns([st("Ready")], ctx());
+  expect(empty[0]).toMatchObject({ key: "Needs you", local: true, count: 0, issues: [] });
+  expect(empty.at(-1)).toMatchObject({ key: "Archive", local: true, count: 0 });
+});
+
+test("boardColumns without options keeps each status as its own column", () => {
+  const cols = boardColumns([st("X"), st("Y", { n: 2 })], ctx({ options: [] }));
+  expect(cols.map((c) => c.key)).toEqual(["Needs you", "X", "Y", "Archive"]);
+});
+
+test("dropAction: only out of Needs you clears the flag", () => {
+  expect(dropAction("Needs you", "Ready")).toBe("clear");
+  expect(dropAction("Needs you", "Archive")).toBe("clear");
+  expect(dropAction("Needs you", "Needs you")).toBeNull();
+  expect(dropAction("Ready", "Needs you")).toBeNull();
+  expect(dropAction("Ready", "Done")).toBeNull();
+});
+
+test("needsByStatus counts the Needs you issues per the column they'd sit in otherwise", () => {
+  const m = needsByStatus([st("Ready", { rest: { needsYou: flag } }), st("Ready", { n: 2 }), st(null, { n: 3, rest: { needsYou: flag } })], ctx());
+  expect([...m]).toEqual([["Ready", 2], ["Backlog", 1]]);
+});
+
+test("needsYouOrder: flagged by waiting time, longest first, then blocked-only; finishedFirst: newest first", () => {
+  const f = (n, at) => st("Ready", { n, rest: { needsYou: { ...flag, at } } });
+  expect(needsYouOrder([st("Ready", { n: 9 }), f(1, "2026-11-27T09:30:00Z"), f(2, "2026-11-27T09:00:00Z")]).map((i) => i.id)).toEqual(["2", "1", "9"]);
+  const d = (n, at) => st("Done", { n, rest: { statusChangedAt: at } });
+  expect(finishedFirst([d(1, yesterday), d(2, today0), d(3, null)]).map((i) => i.id)).toEqual(["2", "1", "3"]);
+});

@@ -10,12 +10,13 @@ import { createLive, wsUrl } from "./lib/live.js";
 import { createModel } from "./lib/model.js";
 import { createNav, createPicks, afterRender, boardRows, moveSelection, copyRole, commandAction, rowMenuSpec } from "./lib/nav.js";
 import { keyAction } from "./lib/keys.js";
-import { startAllowed, blockedIds, needsYouFirst, runView, reviewChips, parseLaunch, startingText, runsShared, runsValue, publishNeeded, RUNS_HEARTBEAT_MS, reviewsPending, reviewRows, exitCodesToRead, exitCodeOf, settingsSaves, canStart, reviewTerms, RUNS_KEY, DEFAULT_CLAIM_NAME, DEFAULT_START_PROMPT, DEFAULT_REVIEW_PROMPT } from "./lib/runs.js";
+import { startAllowed, blockedIds, runView, reviewChips, parseLaunch, startingText, runsShared, runsValue, publishNeeded, RUNS_HEARTBEAT_MS, reviewsPending, reviewRows, exitCodesToRead, exitCodeOf, settingsSaves, canStart, reviewTerms, RUNS_KEY, DEFAULT_CLAIM_NAME, DEFAULT_START_PROMPT, DEFAULT_REVIEW_PROMPT } from "./lib/runs.js";
 import { matchAgent, agentTooltip, myAgentsView } from "./lib/agents.js";
 import { breakpoint, heightMode, logicalSize, columns as columnWidth, screenBreakpoint } from "./lib/layout.js";
-import { filterBarHeight, bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, activeFilters, filterButtons, filterMenu, filterMenuHeight, filterButtonText, menuLabels, FILTER_KINDS, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, settingsView } from "./lib/view.js";
+import { filterBarHeight, bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, needsView, ARCHIVE_PAGE, activeFilters, filterButtons, filterMenu, filterMenuHeight, filterButtonText, menuLabels, FILTER_KINDS, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, settingsView } from "./lib/view.js";
 import { cycleStrip as cycleText, issueId, clock, githubLink, webLink } from "./lib/format.js";
 import { timelineItems } from "./lib/timeline.js";
+import { NEEDS_YOU, ARCHIVE, needsByStatus } from "./lib/placement.js";
 import { statusColor } from "./lib/tokens.js";
 import { SAMPLE_ISSUES, SAMPLE_META, SAMPLE_SYNC, SAMPLE_TIMELINE, SAMPLE_LOCAL, SAMPLE_AGENTS } from "./lib/sample.js";
 import { LOCAL_KEY, localFor, localFromShared, localRoots } from "./lib/local.js";
@@ -176,7 +177,6 @@ class Pane extends View {
       this.model.setMe(meta.me);
       this.model.sync = sync;
       this.copyAt = Date.now();
-      if (!shared(this.doneSeenKey())) setShared(this.doneSeenKey(), new Date().toISOString());
       const saved = shared(this.filtersKey());
       if (saved && typeof saved === "object") { this.filters = { ...saved }; if (saved.q) this.search.set_value(saved.q); }
       void this.loadFilterData().then(() => cx.notify());
@@ -205,7 +205,13 @@ class Pane extends View {
     });
   }
 
-  doneSeenKey() { return perPerson("doneSeen", this.cfg, this.model.me); }
+  /** Archive folds by default (Settings › Fold Archive by default); a click saves the choice per person, shared by the
+   *  panel, the Board and the Table (pane-design v3). Signed out it lives in memory. */
+  archiveFolded() {
+    const saved = this.model.me ? shared(perPerson("archiveFold", this.cfg, this.model.me)) : this.localArchiveFold;
+    return typeof saved === "boolean" ? saved : parsePrefs(shared(PREFS_KEY)).foldArchive;
+  }
+  setArchiveFold(v) { if (this.model.me) setShared(perPerson("archiveFold", this.cfg, this.model.me), v); else this.localArchiveFold = v; }
   filtersKey() { return perPerson("filters", this.cfg, this.model.me); }
   sortKey() { return perPerson("sort", this.cfg, this.model.me); }
 
@@ -508,7 +514,7 @@ class Pane extends View {
     if (this.role === "main") root = root.rounded(s.rad(10)).border_1().border_color(s.r.divider);
     return root
       .child(header(s, h, { title, subtitle: view.kind === "settings" ? "· Settings" : L.bp === "wide" || L.bp === "board" ? `· ${this.model.all().length} issues` : "· Board", issue: screen === "issue" ? this.issueHeader(view.id, L) : null, agentsCount: this.model.myClaims().length,
-        onIcon: (name, e, cx) => this.onIcon(name, e, cx), onCycle: (e, cx) => this.openCycle(), cycleTip: sync ? cycleText(sync, "wide", this.now) : "" }))
+        onIcon: (name, e, cx) => this.onIcon(name, e, cx), onCycle: (e, cx) => this.openCycle(), cycleTip: sync ? cycleText(sync, "board", this.now) : "" }))
       .when(h.cycle === "strip", (x) => x.child(cycleStrip(s, cycleText(sync, L.bp, this.now), this.connection)))
       .child(banners(s, bannerList))
       .when(screen === "board" && L.hm !== "tiny" && L.bp !== "narrow", (x) => x.child(this.filterBarEl(s, L)))
@@ -597,7 +603,7 @@ class Pane extends View {
   filterBarH(L) {
     const shown = (L.hm !== "tiny" && L.bp !== "narrow") || this.searchOpen || this.filters.q;
     if (!shown) return 0;
-    return filterBarHeight(L.w, this.runsNow().blocked.size);
+    return filterBarHeight(L.w);
   }
 
   filterBarEl(s, L, extra = {}) {
@@ -609,7 +615,6 @@ class Pane extends View {
       onOpen: (kind) => this.openFilterMenu(kind),
       onClear: (kind, cx) => { this.setFilters(setFilter(this.filters, kind, null)); cx.notify(); },
       sort: sortButton(this.sortNow()), onSort: () => this.openSortMenu(), onSortClear: (cx) => { this.setSort(BOARD_SORT); cx.notify(); },
-      needs: (() => { const r = this.runsNow(); return !extra.tab && r.blocked.size === 0 ? null : { on: r.prefs.needsFirst, count: r.blocked.size, onToggle: (cx) => this.onPref("needsFirst", !r.prefs.needsFirst, cx) }; })(),
     });
   }
 
@@ -619,7 +624,7 @@ class Pane extends View {
     cx.notify();
   }
 
-  /** The agent-run inputs for this render: prefs, run and review lookups, and my own blocked issues (they pulse and sort first).
+  /** The agent-run inputs for this render: prefs, run and review lookups, and my own blocked issues (they sit in Needs you).
    *  Built once per render (render() and renderBoardTab() clear it first); terminals() and the matching aren't free. */
   runsNow() {
     if (this.runs) return this.runs;
@@ -648,46 +653,95 @@ class Pane extends View {
       runOf, reviewsOf, agentsOf, local, localOf: (i) => localFor(i, local) });
   }
 
-  /** The sections as shown: Needs you first when on ("section": its own section; "top": first within each column). */
-  sectionsNow(mode, runs = this.runsNow()) {
-    const secs = this.model.sections(this.filters ?? {}, this.sortNow(), { local: runs.localOf });
-    return runs.prefs.needsFirst ? needsYouFirst(secs, runs.blocked, mode) : secs;
+  /** The columns as shown: Needs you, the Status columns (Done today's), Archive (placement.js). */
+  sectionsNow(runs = this.runsNow()) {
+    return this.model.sections(this.filters ?? {}, this.sortNow(), { local: runs.localOf, blocked: runs.blocked, now: Date.now() });
+  }
+
+  /** Per render: the Needs you content of an issue, its Status's color, and each Status's "n in Needs you". */
+  columnCtx(sections, runs = this.runsNow()) {
+    const now = Date.now(), opts = this.model.statusOptions();
+    const needs = sections.find((x) => x.key === NEEDS_YOU)?.issues ?? [];
+    // Agent gone (the asker's terminal no longer exists) is decided with the ask block (Task 10); until then a flag reads as a question.
+    const needsOf = (i) => needsView(i, { blocked: runs.blocked, now, session: runs.agentFor(i)?.name ?? null });
+    return { needsOf, colorOf: (i) => opts.find((o) => o.name === i.fields.Status)?.color ?? "GRAY", inNeeds: needsByStatus(needs, { options: opts, now }),
+      archiveCount: sections.find((x) => x.key === ARCHIVE)?.count ?? 0 };
   }
 
   // ------------------------------------------------------------------ board
 
+  /** The panel's folds as drawn: the nav's, with Archive's saved choice (Needs you never folds). */
+  boardFolds() {
+    const f = new Set(this.nav.board.folds);
+    if (this.archiveFolded()) f.add(ARCHIVE); else f.delete(ARCHIVE);
+    f.delete(NEEDS_YOU);
+    return f;
+  }
+
   boardItems(L) {
     const runs = this.runsNow();
-    const sections = this.sectionsNow("section", runs);
-    const folds = this.nav.board.folds;
-    const seen = shared(this.doneSeenKey());
+    const sections = this.sectionsNow(runs);
+    const folds = this.boardFolds(), cc = this.columnCtx(sections, runs);
     const sel = this.nav.board.selection;
-    this.rows = boardRows(sections, folds);
+    this.rows = boardRows(sections, folds, { limits: { [ARCHIVE]: this.archiveShown ?? ARCHIVE_PAGE } });
     const me = this.model.me;
+    const svs = new Map(sections.map((x) => [x.key, sectionView(x, { folded: folds.has(x.key), inNeeds: cc.inNeeds.get(x.key) ?? 0 })]));
     return this.rows.map((r) => {
-      if (r.kind === "header") return { kind: "header", key: r.key, selected: sel === r.key, sv: sectionView(r.section, { folded: folds.has(r.status ?? "__none"), doneBadge: this.model.doneBadge(seen) }) };
-      if (r.kind === "empty") return r;
+      if (r.kind === "header") return { kind: "header", key: r.key, selected: sel === r.key, sv: svs.get(r.status) };
+      if (r.kind === "empty") return { ...r, text: svs.get(r.status)?.empty ?? "No issues" };
+      if (r.kind === "more") return r;
       const i = r.issue;
       const agent = runs.agentFor(i);
       const parent = this.model.parent(i);
-      const rv = rowView(i, { bp: L.bp, width: L.w, me, agent, now: this.now, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), agents: runs.agentsOf(i), starting: this.startingOf(i), startable: startAllowed(i, this.starting?.get(i.id), Date.now()), hovered: this.hoveredRow === i.id, parent: parent ? { id: `#${parent.number ?? parent.id}`, title: parent.fields.title } : null, fresh: this.model.isFresh(i.id), selected: sel === i.id });
+      const rv = rowView(i, { bp: L.bp, width: L.w, me, agent, now: this.now, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), agents: runs.agentsOf(i), starting: this.startingOf(i), startable: startAllowed(i, this.starting?.get(i.id), Date.now()), hovered: this.hoveredRow === i.id, parent: parent ? { id: `#${parent.number ?? parent.id}`, title: parent.fields.title } : null, fresh: this.model.isFresh(i.id), selected: sel === i.id,
+        column: r.status, needs: r.status === NEEDS_YOU ? cc.needsOf(i) : null, statusColor: cc.colorOf(i) });
       return { kind: "issue", key: i.id, rv, tips: { worker: i.claim ? agentTooltip(i.claim, me, agent) : null } };
     });
   }
 
-  columnItems() {
+  columnItems(sections = this.sectionsNow()) {
     const me = this.model.me, sel = this.nav.board.selection;
-    this.expanded ??= new Set();
-    const runs = this.runsNow();
-    return this.sectionsNow("top", runs).map((sec) => {
-      const sort = this.sortNow();
-      const cv = columnView(sec, { expanded: this.expanded.has(sec.status), sort });
+    const runs = this.runsNow(), cc = this.columnCtx(sections, runs), archiveFolded = this.archiveFolded();
+    const sort = this.sortNow();
+    return sections.map((sec) => {
+      const cv = columnView(sec, { folded: sec.key === ARCHIVE && archiveFolded, shown: this.archiveShown ?? ARCHIVE_PAGE, inNeeds: cc.inNeeds.get(sec.key) ?? 0, archiveCount: cc.archiveCount, sort });
       return { cv, cards: cv.issues.map((i) => {
         const agent = runs.agentFor(i);
-        return { cv: cardView(i, { bp: "board", sort, now: this.now, agent, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), agents: runs.agentsOf(i), starting: this.startingOf(i), startable: startAllowed(i, this.starting?.get(i.id), Date.now()), hovered: this.hoveredRow === i.id, fresh: this.model.isFresh(i.id), selected: sel === i.id }),
+        return { cv: cardView(i, { bp: "board", sort, now: this.now, agent, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), agents: runs.agentsOf(i), starting: this.startingOf(i), startable: startAllowed(i, this.starting?.get(i.id), Date.now()), hovered: this.hoveredRow === i.id, fresh: this.model.isFresh(i.id), selected: sel === i.id,
+          column: sec.key, needs: sec.key === NEEDS_YOU ? cc.needsOf(i) : null, statusColor: cc.colorOf(i) }),
           tips: { worker: i.claim ? agentTooltip(i.claim, me, agent) : null } };
       }) };
     });
+  }
+
+  /** The column board at M (the panel's board breakpoint and the Board tab): folded columns take 96 px. */
+  columnsEl(s, M, o) {
+    const sections = this.sectionsNow();
+    this.rows = boardRows(sections, this.boardFolds()); // j/k walk the sorted columns
+    const cols = this.columnItems(sections), folded = cols.filter((c) => c.cv.folded).length;
+    const cw = columnWidth(M.w, cols.length - folded, { min: M.detail ? 200 : 220, folded });
+    return columns(s, cols, {
+      widths: cw.widths, lead: cw.lead, scroll: cw.scroll, width: M.w, height: Math.max(80, M.h),
+      onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx),
+      onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); }, onChip: (chip, e, cx) => this.openChip?.(chip, cx),
+      onHoverState: (id, on, cx) => this.hoverRow(id, on, cx), onStart: (id, e, cx) => this.startAgent?.(id, e, cx),
+      onMore: (status, cx) => this.showMore(status, cx),
+      onFold: (cv, cx) => this.fold(cv.status, cx),
+      onEarlier: (cx) => { this.setArchiveFold(false); cx.notify(); },
+      onNeedsLine: (status, cx) => {
+        const needs = sections.find((x) => x.key === NEEDS_YOU)?.issues ?? [], opts = this.model.statusOptions();
+        const first = needs.find((i) => (needsByStatus([i], { options: opts, now: Date.now() }).has(status)));
+        if (first) { this.nav.board.selection = first.id; cx.notify(); }
+      },
+      onAgents: (id, e, cx) => this.openIssueAgents?.(this.model.issue(id)),
+      ...o,
+    });
+  }
+
+  /** "Show N more" under Archive: 10 more at a time. */
+  showMore(status, cx) {
+    if (status === ARCHIVE) this.archiveShown = (this.archiveShown ?? ARCHIVE_PAGE) + ARCHIVE_PAGE;
+    cx.notify();
   }
 
   /** Which row or card the pointer is over, for its ▶ Start button. Called from on_hover, never from render. */
@@ -698,11 +752,13 @@ class Pane extends View {
     cx.notify();
   }
 
+  /** Folds or unfolds a section or column: Archive's choice is saved; Needs you never folds by hand. */
   fold(status, cx) {
+    if (status === NEEDS_YOU) return;
+    if (status === ARCHIVE) { this.setArchiveFold(!this.archiveFolded()); cx.notify(); return; }
     const key = status ?? "__none";
     const f = this.nav.board.folds;
-    if (f.has(key)) { f.delete(key); if (status === "Done") setShared(this.doneSeenKey(), new Date().toISOString()); }
-    else f.add(key);
+    if (f.has(key)) f.delete(key); else f.add(key);
     cx.notify();
   }
 
@@ -744,7 +800,7 @@ class Pane extends View {
     const b = this.nav.board;
     if (["down", "up", "first", "last", "left"].includes(a)) {
       const sel = b.selection;
-      if (a === "left" && sel?.startsWith("§")) { b.folds.add(sel.slice(1) || "__none"); return true; }
+      if (a === "left" && sel?.startsWith("§")) { const st = sel.slice(1) || null; if (!this.boardFolds().has(st ?? "__none")) this.fold(st, cx); return true; }
       b.selection = moveSelection(this.rows ?? [], sel, a);
       if (b.selection && !b.selection.startsWith("§")) this.model.clearFresh(b.selection);
       return true;
@@ -753,7 +809,7 @@ class Pane extends View {
       const sel = b.selection;
       if (!sel?.startsWith("§")) return a === "fold" ? false : true;
       const status = sel.slice(1) || null;
-      if (a === "right" && !b.folds.has(status ?? "__none")) return true;
+      if (a === "right" && !this.boardFolds().has(status ?? "__none")) return true;
       this.fold(status, cx);
       return true;
     }
@@ -888,7 +944,7 @@ class Pane extends View {
   step(dir) {
     this.runs = null;
     const table = this.role === "board" && this.boardViewKind?.() === "table" && this.tableRows; // the rows as last drawn
-    const order = table ? this.tableRows.map((r) => r.key) : this.sectionsNow(this.role === "board" || this.layoutInfo().bp === "board" ? "top" : "section").flatMap((x) => x.issues.map((i) => i.id));
+    const order = table ? this.tableRows.filter((r) => r.kind === "issue").map((r) => r.key) : this.sectionsNow().flatMap((x) => x.issues.map((i) => i.id));
     const at = order.indexOf(this.nav.top().id);
     const next = order[at + dir];
     if (at >= 0 && next) { this.nav.replaceTop({ kind: "issue", id: next }); this.nav.board.selection = next; }
@@ -917,20 +973,11 @@ class Pane extends View {
         return states.emptySearch(s, this.filters.q, (_e, cx) => { this.search.set_value(""); this.setFilters({ ...this.filters, q: "" }); cx.notify(); }, (_e, cx) => { this.search.set_value(""); this.setFilters({}); cx.notify(); });
       }
       if (L.bp === "board") {
-        this.rows = boardRows(this.sectionsNow("top"), new Set()); // j/k walk the sorted columns
-        const cols = this.columnItems(), cw = columnWidth(L.w, cols.length);
-        return columns(s, cols, {
-          widths: cw.widths, lead: cw.lead, width: L.w, scroll: cw.scroll, height: Math.max(80, L.h - o.used),
-          onOpen: (id, e, cx) => this.open(id, cx, e?.modifiers?.shift), onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx),
-          onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); }, onChip: (chip, e, cx) => this.openChip?.(chip, cx),
-          onHoverState: (id, on, cx) => this.hoverRow(id, on, cx), onStart: (id, e, cx) => this.startAgent?.(id, e, cx),
-          onMore: (status, cx) => { this.expanded.add(status); cx.notify(); },
-          onAgents: (id, e, cx) => this.openIssueAgents?.(this.model.issue(id)),
-        });
+        return this.columnsEl(s, { w: L.w, h: L.h - o.used }, { onOpen: (id, e, cx) => this.open(id, cx, e?.modifiers?.shift) });
       }
       return board(s, this.boardItems(L), {
         height: Math.max(60, L.h - o.used),
-        onFold: (sv, cx) => this.fold(sv.status, cx), onOpen: (id, e, cx) => this.open(id, cx, e?.modifiers?.shift),
+        onFold: (sv, cx) => this.fold(sv.status, cx), onMore: (status, cx) => this.showMore(status, cx), onOpen: (id, e, cx) => this.open(id, cx, e?.modifiers?.shift),
         onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx), onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); },
         onChip: (chip, e, cx) => this.openChip?.(chip, cx), onHoverState: (id, on, cx) => this.hoverRow(id, on, cx), onStart: (id, e, cx) => this.startAgent?.(id, e, cx), 
         onAgents: (id, e, cx) => this.openIssueAgents?.(this.model.issue(id)),

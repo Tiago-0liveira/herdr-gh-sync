@@ -3,19 +3,17 @@
 // Mixed into the Pane class; the decisions are in ./lib/board-tab.js and ./lib/layout.js.
 import { settings, shared, setShared, layout, checking, exec } from "herdr";
 import { boardBody, boardHeaderView, boardHeadsUpdate, titleBarShown, HEADS_KEY } from "./lib/board-tab.js";
-import { tableView, tableKey, toggleFold, boardViewOf, nextBoardView, hotAfter } from "./lib/table.js";
+import { tableView, tableKey, toggleFold, boardViewOf, nextBoardView, hotAfter, ARCHIVE_ROW } from "./lib/table.js";
 import { localTooltip, baseTip } from "./lib/local.js";
 import { stackTooltip } from "./lib/issue-agents.js";
 import { table, viewSwitch, HANDLE_W } from "./ui/table.js";
 import { parseLayout, beginDrag, dragTo, endDrag, resetWidth } from "./lib/columns.js";
-import { screenFor, bannerView, isEmptyResult } from "./lib/view.js";
-import { boardRows } from "./lib/nav.js";
-import { screenBreakpoint, heightMode, logicalSize, columns as columnWidth } from "./lib/layout.js";
+import { screenFor, bannerView, isEmptyResult, ARCHIVE_PAGE } from "./lib/view.js";
+import { screenBreakpoint, heightMode, logicalSize } from "./lib/layout.js";
 import { issueId, githubLink } from "./lib/format.js";
 import { style, v_flex, h_flex, div } from "./ui/kit.js";
 import { boardHeader, boardBackHeader, detailHeader } from "./ui/header.js";
 import { banners } from "./ui/banner.js";
-import { columns } from "./ui/columns.js";
 import * as states from "./ui/states.js";
 
 const personal = (name, cfg, me) => `herdr-gh-sync.${name}/${cfg?.hubUrl ?? ""}/${me ?? ""}`;
@@ -75,18 +73,21 @@ export const boardTab = {
   tableEl(s, M, cx) {
     const W = M.w - (s.win98 ? 2 : 0); // win98's sunken edge is a 1 px border on each side
     const runs = this.runsNow();
-    const tv = tableView(this.model.all(), this.model.meta, { width: W, folds: this.tableFolds(), filters: this.filters ?? {}, selected: this.nav.board.selection, isFresh: (id) => this.model.isFresh(id), sort: this.sortNow(), now: this.now, layout: this.colPreview ?? this.tableLayout(), runOf: runs.runOf, first: runs.prefs.needsFirst ? runs.blocked : null, localOf: runs.localOf, agentsOf: runs.agentsOf });
-    for (const r of tv.rows) if (r.startable && this.startingOf(this.model.issue(r.key) ?? { id: r.key })) r.startable = false; // no second Start while starting
+    const cc = this.columnCtx(this.sectionsNow(runs), runs);
+    const tv = tableView(this.model.all(), this.model.meta, { width: W, folds: this.tableFolds(), filters: this.filters ?? {}, selected: this.nav.board.selection, isFresh: (id) => this.model.isFresh(id), sort: this.sortNow(), now: Date.now(), layout: this.colPreview ?? this.tableLayout(), runOf: runs.runOf, localOf: runs.localOf, agentsOf: runs.agentsOf,
+      blocked: runs.blocked, needsOf: cc.needsOf, archiveFolded: this.archiveFolded(), archiveShown: this.archiveShown ?? ARCHIVE_PAGE });
+    for (const r of tv.rows) if (r.kind === "issue" && r.startable && this.startingOf(this.model.issue(r.key) ?? { id: r.key })) r.startable = false; // no second Start while starting
     this.tableRows = tv.rows;
     this.tableCols = tv.columns;
     return table(s, tv, {
-      width: W, height: Math.max(80, M.h), drag: this.colDrag ?? null, hot: this.colHot ?? null,
+      width: W, height: Math.max(80, M.h), drag: this.colDrag ?? null, hot: this.colHot ?? null, selected: this.nav.board.selection,
       onHot: (id, cx) => { if (this.colHot !== id && (!this.colDrag || id == null)) { this.colHot = id; cx.notify(); } }, // a leave always counts
       onHeadDown: (kind, id, e, cx) => this.onHeadDown(kind, id, e, cx),
       onDragMove: (e, cx) => this.onDragMove(e, cx), onDragUp: (e, cx) => this.onDragUp(e, cx),
       onDragCancel: (cx) => { this.cancelColDrag(); cx.notify(); },
       onOpen: (id, e, cx) => this.openFromTab(id, e, cx),
-      onFold: (r, cx) => { this.setTableFolds(toggleFold(this.tableFolds(), r)); cx.notify(); },
+      onFold: (r, cx) => { this.tableFold(r); cx.notify(); },
+      onArchiveMore: (cx) => this.showMore("Archive", cx),
       onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx),
       reviews: (id) => { const i = this.model.issue(id); return i ? runs.reviewsOf(i) : []; },
       rowHot: this.rowHot ?? null, onRowHot: (id, on, cx) => { const next = hotAfter(this.rowHot ?? null, id, on); if (next !== (this.rowHot ?? null)) { this.rowHot = next; cx.notify(); } },
@@ -98,6 +99,12 @@ export const boardTab = {
     });
   },
 
+  /** A row's chevron: a parent's fold, or the Archive row's saved choice (the same one the Board uses). */
+  tableFold(r) {
+    if (r.key === ARCHIVE_ROW) this.setArchiveFold(r.chevron === "open");
+    else this.setTableFolds(toggleFold(this.tableFolds(), r));
+  },
+
   /** ↑↓ ←→ Home End and Space in the table; true when handled. */
   tableKeyAction(a) {
     const rows = this.tableRows ?? [];
@@ -107,7 +114,7 @@ export const boardTab = {
     const k = tableKey(rows, sel, act);
     if (k?.select) { this.nav.board.selection = k.select; this.model.clearFresh(k.select); this.followSelection(); }
     const target = k?.fold ?? k?.unfold;
-    if (target) { const r = rows.find((x) => x.key === target); if (r) this.setTableFolds(toggleFold(this.tableFolds(), r)); }
+    if (target) { const r = rows.find((x) => x.key === target); if (r) this.tableFold(r); }
     return true;
   },
 
@@ -183,16 +190,7 @@ export const boardTab = {
       return states.emptySearch(s, this.filters.q, (_e, cx) => { this.search.set_value(""); this.setFilters({ ...this.filters, q: "" }); cx.notify(); }, (_e, cx) => { this.search.set_value(""); this.setFilters({}); cx.notify(); });
     }
     if (this.tableEl && this.boardViewKind?.() === "table") return this.tableEl(s, M, cx);
-    this.rows = boardRows(this.sectionsNow("top"), new Set());
-    const cols = this.columnItems(), cw = columnWidth(M.w, cols.length, { min: M.detail ? 200 : 220 });
-    return columns(s, cols, {
-      widths: cw.widths, lead: cw.lead, scroll: cw.scroll, width: M.w, height: Math.max(80, M.h),
-      onOpen: (id, e, cx) => this.openFromTab(id, e, cx), onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx),
-      onHover: (id, cx) => { if (this.model.clearFresh(id)) cx.notify(); }, onChip: (chip, e, cx) => this.openChip?.(chip, cx),
-      onHoverState: (id, on, cx) => this.hoverRow(id, on, cx), onStart: (id, e, cx) => this.startAgent?.(id, e, cx),
-      onMore: (status, cx) => { this.expanded.add(status); cx.notify(); },
-      onAgents: (id, e, cx) => this.openIssueAgents?.(this.model.issue(id)),
-    });
+    return this.columnsEl(s, M, { onOpen: (id, e, cx) => this.openFromTab(id, e, cx) });
   },
 
   detailEl(s, d, h, cx) {

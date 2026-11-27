@@ -18,7 +18,7 @@ test("below 1100 there is no detail pane: the issue replaces the main view", () 
 test("the Board tab header drops the count and long cycle words below 1100, and narrows search", () => {
   const h = (w) => boardHeaderView({ w, title: "hgs-sandbox", count: 32, sync: SYNC, now: NOW });
   expect(h(1500)).toMatchObject({ title: "hgs-sandbox", count: "32 issues", searchW: 320, wrap: false });
-  expect(h(1500).cycle).toMatch(/^Last cycle \d\d:\d\d · next \d\d:\d\d \(in 3m\)$/); // the hub only reads: nothing waits
+  expect(h(1500).cycle).toMatch(/^Fetched \d\d:\d\d · next \d\d:\d\d \(in 3m\)$/); // the hub only reads: nothing waits
   expect(h(1000)).toMatchObject({ count: null, cycle: "next 3m", searchW: 240, wrap: false });
   expect(h(790)).toMatchObject({ searchW: 180, wrap: false });
   expect(h(740)).toMatchObject({ wrap: true });
@@ -57,7 +57,7 @@ test("with the hgs-pane title bar above it, the Board tab's own row drops the ti
   const h = boardHeaderView({ w: 1500, title: "hgs-sandbox", count: 32, sync: SYNC, now: NOW, titleBar: true });
   expect(h).toMatchObject({ title: null, count: null, searchW: 320, wrap: false });
   expect(h).not.toHaveProperty("settings"); // the gear always shows, right of New issue
-  expect(h.cycle).toMatch(/^Last cycle/);
+  expect(h.cycle).toMatch(/^Fetched/);
   expect(boardHeaderView({ w: 1500, title: "hgs-sandbox", count: 32, sync: SYNC, now: NOW })).toMatchObject({ title: "hgs-sandbox", count: "32 issues" });
 });
 

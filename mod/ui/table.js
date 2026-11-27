@@ -1,10 +1,11 @@
-// The Board tab's Table view (pane-design.md §6a, #artboard-V2Table): draws tableView() one to one.
+// The Board tab's Table view (pane-design.md §6a, v3 "Table", #artboard-V3Table): draws tableView() one to one.
 import { Scrollbar, v_virtual_list } from "gpui-base";
 import { alpha } from "../lib/tokens.js";
 import { localCell } from "../lib/local.js";
 import { agentStack } from "../lib/issue-agents.js";
 import { agentBarWidth, AGENT_COUNT_W } from "../lib/table.js";
-import { div, h_flex, v_flex, icon, svg, iconPath, avatar, idText, segments, workerChip, agentIcon, openButton } from "./kit.js";
+import { div, h_flex, v_flex, icon, svg, iconPath, avatar, idText, segments, workerChip, agentIcon, openButton, kindPill, localTag, pulse } from "./kit.js";
+import { label } from "./label.js";
 
 const HEAD_H = 32, ROW_H = 36;
 /** The resize handle's hit zone, inside the header cell's right edge (the next cell would paint over an outer half). */
@@ -69,9 +70,18 @@ function titleCell(s, r, o) {
     .when(Boolean(r.chevron), (x) => x.cursor_pointer().rounded(s.rad(4)).hover((y) => y.bg(s.r.rowHover))
       .on_click((e, cx) => { cx.stop_propagation(); o.onFold(r, cx); })
       .child(icon(s, r.chevron === "open" ? "chevron-down" : "chevron-right", 11, s.r.textMuted)));
+  const muted = closed || r.group === "Done" || r.archived;
+  const n = r.needs;
+  // A pinned Needs you row: after the id, the kind pill, the start of the question and "N options" (no reply box).
+  const ask = n ? [div().flex_none().ml(8).child(kindPill(s, n, `tb-kp-${r.key}`)),
+    div().min_w(0).flex_shrink_1().ml(6).truncate().text_size(s.ts(12)).text_color(s.r.textMuted).child(n.line),
+    ...(n.options ? [div().flex_none().ml(6).text_size(s.ts(11)).text_color(s.r.sec).child(n.options)] : [])] : [];
   return [chevron, glyph,
-    div().min_w(0).flex_shrink_1().truncate().text_size(s.ts(13)).text_color(closed ? s.r.textMuted : s.r.text).child(r.title),
+    div().min_w(0).flex_shrink_1().truncate().text_size(s.ts(13)).text_color(muted ? s.r.textMuted : s.r.text).child(r.title),
     div().id(`tb-id-${r.key}`).flex_none().ml(6).child(mono(s, idText(s, r.idText).text_size(s.ts(12)))),
+    ...(r.subOf ? [div().flex_none().ml(6).text_size(s.ts(12)).text_color(s.r.textMuted).child(`sub-issue of ${r.subOf}`)] : []),
+    ...(r.doneText ? [div().flex_none().ml(6).text_size(s.ts(11)).text_color(s.r.sec).child(r.doneText)] : []),
+    ...ask,
     ...(hot(r, o) && o.onGithub ? [div().ml(4).child(openButton(s, `tb-gh-${r.key}`, "Open issue on github.com ( g )", (e, cx) => o.onGithub(r.key, cx)))] : []),
     div().flex_1(),
     ...(r.worker ? [div().ml(8).child(workerChip(s, `tb-w-${r.key}`, { text: r.worker, state: "claim" }).h(18))] : []),
@@ -102,6 +112,8 @@ function bodyCell(s, col, r, o) {
         ...(compact ? [] : [div().w(34).flex_none().text_size(s.ts(11.5)).text_color(s.r.sec).text_right().child(`${p.pct}%`)])];
     }
     case "agent": return agentCell(s, col, r, o);
+    case "labels": return [...r.labels.items.map((l) => label(s, l, { small: true, selected: r.selected })),
+      ...(r.labels.more ? [div().flex_none().text_size(s.ts(11)).text_color(s.r.sec).child(`+${r.labels.more}`)] : [])];
     default: return [];
   }
 }
@@ -200,13 +212,30 @@ export function table(s, tv, o) {
   const live = d?.live ? d : null;
   const head = h_flex().id("tb-head").h(HEAD_H).flex_none().w_full().border_b(1).border_color(s.r.divider).text_size(s.ts(12)).font_medium().text_color(s.r.textMuted)
     .children(cols.map((c, n) => headCell(s, c, n, n === lastI, o)));
+  /** The Archive group's row (in place of the "New issue" footer): chevron, icon, name, count, "done before today". */
+  const archiveEl = (r) => h_flex().id("tb-archive").h(ROW_H).flex_none().w(cw).px(14).gap(8).items_center().border_b(1).border_color(s.r.divider).cursor_pointer()
+    .when(r.key === o.selected, (x) => x.bg(s.r.selectedBg)).hover((x) => x.bg(s.r.rowHover))
+    .on_click((e, cx) => o.onFold(r, cx))
+    .child(icon(s, r.chevron === "open" ? "chevron-down" : "chevron-right", 11, s.r.textMuted))
+    .child(icon(s, "archive", 13, s.r.sec))
+    .child(div().text_size(s.ts(12.5)).font_medium().text_color(s.r.text).child("Archive"))
+    .child(div().text_size(s.ts(11)).text_color(s.r.sec).child(String(r.count)))
+    .when(r.chevron === "open", (x) => x.child(localTag(s)))
+    .child(div().flex_1())
+    .child(div().text_size(s.ts(11.5)).text_color(s.r.sec).child("done before today"));
+  // Archive's "Show N more" rides at the end of the list as one more 36 px row (the virtual list needs one height).
+  const list = tv.archiveMore ? [...tv.rows, { kind: "more", key: "§archive-more", text: tv.archiveMore }] : tv.rows;
   const rowEl = (r) => {
+    if (r.kind === "archive") return archiveEl(r);
+    if (r.kind === "more") return div().id("tb-archive-more").h(ROW_H).w(cw).pl(32).flex().items_center().flex_none().text_size(s.ts(12)).text_color(s.r.textMuted)
+      .cursor_pointer().hover((y) => y.text_color(s.r.text)).on_click((e, cx) => o.onArchiveMore?.(cx)).child(r.text);
     const fill = r.selected ? s.r.selectedBg : r.fresh ? alpha(s.t.accent, 14) : null;
-    let row = h_flex().id(`tb-row-${r.key}`).h(ROW_H).flex_none().w_full().border_b(1).border_color(s.r.divider).cursor_pointer()
+    let row = h_flex().id(`tb-row-${r.key}`).relative().h(ROW_H).flex_none().w_full().border_b(1).border_color(r.lastPinned ? s.r.inputBorder : s.r.divider).cursor_pointer()
       .when(Boolean(fill), (x) => x.bg(fill)).hover((x) => x.bg(r.selected ? s.r.selectedBg : s.r.rowHover))
       .on_click((e, cx) => o.onOpen(r.key, e, cx))
       .on_hover((on, cx) => o.onRowHot?.(r.key, on, cx))
       .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); o.onMenu?.(r.key, e, cx); });
+    if (r.pinned && r.needs?.live && !r.selected) row = row.child(pulse(s, 0)); // the v2.5 ring; a selected row rests it
     return row.children(cols.map((c, n) => {
       let el = cell(s, c, n === lastI).children(bodyCell(s, c, r, o));
       if (c.id === "title") el = el.pl(10 + r.depth * 18).px(0).pr(10);
@@ -226,7 +255,7 @@ export function table(s, tv, o) {
   const slotX = live?.kind === "move" && live.slot != null && mv.length ? (live.slot < mv.length ? mv[live.slot].x : mv.at(-1).x + mv.at(-1).width) : null;
   const carried = live?.kind === "move" ? cols.find((c) => c.id === live.id && c.movable) : null;
   const sized = live?.kind === "resize" ? cols.find((c) => c.id === live.id) : null;
-  const markH = Math.min(o.height - 1, HEAD_H + 1 + tv.rows.length * ROW_H);
+  const markH = Math.min(o.height - 1, HEAD_H + 1 + list.length * ROW_H);
   let content = v_flex().id("tb-content").relative().w(cw).h(Math.max(80, o.height - 1)).flex_none()
     // Always listening: a quick click can end before the render that follows its press (both handlers ignore a missing drag).
     .on_mouse_move((e, cx) => o.onDragMove(e, cx))
@@ -235,11 +264,11 @@ export function table(s, tv, o) {
     .when(live?.kind === "resize", (el) => el.cursor_col_resize())
     .child(head)
     // Up to 60 rows a plain scroll area (as the stacked board does); past that a virtual list of 36 px rows.
-    .child(tv.rows.length <= 60
-      ? v_flex().id("tb-body").w(cw).h(bodyH).overflow_y_scrollbar().children(tv.rows.map(rowEl))
+    .child(list.length <= 60
+      ? v_flex().id("tb-body").w(cw).h(bodyH).overflow_y_scrollbar().children(list.map(rowEl))
       : div().relative().w(cw).h(bodyH)
-      .child(v_virtual_list("tb-body", tv.rows.length, ROW_H, (n) => tv.rows[n].key,
-        (range) => Array.from({ length: range.end - range.start }, (_, k) => rowEl(tv.rows[range.start + k]))).size_full())
+      .child(v_virtual_list("tb-body", list.length, ROW_H, (n) => list[n].key,
+        (range) => Array.from({ length: range.end - range.start }, (_, k) => rowEl(list[range.start + k]))).size_full())
       .child(Scrollbar.vertical("tb-body").viewport_from_layout().absolute().inset_0()))
     .when(slotX != null, (el) => el.child(div().id("tb-drop").absolute().top(0).left(slotX - 1).w(2).h(markH).bg(s.t.accent)))
     .when(Boolean(carried), (el) => el.child(lifted(s, carried, live)))

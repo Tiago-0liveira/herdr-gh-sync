@@ -4,9 +4,9 @@ const at = (m) => new Date(Date.UTC(2026, 10, 19, 12, m)).toISOString();
 // HubIssue v3: no sync state, PRs or Project item id; links carry the numbers so an end outside the scope renders as #n.
 const issue = (n, title, Status, o = {}) => ({
   id: String(n), nodeId: `I_${n}`, number: n, version: 1,
-  fields: { title, body: "Body with **markdown**.", state: "OPEN", labels: [], assignees: [], Status, Worker: null, ...o.fields },
-  comments: o.comments ?? [], links: o.links ?? [], author: "tiago", createdAt: at(1), updatedAt: at(20), closedAt: null, statusChangedAt: at(25),
-  claim: o.claim ?? null, progress: null, needsYou: null,
+  fields: { title, body: "Body with **markdown**.", state: "OPEN", labels: [], assignees: [], Status, ...o.fields },
+  comments: o.comments ?? [], links: o.links ?? [], author: "tiago", createdAt: at(1), updatedAt: at(20), closedAt: null, statusChangedAt: o.statusChangedAt ?? at(25),
+  claim: o.claim ?? null, progress: null, needsYou: o.needsYou ?? null,
 });
 export const SAMPLE_META = {
   me: { name: "tiago", role: "admin", owner: "tiago" }, repo: "o/hgs-sandbox", project: { title: "hgs-sandbox", number: 5, url: "https://github.com/users/o/projects/5" },
@@ -19,7 +19,7 @@ export const SAMPLE_SYNC = { repo: "o/hgs-sandbox", project: "hgs-sandbox", last
   cycleIntervalS: 300, recent: [3, 3, 8, 3, 3, 4, 3].map((points, i) => ({ at: at(41 - 5 * i), durationMs: 900, points, pulled: 0 })) };
 const parentOf = (p, kid) => ({ kind: "parent", from: `I_${p}`, to: `I_${kid}`, fromNumber: p, toNumber: kid });
 export const SAMPLE_ISSUES = [
-  issue(108, "Fix the slug parser for unicode titles 🚀", "In progress", { fields: { labels: ["bug"], Worker: "mbp/claude-1", assignees: ["tiago"] }, claim: { worker: "mbp/claude-1", owner: "tiago", since: at(10), host: "sample", terminal: "t1" },
+  issue(108, "Fix the slug parser for unicode titles 🚀", "In progress", { fields: { labels: ["bug"], assignees: ["tiago"] }, claim: { worker: "mbp/claude-1", owner: "tiago", since: at(10), host: "sample", terminal: "t1" },
     // A held sub-issue (#12), one outside the scope (#43), and a blocker outside the scope (#41): the issue view draws #43 and #41 as numbers.
     links: [parentOf(108, 12), parentOf(108, 43), { kind: "blocked_by", from: "I_108", to: "I_41", fromNumber: 108, toNumber: 41 }],
     comments: [
@@ -29,7 +29,12 @@ export const SAMPLE_ISSUES = [
   issue(12, "Unassigned issues vanish from the board", "Ready", { links: [parentOf(108, 12), { kind: "blocked_by", from: "I_12", to: "I_13", fromNumber: 12, toNumber: 13 }] }),
   issue(13, "Grapheme-safe truncate", "In review", { fields: { body: "# Grapheme-safe truncate\n\nReported by @alex in #12; see the [docs](https://example.com).\n\n## Steps\n1. Call `truncate`\n2. Cut at 2\n\n**No** lone surrogates, *ever*. ~~Code units~~ graphemes.\n\n```ts\nconst seg = new Intl.Segmenter();\n```\n\n> Same bug class as #9.\n\n- [x] Failing test\n- [ ] Fix\n  - nested\n\n---\n\n| Input | Cut |\n|---|--:|\n| ok | 2 |\n\n![screenshot](https://example.com/a.png)\n\n<details>\n<summary>More</summary>\n\nhidden\n</details>" }, links: [{ kind: "blocked_by", from: "I_12", to: "I_13", fromNumber: 12, toNumber: 13 }] }),
   issue(3, "Document the read-only hub", "Backlog"),
-  issue(1, "Done thing", "Done"),
+  issue(1, "Done thing", "Done"), // entered Done on 19 Nov: Archive
+  issue(2, "Done today", "Done", { statusChangedAt: new Date().toISOString() }),
+  // Flagged by `hgs ask` with options: the compact Needs you card and row (its title has a "u" so the filtered shots keep it).
+  issue(7, "Pick the url slug style", "In progress", { needsYou: { at: at(30), by: "mbp", host: "sample", terminal: "t7" },
+    claim: { worker: "lead-7", owner: "tiago", since: at(10), host: "sample", terminal: "t7" },
+    comments: [{ id: 9, ghId: null, author: "lead-7", body: "Which slug style should urls use?\nkebab is the default.", createdAt: at(30), updatedAt: at(30), deleted: false, local: true, kind: "question", options: ["kebab", "snake", "camel"] }] }),
 ];
 // Enough rows that the check also builds the virtual list (over 60 rows).
 for (let n = 200; n < 262; n++) SAMPLE_ISSUES.push(issue(n, `Backlog item ${n}`, "Backlog", n % 3 ? {} : { fields: { labels: ["chore"] } }));

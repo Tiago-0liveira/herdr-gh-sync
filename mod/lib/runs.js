@@ -46,32 +46,15 @@ export function runView(issue, agent, owner) {
   return { text, label, index, total, round, segs: segments(index, total, tone), live, blocked, mine, tooltip, stopped };
 }
 
+/** My open issues whose claimed agent Herdr reports blocked (at a permission prompt): they sit in Needs you.
+ *  A closed issue never does, even if its agent still waits. */
 export function blockedIds(issues, agentFor, owner) {
   const out = new Set();
   for (const issue of issues) {
+    if (issue.fields?.state === "CLOSED") continue;
     if (issue.claim?.owner === owner && agentFor(issue)?.status === "blocked") out.add(issue.id);
   }
   return out;
-}
-
-export function needsYouFirst(sections, blocked, mode) {
-  if (!blocked || blocked.size === 0) return sections;
-  if (mode === "top") {
-    return sections.map((s) => {
-      const first = s.issues.filter((i) => blocked.has(i.id));
-      if (!first.length) return s;
-      return { ...s, issues: [...first, ...s.issues.filter((i) => !blocked.has(i.id))] };
-    });
-  }
-  const hit = [];
-  const rest = sections.map((s) => {
-    const mine = s.issues.filter((i) => blocked.has(i.id));
-    if (!mine.length) return s;
-    hit.push(...mine);
-    const issues = s.issues.filter((i) => !blocked.has(i.id));
-    return { ...s, issues, count: issues.length };
-  });
-  return [{ status: "Needs you", color: "RED", needsYou: true, count: hit.length, issues: hit }, ...rest];
 }
 
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);

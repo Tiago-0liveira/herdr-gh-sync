@@ -30,16 +30,11 @@ test("blockedIds ignores another person's blocked agent", () => {
   const mine = iss({ id: "1", number: 1 }), theirs = iss({ id: "2", number: 2, claim: { ...iss().claim, owner: "alex" } });
   expect([...R.blockedIds([mine, theirs], () => ({ status: "blocked" }), "tiago")]).toEqual(["1"]);
 });
-test("needsYouFirst section mode prepends a Needs you section and removes those issues below", () => {
-  const a = { id: "12" }, b = { id: "24" };
-  const out = R.needsYouFirst([{ status: "In progress", count: 2, issues: [b, a] }], new Set(["12"]), "section");
-  expect(out[0]).toMatchObject({ status: "Needs you", needsYou: true, count: 1 }); expect(out[1].issues).toEqual([b]); expect(out[1].count).toBe(1);
+test("blockedIds skips a closed issue: my claim, a blocked agent, but CLOSED", () => {
+  const closed = iss({ id: "1", number: 1, fields: { title: "x", Status: "In progress", state: "CLOSED" } });
+  expect([...R.blockedIds([closed, iss({ id: "2", number: 2 })], () => ({ status: "blocked" }), "tiago")]).toEqual(["2"]);
 });
-test("needsYouFirst top mode keeps sections and moves blocked first", () => {
-  const out = R.needsYouFirst([{ status: "In progress", count: 3, issues: [{ id: "1" }, { id: "12" }, { id: "2" }] }], new Set(["12"]), "top");
-  expect(out[0].issues.map((i) => i.id)).toEqual(["12", "1", "2"]);
-});
-test("needsYouFirst with nothing blocked returns the sections unchanged", () => { const s = [{ status: "Ready", count: 0, issues: [] }]; expect(R.needsYouFirst(s, new Set(), "section")).toEqual(s); });
+test("needsYouFirst is gone: Needs you is a column (placement.js)", () => { expect(R.needsYouFirst).toBeUndefined(); });
 test("reviewChips: live is reviewing, exit 0 done, exit 1 failed, the latest round wins", () => {
   const t = [{ address: "t20", name: "review-claude-31", state: "finished", exitCode: 1 }, { address: "t21", name: "review-claude-31-r2", state: "live" }, { address: "t22", name: "review-claude-310", state: "live" }];
   expect(R.reviewChips({ id: "31", number: 31 }, t)).toEqual([{ reviewer: "Claude", name: "review-claude-31-r2", round: 2, state: "reviewing", text: "● reviewing", address: "t21", live: true }]);

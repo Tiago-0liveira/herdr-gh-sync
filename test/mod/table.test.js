@@ -16,12 +16,14 @@ test("the epic is a top-level row with its number and an open chevron; its stori
   expect(keys(v).slice(at + 1, at + 5).sort()).toEqual(["2", "3", "4", "5"]);
 });
 
-test("deeper parents start folded; unfolding #2 shows #6–#9 under it, folding hides them again", () => {
+test("deeper parents start folded; unfolding #2 shows #6–#8 under it (#9 is in Archive), folding hides them again", () => {
   expect(row(view(), "2").chevron).toBe("closed");
   expect(keys(view())).not.toContain("6");
   const open = view({ folds: { 2: "open" } });
   expect(row(open, "2").chevron).toBe("open");
-  for (const k of ["6", "7", "8", "9"]) expect(row(open, k)).toMatchObject({ depth: 2 });
+  for (const k of ["6", "7", "8"]) expect(row(open, k)).toMatchObject({ depth: 2 });
+  expect(keys(open)).not.toContain("9"); // Done before today: Archive (folded), not the tree
+  expect(row(open, "2").progress).toMatchObject({ done: 1, total: 4 }); // the totals still count it
   const shut = view({ folds: { 2: "closed" } });
   for (const k of ["6", "7", "8", "9"]) expect(keys(shut)).not.toContain(k);
   const epicShut = view({ folds: { 1: "closed" } });
@@ -41,7 +43,7 @@ test("a sub-issue whose parent is filtered out shows at depth 0", () => {
 });
 
 test("closed issues keep their kind: completed or not planned (duplicates too)", () => {
-  const v = view();
+  const v = view({ archiveFolded: false });
   expect(row(v, "24").state).toBe("completed");
   expect(row(v, "26").state).toBe("not_planned");
   expect(row(v, "25").state).toBe("not_planned");
@@ -87,7 +89,7 @@ test("a parent loop in the data can't hang the table: each issue shows once", ()
   const a = { ...ISSUES[22], id: "A", nodeId: "NA", number: 100, links: [{ kind: "parent", from: "NA", to: "NB" }, { kind: "parent", from: "NB", to: "NA" }] };
   const b = { ...ISSUES[22], id: "B", nodeId: "NB", number: 101, links: a.links };
   const v = tableView([a, b], SANDBOX_META, { width: 1200, folds: { A: "open", B: "open" }, filters: {}, selected: null });
-  expect(v.rows.map((r) => r.key).sort()).toEqual(["A", "B"]);
+  expect(v.rows.filter((r) => r.kind === "issue").map((r) => r.key).sort()).toEqual(["A", "B"]);
 });
 
 import { commandAction } from "../../mod/lib/nav.js";
@@ -137,10 +139,11 @@ test("tableView sorts within status and per level", () => {
   const statusOf = (vv) => vv.rows.filter((r) => r.depth === 0).map((r) => r.status.name);
   expect(statusOf(v)).toEqual(statusOf(plain));
   // Done roots keep board order: the older update first, then the newer
-  const a = { ...ISSUES[22], id: "DA", nodeId: "NDA", number: 100, links: [], updatedAt: "2026-11-19T08:00:00Z", fields: { ...ISSUES[22].fields, Status: "Done" } };
-  const b = { ...ISSUES[22], id: "DB", nodeId: "NDB", number: 101, links: [], updatedAt: "2026-11-19T11:00:00Z", fields: { ...ISSUES[22].fields, Status: "Done" } };
+  const today = new Date().toISOString();
+  const a = { ...ISSUES[22], id: "DA", nodeId: "NDA", number: 100, links: [], updatedAt: "2026-11-19T08:00:00Z", statusChangedAt: today, fields: { ...ISSUES[22].fields, Status: "Done" } };
+  const b = { ...ISSUES[22], id: "DB", nodeId: "NDB", number: 101, links: [], updatedAt: "2026-11-19T11:00:00Z", statusChangedAt: today, fields: { ...ISSUES[22].fields, Status: "Done" } };
   const d = tableView([a, b], SANDBOX_META, { width: 1200, folds: {}, filters: {}, selected: null, sort: parseSort("updated:desc") });
-  expect(keys(d)).toEqual(["DA", "DB"]);
+  expect(keys(d)).toEqual(["DA", "DB", "§Archive"]);
 });
 
 test("sort column", () => {
@@ -156,7 +159,7 @@ test("a parent's Done and open children sort the same whatever the link order", 
   const { hubIssue, META } = await import("./fixtures.js");
   const { parseSort } = await import("../../mod/lib/sort.js");
   const link = (to) => ({ kind: "parent", from: "I_10", to: `I_${to}` });
-  const kid = (n, Status, title) => hubIssue(n, { fields: { Status, title }, links: [link(n)] });
+  const kid = (n, Status, title) => hubIssue(n, { fields: { Status, title }, links: [link(n)], statusChangedAt: new Date().toISOString() });
   const C = kid(11, "Done", "c"), A = kid(12, "Done", "a"), B = kid(13, "Ready", "b");
   const order = (kids) => {
     const parent = hubIssue(10, { links: kids.map((k) => link(k.number)) });
@@ -167,13 +170,15 @@ test("a parent's Done and open children sort the same whatever the link order", 
   expect(order([C, B, A])).toEqual(["13", "11", "12"]);
 });
 
-test("status order flips in the table only", () => {
+test("status order flips in the table only; Archive stays last", () => {
   const v = view({ layout: parseLayout({ ...DEFAULT_LAYOUT, statusDir: "desc" }) });
-  const st = v.rows.filter((r) => r.depth === 0).map((r) => r.status.name);
-  expect(st[0]).toBe("Done");
+  const st = v.rows.filter((r) => r.depth === 0 && r.kind === "issue").map((r) => r.status.name);
+  expect(st[0]).toBe("In progress");
   expect(st.at(-1)).toBe("Backlog");
+  expect(v.rows.at(-1)).toMatchObject({ kind: "archive", key: "§Archive" });
   expect(v.columns.find((c) => c.id === "status").sorted).toBe("desc");
   expect(view().rows.filter((r) => r.depth === 0)[0].status.name).toBe("Backlog");
+  expect(view().groups.map((g) => g.key)).toEqual(["Needs you", "Backlog", "Ready", "In progress", "In review", "Done", "Archive"]); // the groups never flip
 });
 
 test("the table takes its columns and content width from the layout", () => {
@@ -188,7 +193,7 @@ test("the table takes its columns and content width from the layout", () => {
 test("sorting by progress uses the table's own sub-issue counts", async () => {
   const { hubIssue, META } = await import("./fixtures.js");
   const link = (p, to) => ({ kind: "parent", from: `I_${p}`, to: `I_${to}` });
-  const kid = (n, p, Status) => hubIssue(n, { fields: { Status }, links: [link(p, n)] });
+  const kid = (n, p, Status) => hubIssue(n, { fields: { Status }, links: [link(p, n)], statusChangedAt: new Date().toISOString() });
   const P = (n, kids) => hubIssue(n, { links: kids.map((k) => link(n, k)) });
   const all = [P(10, [11, 12]), kid(11, 10, "Done"), kid(12, 10, "Ready"), P(20, [21]), kid(21, 20, "Done"), hubIssue(30)];
   const roots = (s) => tableView(all, META, { width: 1200, sort: parseSort(s) }).rows.filter((r) => r.depth === 0).map((r) => r.key);
@@ -209,12 +214,73 @@ test("tableView rows carry agent and startable", () => {
   expect(tableView(issues, SANDBOX_META, { width: 1200 }).rows[0].agent).toBeNull();
 });
 
-test("first puts the given ids at the top of their Status group and leaves other groups alone", () => {
-  const base = keys(view());
-  const v = view({ first: new Set(["29", "22"]) });
-  expect(keys(v).slice(0, 8)).toEqual(["29", "21", "23", "27", "28", "30", "31", "32"]);
-  expect(keys(v).slice(8, 10)).toEqual(["22", "20"]);
-  expect(keys(v).slice(10)).toEqual(base.slice(10));
+test("groups by column: Needs you rows pinned first, flat; then the Status groups; Archive last", () => {
+  const flagged = ISSUES.map((i) => (i.id === "2" ? { ...i, needsYou: { at: "2026-11-19T10:00:00Z", by: "mbp", host: null, terminal: null } } : i));
+  const v = tableView(flagged, SANDBOX_META, { width: 1200, blocked: new Set(["29"]), needsOf: (i) => ({ pill: i.id === "2" ? "Question · 4m" : "Permission" }) });
+  expect(v.groups.map((g) => g.key)).toEqual(["Needs you", "Backlog", "Ready", "In progress", "In review", "Done", "Archive"]);
+  expect(v.groups.find((g) => g.key === "Needs you").count).toBe(2);
+  expect(v.groups.find((g) => g.key === "Archive").count).toBe(5);
+  expect(keys(v).slice(0, 2)).toEqual(["2", "29"]); // the column's order: the longest waiting first, then blocked ones
+  expect(v.rows[0]).toMatchObject({ group: "Needs you", pinned: true, depth: 0, chevron: null, number: 2, needs: { pill: "Question · 4m" } });
+  expect(v.rows[0].progress.total).toBe(4); // its Sub-issues cell keeps the totals
+  expect(v.rows[1]).toMatchObject({ pinned: true, lastPinned: true });
+  expect(keys(v).filter((k) => k === "2")).toHaveLength(1); // not also under #1
+  const order = v.groups.map((g) => g.key);
+  const at = v.rows.filter((r) => r.depth === 0).map((r) => order.indexOf(r.group));
+  expect(at).toEqual([...at].sort((a, b) => a - b));
+});
+
+test("pinned rows stay first under any sort", () => {
+  const v = view({ blocked: new Set(["32"]), sort: parseSort("title:asc") });
+  expect(v.rows[0]).toMatchObject({ key: "32", pinned: true });
+});
+
+test("Archive is the last row, folded by default; unfolded it lists its rows flat, 10 at a time", () => {
+  const v = view();
+  expect(v.rows.at(-1)).toEqual({ kind: "archive", key: "§Archive", group: "Archive", count: 5, chevron: "closed", parentKey: null });
+  for (const k of ["9", "18", "24", "25", "26"]) expect(keys(v)).not.toContain(k);
+  const open = view({ archiveFolded: false });
+  const at = keys(open).indexOf("§Archive");
+  expect(open.rows[at].chevron).toBe("open");
+  expect(keys(open).slice(at + 1).sort()).toEqual(["18", "24", "25", "26", "9"]);
+  for (const r of open.rows.slice(at + 1)) expect(r).toMatchObject({ group: "Archive", depth: 0, chevron: null, archived: true });
+  const many = Array.from({ length: 13 }, (_, k) => hubIssue(k + 1, { fields: { Status: "Done" } }));
+  const m = tableView(many, SANDBOX_META, { width: 1200, archiveFolded: false });
+  expect(m.rows.filter((r) => r.archived)).toHaveLength(10);
+  expect(m.archiveMore).toBe("Show 3 more");
+  expect(tableView(many, SANDBOX_META, { width: 1200, archiveFolded: false, archiveShown: 20 }).archiveMore).toBeNull();
+});
+
+test("Done rows say when they were done; archived rows the date", () => {
+  const at = new Date(2026, 10, 27, 11, 40).toISOString();
+  const now = new Date(2026, 10, 27, 12, 0).getTime();
+  const old = new Date(2026, 10, 26, 9, 0).toISOString();
+  const v = tableView([hubIssue(1, { fields: { Status: "Done" }, statusChangedAt: at }), hubIssue(2, { fields: { Status: "Done" }, statusChangedAt: old })], SANDBOX_META, { width: 1200, now, archiveFolded: false });
+  expect(row(v, "1")).toMatchObject({ group: "Done", doneText: "done today 11:40" });
+  expect(row(v, "2")).toMatchObject({ group: "Archive", doneText: "done 26 Nov" });
+});
+
+test("a sub-issue whose parent isn't held shows at the top level and says whose sub-issue it is", () => {
+  const kid = hubIssue(5, { links: [{ kind: "parent", from: "I_3", to: "I_5", fromNumber: 3, toNumber: 5 }] });
+  const v = tableView([kid], SANDBOX_META, { width: 1200 });
+  expect(row(v, "5")).toMatchObject({ depth: 0, number: 5, subOf: "#3" });
+  expect(row(view(), "1").subOf).toBeNull();
+  const inNeeds = ISSUES.map((i) => (i.id === "1" ? { ...i, needsYou: { at: "2026-11-19T10:00:00Z", by: "mbp", host: null, terminal: null } } : i));
+  expect(row(tableView(inNeeds, SANDBOX_META, { width: 1200 }), "2")).toMatchObject({ depth: 0, subOf: "#1" }); // its parent sits in Needs you
+});
+
+test("Labels is a default column from 1240, with up to two pills then +n", () => {
+  const ids = (w) => view({ width: w }).columns.map((c) => c.id);
+  expect(ids(1300)).toContain("labels");
+  expect(view({ width: 1300 }).columns.find((c) => c.id === "labels")).toMatchObject({ label: "Labels", width: 200 });
+  expect(ids(1239)).not.toContain("labels");
+  const r = row(tableView([hubIssue(1, { fields: { labels: ["bug", "ui", "docs"] } })], SANDBOX_META, { width: 1300 }), "1");
+  expect(r.labels).toEqual({ items: ["bug", "ui"], more: 1 });
+});
+
+test("rows name the claim's worker only; a stale Worker field is ignored", () => {
+  const r = row(tableView([hubIssue(1, { fields: { Worker: "stale" } })], SANDBOX_META, { width: 1200 }), "1");
+  expect(r.worker).toBeNull();
 });
 
 test("rows carry local and agents, and no PR cell", async () => {
@@ -240,7 +306,7 @@ test("orders by local through the table", async () => {
   const list = [hubIssue(1), hubIssue(2), hubIssue(3)];
   const loc = { 1: { files: 0, ahead: 1 }, 2: { files: 5, ahead: 0 }, 3: null };
   const v = tableView(list, META, { width: 1400, sort: parseSort("local:desc"), localOf: (i) => loc[i.id] });
-  expect(v.rows.map((r) => r.key)).toEqual(["2", "1", "3"]);
+  expect(v.rows.map((r) => r.key)).toEqual(["2", "1", "3", "§Archive"]);
 });
 
 test("the compact Agent cell's bar fits its 88 px with the count", async () => {

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { bannerView, cardView, filterBarHeight, headerView, issueView, rowView, sectionView } from "../../mod/lib/view.js";
+import { bannerView, cardView, filterBarHeight, headerView, issueView, needsView, rowView, sectionView } from "../../mod/lib/view.js";
 import { hubIssue } from "./fixtures.js";
 
 const NOW = Date.parse("2026-11-19T12:43:00Z");
@@ -35,7 +35,7 @@ test("the worker chip carries the live Herdr state when the claim matched an age
 
 test("a 300-character emoji title keeps the id", () => {
   const title = "🚀".repeat(100) + "漢字".repeat(50) + "x".repeat(100);
-  const i = hubIssue(7, { fields: { title, labels: ["a-very-long-label-name", "another-long-label", "third"], Worker: "mbp/claude-1" } });
+  const i = hubIssue(7, { fields: { title, labels: ["a-very-long-label-name", "another-long-label", "third"] }, claim: { worker: "mbp/claude-1", owner: "tiago", since: "2026-11-19T12:00:00Z", host: null, terminal: null } });
   for (const [bp, width] of [["narrow", 200], ["default", 300], ["wide", 460]]) {
     const r = rowView(i, ctx({ bp, width }));
     expect(r.title).toBe(title); // the title is the only part that truncates, in the UI
@@ -80,19 +80,27 @@ test("card view: meta row, title, bottom row", () => {
   expect(keys(c.bottom)).toEqual(["avatar", "worker", "progress", "label"]);
 });
 
-const section = (status, count) => ({ status, color: "ORANGE", count, issues: [] });
+const section = (status, count, o = {}) => ({ key: status, status, label: status, color: o.local ? null : "ORANGE", local: !!o.local, count, issues: [] });
 
-test("folded Done shows +3 after three moved in; unfolded shows no badge", () => {
-  expect(sectionView(section("Done", 11), { folded: true, doneBadge: 3 })).toMatchObject({ label: "Done", count: 11, badge: "+3", note: "11 done · show" });
-  expect(sectionView(section("Done", 11), { folded: false, doneBadge: 3 }).badge).toBeNull();
-  expect(sectionView(section("Done", 11), { folded: true, doneBadge: 0 }).badge).toBeNull();
-  expect(sectionView(section("Ready", 2), { folded: true, doneBadge: 3 }).badge).toBeNull();
+test("the Needs you section: never folds, the local tag, and at 0 one quiet line saying nothing waits", () => {
+  const live = sectionView(section("Needs you", 2, { local: true }), { folded: true });
+  expect(live).toMatchObject({ key: "Needs you", label: "Needs you", mark: "needsYou", tag: true, foldable: false, folded: false, hollow: false, note: null, empty: null });
+  const none = sectionView(section("Needs you", 0, { local: true }), { folded: false });
+  expect(none).toMatchObject({ hollow: true, note: "nothing waiting", empty: null, folded: false });
+});
+
+test("Done says today; Archive has its mark, folds, and a Status section counts what sits in Needs you", () => {
+  expect(sectionView(section("Done", 3), { folded: false })).toMatchObject({ mark: "status", note: "today", foldable: true });
+  expect(sectionView(section("Done", 0), { folded: false }).empty).toBe("Nothing finished today");
+  expect(sectionView(section("Archive", 23, { local: true }), { folded: true })).toMatchObject({ mark: "archive", folded: true, tag: false, foldable: true });
+  expect(sectionView(section("Archive", 23, { local: true }), { folded: false }).tag).toBe(true);
+  expect(sectionView(section("Ready", 4), { folded: false, inNeeds: 2 }).note).toBe("+2 in Needs you");
+  expect(sectionView(section("Ready", 4), { folded: false }).note).toBeNull();
 });
 
 test("an empty unfolded section says 'No issues'", () => {
   expect(sectionView(section("Ready", 0), { folded: false }).empty).toBe("No issues");
   expect(sectionView(section("Ready", 0), { folded: true }).empty).toBeNull();
-  expect(sectionView(section(null, 1), { folded: false }).label).toBe("No Status");
 });
 
 const SYNC = { lastCycle: null, nextCycleAt: null, paused: null, running: false };
@@ -113,7 +121,7 @@ test("banners drop to one line under 420 px", () => {
 test("the paused banner says why on line 2", () => {
   const since = "2026-11-19T12:20:00";
   const b = bannerView({ ...SYNC, paused: { since, reason: "budget", banner: "" } }, "live", 900)[0];
-  expect(b.line1).toBe("GitHub reads paused since 12:20");
+  expect(b.line1).toBe("GitHub fetch paused since 12:20");
   expect(b.line2).toBe("GitHub budget is low; the board shows what it had at 12:20. Needs you and local notes still work.");
   expect(bannerView({ ...SYNC, paused: { since, reason: "unreachable", banner: "" } }, "live", 900)[0].line2).toBe("GitHub isn't answering. The board shows what it had at 12:20. Needs you and local notes still work.");
 });
@@ -184,18 +192,40 @@ test("parseConfig reads { hubUrl, token } and nothing else", () => {
 
 import { columnView } from "../../mod/lib/view.js";
 
-test("a Done column shows its newest 5 and 'Show N more'; other columns show all", () => {
-  const issues = [1, 2, 3, 4, 5, 6, 7].map((n) => hubIssue(n, { fields: { Status: "Done" }, statusChangedAt: `2026-11-19T10:0${n}:00Z` }));
-  const c = columnView({ status: "Done", color: "ORANGE", count: 7, issues }, { expanded: false });
-  expect(c.issues.map((i) => i.id)).toEqual(["7", "6", "5", "4", "3"]);
-  expect(c.more).toBe("Show 2 more");
-  expect(columnView({ status: "Done", color: "ORANGE", count: 7, issues }, { expanded: true }).issues).toHaveLength(7);
-  const r = columnView({ status: "Ready", color: "BLUE", count: 7, issues }, { expanded: false });
+const col = (key, issues, o = {}) => ({ key, status: key, label: key, color: o.local ? null : "BLUE", local: !!o.local, count: issues.length, issues });
+const many = (n, Status) => Array.from({ length: n }, (_, k) => hubIssue(k + 1, { fields: { Status } }));
+
+test("Done shows all of today's with 'today' and the way to Archive; other columns show all", () => {
+  const done = columnView(col("Done", many(7, "Done")), { archiveCount: 23 });
+  expect(done.issues).toHaveLength(7);
+  expect(done).toMatchObject({ more: null, today: true, earlier: "23 earlier in Archive ›" });
+  expect(columnView(col("Done", []), {})).toMatchObject({ empty: "Nothing finished today", earlier: null });
+  const r = columnView(col("Ready", many(7, "Ready")), {});
   expect(r.issues).toHaveLength(7);
   expect(r.more).toBeNull();
-  const empty = columnView({ status: "Ready", color: "BLUE", count: 0, issues: [] }, {});
+  const empty = columnView(col("Ready", []), {});
   expect(empty.empty).toBe("No issues");
   expect(Object.keys(empty)).not.toContain("newLabel"); // no "+ New" in a column
+});
+
+test("Needs you folds itself at 0 and can't be folded by hand", () => {
+  expect(columnView(col("Needs you", [], { local: true }), { folded: false })).toMatchObject({ mark: "needsYou", folded: true, hollow: true, foldedText: "Nothing waiting", tag: true, foldable: false });
+  expect(columnView(col("Needs you", many(1, "Ready"), { local: true }), { folded: true })).toMatchObject({ folded: false, hollow: false });
+});
+
+test("Archive: folded by default with Show; unfolded 10 at a time", () => {
+  const a = col("Archive", many(23, "Done"), { local: true });
+  expect(columnView(a, { folded: true })).toMatchObject({ mark: "archive", folded: true, foldedText: "Show", tag: false, foldable: true });
+  const open = columnView(a, { folded: false });
+  expect(open.issues).toHaveLength(10);
+  expect(open).toMatchObject({ more: "Show 13 more", tag: true });
+  expect(columnView(a, { folded: false, shown: 20 }).more).toBe("Show 3 more");
+  expect(columnView(a, { folded: false, shown: 30 }).more).toBeNull();
+});
+
+test("a Status column says how many of its issues sit in Needs you", () => {
+  expect(columnView(col("Ready", many(2, "Ready")), { inNeeds: 2 }).needsLine).toBe("2 in Needs you");
+  expect(columnView(col("Ready", many(2, "Ready")), {}).needsLine).toBeNull();
 });
 
 import { activeFilters, filterChips, filterGroups, isEmptyResult, setFilter } from "../../mod/lib/view.js";
@@ -214,7 +244,8 @@ test("filter chips name each active filter", () => {
 });
 
 test("filter groups: people + Unassigned, labels, agents + Any agent", () => {
-  const g = filterGroups(META, [hubIssue(1, { fields: { Worker: "mbp/claude-1" } }), hubIssue(2, { fields: { Worker: "mbp/claude-1" } }), hubIssue(3, { fields: { Worker: "vps/codex" } })], { label: "bug" });
+  const cl = (worker) => ({ worker, owner: "tiago", since: "2026-11-19T12:00:00Z", host: null, terminal: null });
+  const g = filterGroups(META, [hubIssue(1, { claim: cl("mbp/claude-1") }), hubIssue(2, { claim: cl("mbp/claude-1") }), hubIssue(3, { claim: cl("vps/codex"), fields: { Worker: "stale" } })], { label: "bug" });
   expect(g.map((x) => x.key)).toEqual(["assignee", "label", "worker"]);
   expect(g[0].options).toEqual([{ value: "tiago", text: "@tiago" }, { value: "alex", text: "@alex" }, { value: "none", text: "Unassigned" }]);
   expect(g[1].options.find((o) => o.value === "bug").on).toBe(true);
@@ -281,16 +312,12 @@ test("a card's id is the issue's key too", () => {
 
 import { parseSort, BOARD_SORT } from "../../mod/lib/sort.js";
 
-test("columnView Done ignores sort", () => {
-  const issues = [1, 2, 3, 4, 5, 6, 7].map((n) => hubIssue(n, { fields: { Status: "Done", title: n % 2 ? "b" : "a" }, statusChangedAt: `2026-11-19T10:0${n}:00Z` }));
-  const done = { status: "Done", color: "ORANGE", count: 7, issues };
+test("columnView Done says it keeps newest finished under a sort", () => {
+  const done = { key: "Done", status: "Done", color: "ORANGE", count: 0, issues: [] };
   const sort = parseSort("title:asc");
-  const c = columnView(done, { sort });
-  expect(c.issues.map((i) => i.id)).toEqual(["7", "6", "5", "4", "3"]);
-  expect(c.more).toBe("Show 2 more");
-  expect(c.keep).toBe("newest finished");
+  expect(columnView(done, { sort }).keep).toBe("newest finished");
   expect(columnView(done, { sort: BOARD_SORT }).keep).toBeNull();
-  expect(columnView({ status: "Ready", color: "BLUE", count: 0, issues: [] }, { sort }).keep).toBeNull();
+  expect(columnView({ key: "Ready", status: "Ready", color: "BLUE", count: 0, issues: [] }, { sort }).keep).toBeNull();
 });
 
 test("cardView labels the age by the time sort", () => {
@@ -330,7 +357,7 @@ test("rowView for a blocked run is needsYou", () => {
   expect(rv.needsYou).toBe(true); expect(rv.run.blocked).toBe(true);
 });
 test("rowView shows starting… before the claim arrives", () => {
-  const i = hubIssue(7, { fields: { Status: "Ready", Worker: "tiago/lead-7" } });
+  const i = hubIssue(7, { fields: { Status: "Ready" } });
   const rv = rowView(i, ctx({ width: 368, starting: "starting…", run: null }));
   expect(rv.line2.find((p) => p.key === "step").text).toBe("starting…"); expect(rv.run).toBeNull(); expect(rv.needsYou).toBe(false);
 });
@@ -348,11 +375,56 @@ test("cardView adds a progress line and review chips", () => {
   expect(cardView(hubIssue(3), ctx({ bp: "board" }))).toMatchObject({ progress: null, reviews: [], needsYou: false });
 });
 
-test("filterBarHeight: the Needs you first row adds 34 only while someone needs you", () => {
-  expect(filterBarHeight(500, 0)).toBe(72);
-  expect(filterBarHeight(500, 1)).toBe(106);
-  expect(filterBarHeight(340, 0)).toBe(102);
-  expect(filterBarHeight(340, 2)).toBe(136);
+test("filterBarHeight: search + the buttons, with no Needs you first row (the toggle is gone)", () => {
+  expect(filterBarHeight(500)).toBe(72);
+  expect(filterBarHeight(340)).toBe(102);
+});
+
+// The compact Needs you card and row (pane-design v3): the kind pill, the first line, "N options"; no reply box.
+const FLAG = { at: "2026-11-19T12:39:00Z", by: "mbp", host: "mac", terminal: "t3" };
+const asked = (o = {}) => hubIssue(12, { fields: { Status: "In progress" }, needsYou: FLAG, claim: { worker: "lead-12", owner: "tiago", since: "2026-11-19T12:00:00Z", host: "mac", terminal: "t3" },
+  comments: [{ id: 1, ghId: null, author: "lead-12", body: "Old question", createdAt: "2026-11-19T12:00:00Z", updatedAt: "2026-11-19T12:00:00Z", deleted: false, local: true, kind: "question", options: null },
+    { id: 2, ghId: null, author: "lead-12", body: "Which slug style?\nMore detail here", createdAt: "2026-11-19T12:39:00Z", updatedAt: "2026-11-19T12:39:00Z", deleted: false, local: true, kind: "question", options: ["kebab", "snake", "camel"] }], ...o });
+
+test("needsView: a question has its pill with the wait, the newest question's first line and its options", () => {
+  expect(needsView(asked(), { blocked: new Set(), now: NOW })).toEqual({ kind: "question", pill: "Question · 4m", live: true, line: "Which slug style?", options: "3 options" });
+  const one = asked({ comments: [{ ...asked().comments[1], options: ["yes"] }] });
+  expect(needsView(one, { blocked: new Set(), now: NOW }).options).toBe("1 option");
+  expect(needsView(asked({ comments: [] }), { blocked: new Set(), now: NOW })).toMatchObject({ line: "", options: null });
+});
+
+test("needsView: a blocked agent without a flag waits for permission; a gone asker is not live", () => {
+  const blocked = hubIssue(13, { claim: { worker: "lead-13", owner: "tiago", since: "2026-11-19T12:00:00Z", host: "mac", terminal: "t4" } });
+  expect(needsView(blocked, { blocked: new Set(["13"]), now: NOW })).toEqual({ kind: "permission", pill: "Permission", tip: "Waiting for permission", live: true, line: "lead-13 stopped at a permission prompt", options: null });
+  expect(needsView(asked(), { blocked: new Set(), now: NOW, gone: true })).toMatchObject({ kind: "gone", pill: "Agent gone", live: false, line: "Which slug style?" });
+  expect(needsView(hubIssue(14), { blocked: new Set(), now: NOW })).toBeNull();
+});
+
+test("a Needs you card: meta id · Status, the pill, the first line and options; it pulses while live", () => {
+  const cv = cardView(asked(), ctx({ bp: "board", column: "Needs you", needs: needsView(asked(), { blocked: new Set(), now: NOW }), statusColor: "YELLOW" }));
+  expect(cv.needs).toMatchObject({ pill: "Question · 4m", line: "Which slug style?", options: "3 options" });
+  expect(cv.meta).toEqual([{ key: "id", text: "#12" }, { key: "status", text: "In progress", color: "YELLOW" }]);
+  expect(cv.needsYou).toBe(true);
+  const gone = cardView(asked(), ctx({ bp: "board", column: "Needs you", needs: needsView(asked(), { blocked: new Set(), now: NOW, gone: true }) }));
+  expect(gone.needsYou).toBe(false);
+  for (const k of ["reply", "buttons", "optionsList"]) expect(Object.keys(cv)).not.toContain(k);
+});
+
+test("a Needs you row is three lines: title + pill, id · worker · Status, the first line + options", () => {
+  const rv = rowView(asked(), ctx({ width: 368, column: "Needs you", needs: needsView(asked(), { blocked: new Set(), now: NOW }), statusColor: "YELLOW" }));
+  expect(rv.lines).toBe(3);
+  expect(rv.needs).toMatchObject({ pill: "Question · 4m", line: "Which slug style?", options: "3 options" });
+  expect(rv.status).toEqual({ text: "In progress", color: "YELLOW" });
+  expect(rv.needsYou).toBe(true);
+});
+
+test("Done and Archive cards and rows: the closed glyph, and the time or the date for the age", () => {
+  const at = new Date(2026, 10, 26, 11, 40).toISOString();
+  const i = hubIssue(5, { fields: { Status: "Done", state: "CLOSED" }, statusChangedAt: at });
+  expect(cardView(i, ctx({ bp: "board", column: "Done" }))).toMatchObject({ closedGlyph: true, meta: [{ key: "id", text: "#5" }, { key: "age", text: "11:40" }] });
+  expect(cardView(i, ctx({ bp: "board", column: "Archive" })).meta[1]).toEqual({ key: "age", text: "26 Nov" });
+  expect(rowView(i, ctx({ bp: "wide", width: 600, column: "Archive" }))).toMatchObject({ closedGlyph: true, age: "26 Nov" });
+  expect(cardView(hubIssue(6), ctx({ bp: "board" })).closedGlyph).toBe(false);
 });
 
 // Start on hover (20 Nov): a ▶ shows on a Ready, unclaimed row or card while it is hovered or selected.

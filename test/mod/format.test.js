@@ -35,11 +35,11 @@ const sync = (o = {}) => ({
   nextCycleAt: at(12, 46), ...o,
 });
 
-test("cycleStrip per breakpoint: the last cycle and the next, nothing about waiting changes or errors", () => {
+test("cycleStrip per breakpoint: when it was fetched and the next fetch, nothing about waiting changes or errors", () => {
   expect(cycleStrip(sync(), "narrow", NOW)).toBe("next 3m");
-  expect(cycleStrip(sync(), "default", NOW)).toBe("Cycle 12:41 · next 3m");
-  expect(cycleStrip(sync(), "wide", NOW)).toBe("Last cycle 12:41 · next 12:46 (in 3m)");
-  expect(cycleStrip(sync(), "board", NOW)).toBe("Last cycle 12:41 · next 12:46 (in 3m)");
+  expect(cycleStrip(sync(), "default", NOW)).toBe("Fetched 12:41 · next 3m");
+  expect(cycleStrip(sync(), "wide", NOW)).toBe("Fetched 12:41 · next 3m");
+  expect(cycleStrip(sync(), "board", NOW)).toBe("Fetched 12:41 · next 12:46 (in 3m)");
   // A hub still sending the old fields never brings them back.
   for (const bp of ["narrow", "default", "wide", "board"]) {
     const t = cycleStrip(sync({ queueLength: 3, errors: [{}, {}] }), bp, NOW);
@@ -49,12 +49,13 @@ test("cycleStrip per breakpoint: the last cycle and the next, nothing about wait
 });
 
 test("cycleStrip before the first cycle and while one runs", () => {
-  expect(cycleStrip(sync({ lastCycle: null, nextCycleAt: null }), "default", NOW)).toBe("No cycle yet");
-  expect(cycleStrip(sync({ running: true }), "default", NOW)).toBe("Cycle 12:41 · cycle running");
+  expect(cycleStrip(sync({ lastCycle: null, nextCycleAt: null }), "default", NOW)).toBe("No fetch yet");
+  expect(cycleStrip(sync({ running: true }), "default", NOW)).toBe("Fetching… · last 12:41");
+  expect(cycleStrip(sync({ running: true, lastCycle: null }), "default", NOW)).toBe("Fetching…");
 });
 
 test("pausedBanner is the exact copy", () => {
-  expect(pausedBanner({ paused: { since: "2026-11-19T12:31:00" } })).toBe("GitHub reads paused since 12:31");
+  expect(pausedBanner({ paused: { since: "2026-11-19T12:31:00" } })).toBe("GitHub fetch paused since 12:31");
 });
 
 test("the sync-state copy is gone", () => {

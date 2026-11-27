@@ -36,9 +36,18 @@ test("the board copy at the author's 1386 device px / zoom 1.4 = 990 logical px 
   expect(columns(w, 4).scroll).toBe(false);
 });
 
+test("folded columns take 96 px each and their gaps; the unfolded ones share the rest", () => {
+  const c = columns(1500, 5, { folded: 2 }); // 7 columns, 2 of them folded
+  const inner = 1500 - 16 - 8 * 6 - 96 * 2;
+  expect(c.scroll).toBe(false);
+  expect(c.widths.reduce((n, w) => n + w, 0)).toBe(inner);
+  expect(columns(1000, 5, { folded: 2 })).toMatchObject({ width: 220, scroll: true });
+  expect(columns(1200, 5)).toEqual(columns(1200, 5, { folded: 0 }));
+});
+
 const parts = [
-  { key: "id", w: 34 }, { key: "worker", w: 90 }, { key: "priority", w: 18 }, { key: "progress", w: 40 },
-  { key: "size", w: 22 }, { key: "age", w: 20 }, { key: "parent", w: 90 }, { key: "labels", w: 80 },
+  { key: "id", w: 34 }, { key: "worker", w: 90 }, { key: "progress", w: 40 },
+  { key: "age", w: 20 }, { key: "parent", w: 90 }, { key: "labels", w: 80 },
 ];
 const total = (ps) => ps.reduce((n, p) => n + p.w, 0) + 6 * (ps.length - 1);
 
@@ -58,17 +67,15 @@ test("labels drop first and the id never drops", () => {
   expect(tiny.dropped).toEqual(DROP_ORDER.filter((k) => parts.some((p) => p.key === k)));
 });
 
-test("the drop order is review, labels, parent, age, size, progress, priority, worker (or the agent stack in its place), step, avatar", () => {
-  expect(DROP_ORDER).toEqual(["review", "labels", "parent", "age", "size", "progress", "priority", "worker", "agents", "step", "avatar"]);
-  const r = fitRow("default", parts, total(parts) - 229);
-  expect(r.dropped).toEqual(["labels", "parent", "age", "size"]);
+test("the drop order is review, labels, parent, age, progress, worker (or the agent stack in its place), step, avatar", () => {
+  expect(DROP_ORDER).toEqual(["review", "labels", "parent", "age", "progress", "worker", "agents", "step", "avatar"]);
+  const r = fitRow("default", parts, total(parts) - 200);
+  expect(r.dropped).toEqual(["labels", "parent", "age"]);
 });
 
-test("P0 survives when priority drops", () => {
-  const p0 = parts.map((p) => (p.key === "priority" ? { ...p, p0: true } : p));
-  const r = fitRow("default", p0, 0);
-  expect(r.shown).toContain("priority");
-  expect(r.dropped).not.toContain("priority");
+test("priority and Size are gone: a part carrying them has no special keep rule", () => {
+  expect(DROP_ORDER).not.toContain("priority");
+  expect(DROP_ORDER).not.toContain("size");
 });
 
 test("a dropped Worker chip becomes a dot", () => {

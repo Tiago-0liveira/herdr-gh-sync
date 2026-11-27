@@ -5,7 +5,7 @@ import { DEFAULT_REVIEW_PROMPT, DEFAULT_START_PROMPT, parseLaunch } from "./runs
 
 export const PREFS_KEY = "herdr-gh-sync.prefs";
 const BADGE = [["needsYou", "Needs you"], ["myOpen", "My open"], ["nothing", "Nothing"]];
-const DEFAULTS = { foldDone: true, highlight: true, badge: "needsYou", needsFirst: true, sidebarProgress: true, fetchBase: true };
+const DEFAULTS = { foldArchive: true, highlight: true, badge: "needsYou", sidebarProgress: true, fetchBase: true };
 /** The hub pauses GitHub sync below 10 % remaining (src/sync/cycle.ts BUDGET_FLOOR). */
 const PAUSE_AT = 0.9;
 const SPARK_MAX = 26, SPARK_N = 12;
@@ -18,10 +18,9 @@ const plural = (k, one, many) => `${k} ${k === 1 ? one : many}`;
 export function parsePrefs(raw) {
   const r = raw && typeof raw === "object" ? raw : {};
   return {
-    foldDone: typeof r.foldDone === "boolean" ? r.foldDone : DEFAULTS.foldDone,
+    foldArchive: typeof r.foldArchive === "boolean" ? r.foldArchive : DEFAULTS.foldArchive,
     highlight: typeof r.highlight === "boolean" ? r.highlight : DEFAULTS.highlight,
     badge: BADGE.some(([v]) => v === r.badge) ? r.badge : DEFAULTS.badge,
-    needsFirst: typeof r.needsFirst === "boolean" ? r.needsFirst : DEFAULTS.needsFirst,
     sidebarProgress: typeof r.sidebarProgress === "boolean" ? r.sidebarProgress : DEFAULTS.sidebarProgress,
     fetchBase: typeof r.fetchBase === "boolean" ? r.fetchBase : DEFAULTS.fetchBase,
   };
@@ -123,7 +122,7 @@ export function settingsModel(ctx) {
   };
   const prefs = parsePrefs(ctx.prefs);
   const pane = {
-    switches: [{ key: "foldDone", text: "Fold Done by default", on: prefs.foldDone }, { key: "highlight", text: "Highlight live changes", on: prefs.highlight }, { key: "sidebarProgress", text: "Show issue progress in Herdr's Agents sidebar", on: prefs.sidebarProgress }, { key: "fetchBase", text: "Fetch the base branch every 5 minutes", on: prefs.fetchBase }],
+    switches: [{ key: "foldArchive", text: "Fold Archive by default", on: prefs.foldArchive }, { key: "highlight", text: "Highlight live changes", on: prefs.highlight }, { key: "sidebarProgress", text: "Show issue progress in Herdr's Agents sidebar", on: prefs.sidebarProgress }, { key: "fetchBase", text: "Fetch the base branch every 5 minutes", on: prefs.fetchBase }],
     badge: { text: "Issues button shows", options: BADGE.map(([value, text]) => ({ value, text, on: prefs.badge === value })) },
     filters: (ctx.chips ?? []).map((c) => c.text).join(" · ") || "none",
   };

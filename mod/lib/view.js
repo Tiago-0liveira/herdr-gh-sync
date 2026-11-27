@@ -4,7 +4,8 @@ import { BOARD_SORT } from "./sort.js";
 import { fitRow } from "./layout.js";
 import { settingsModel } from "./settings.js";
 import { agentStack, stackTooltip } from "./issue-agents.js";
-import { ago, clock, issueId, pausedBanner, short } from "./format.js";
+import { ago, clock, dayMonth, issueId, pausedBanner, short } from "./format.js";
+import { NEEDS_YOU, ARCHIVE, DONE } from "./placement.js";
 
 /** Rough text width at a size: wide (CJK, emoji) characters count double. */
 export function textW(s, px = 11) {
@@ -14,8 +15,33 @@ export function textW(s, px = 11) {
 }
 
 const initials = (login) => (login ? login.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase() : null);
-const workerOf = (i) => i.claim?.worker ?? i.fields.Worker ?? null;
+const workerOf = (i) => i.claim?.worker ?? null; // the claim names the agent; the hub reads no Worker field
 const ageOf = (i, now) => short(i.statusChangedAt ?? i.updatedAt, now);
+const finished = (i) => i.statusChangedAt ?? i.closedAt ?? i.updatedAt;
+/** Done and Archive cards and rows carry the closed glyph and show when they finished instead of an age. */
+const isFinishedCol = (column) => column === DONE || column === ARCHIVE;
+const finishedText = (i, column) => (column === DONE ? clock(finished(i)) : dayMonth(finished(i)));
+
+/**
+ * The compact Needs you content of a card or row (pane-design v3): the kind pill, the first line of the newest
+ * question, and "N options". No reply box or buttons: those live in the issue view's ask block only.
+ * ctx: { blocked: Set of ids, now, gone? (the asker's terminal no longer exists), session? (the agent's name) }.
+ * null when the issue isn't in Needs you.
+ */
+export function needsView(issue, { blocked = new Set(), now = Date.now(), gone = false, session = null } = {}) {
+  const flag = issue.needsYou ?? null;
+  if (!flag && !blocked.has(issue.id)) return null;
+  if (!flag) {
+    const who = session ?? issue.claim?.worker ?? "The agent";
+    return { kind: "permission", pill: "Permission", tip: "Waiting for permission", live: true, line: `${who} stopped at a permission prompt`, options: null };
+  }
+  const q = [...(issue.comments ?? [])].reverse().find((c) => c.kind === "question" && !c.deleted) ?? null;
+  const line = q ? String(q.body ?? "").split("\n")[0].trim() : "";
+  const n = q?.options?.length ?? 0;
+  const options = n ? `${n} option${n === 1 ? "" : "s"}` : null;
+  if (gone) return { kind: "gone", pill: "Agent gone", live: false, line, options };
+  return { kind: "question", pill: `Question · ${short(flag.at, now)}`, live: true, line, options };
+}
 
 /** The collapsed agent stack in the Worker chip's place, when Herdr sees one of the issue's agents here (spec 2026-11-23 §4). */
 function agentsPart(rows, worker) {
@@ -49,12 +75,22 @@ const showStart = (ctx) => !!ctx.startable && (!!ctx.hovered || !!ctx.selected);
 export function rowView(issue, ctx) {
   const { bp, width, agent = null, now } = ctx;
   const f = issue.fields, id = issueId(issue), wide = bp === "wide" || bp === "board";
-  const base = { id: issue.id, idText: id, title: f.title ?? "", closed: f.state === "CLOSED", fresh: !!ctx.fresh, selected: !!ctx.selected, showStart: showStart(ctx) };
+  const closedGlyph = isFinishedCol(ctx.column);
+  const needs = ctx.needs ?? null;
+  const base = { id: issue.id, idText: id, title: f.title ?? "", closed: f.state === "CLOSED", closedGlyph, needs, fresh: !!ctx.fresh, selected: !!ctx.selected, showStart: showStart(ctx) };
   const agents = ctx.agents ?? [];
   const claimed = !!workerOf(issue) || agents.length > 0;
   const workerTone = agents.length ? agents[0].status : null;
+  const pulse = (bits) => ({ ...bits, needsYou: needs ? needs.live : bits.needsYou });
   if (bp === "narrow") {
-    return { ...base, lines: 1, line1: ["id", ...(claimed ? ["workerDot"] : []), "title"], line2: [], ...runBits(ctx), workerDot: claimed, workerTone, avatar: null, dropped: [], age: null };
+    return { ...base, lines: 1, line1: ["id", ...(claimed ? ["workerDot"] : []), "title"], line2: [], ...pulse(runBits(ctx)), workerDot: claimed, workerTone, avatar: null, dropped: [], age: null };
+  }
+  if (needs) {
+    // Three lines (70 px): title + kind pill; id · Worker chip · step · Status; the question's first line + "N options".
+    const wp = workerPart(issue, agent, agents), step = stepText(ctx);
+    const line2 = [{ key: "id", text: id }, ...(wp ? [(({ w, ...p }) => p)(wp)] : []), ...(step ? [{ key: "step", text: step }] : [])];
+    return { ...base, ...pulse(runBits(ctx)), lines: 3, line1: ["title", "pill"], line2, status: { text: f.Status ?? "No Status", color: ctx.statusColor ?? "GRAY" },
+      workerDot: false, workerTone, avatar: null, dropped: [], age: null };
   }
   const parts = [];
   if (!wide) parts.push({ key: "id", text: id, w: textW(id) });
@@ -76,7 +112,8 @@ export function rowView(issue, ctx) {
   const as = f.assignees ?? [];
   return {
     ...base, ...runBits(ctx), lines: 2, line1: wide ? ["id", "title", "age"] : ["title"], line2,
-    workerDot: fit.shown.includes("workerDot"), workerTone, avatar: { initials: initials(as[0]) }, dropped: fit.dropped, age: wide ? ageOf(issue, now) : null,
+    workerDot: fit.shown.includes("workerDot"), workerTone, avatar: { initials: initials(as[0]) }, dropped: fit.dropped,
+    age: wide ? (closedGlyph ? finishedText(issue, ctx.column) : ageOf(issue, now)) : null,
   };
 }
 
@@ -86,7 +123,10 @@ export function cardView(issue, ctx) {
   const meta = [{ key: "id", text: issueId(issue) }];
   const sk = (ctx.sort ?? BOARD_SORT).key;
   const at = sk === "updated" ? issue.updatedAt : sk === "created" ? issue.createdAt : null;
-  if (at == null || !Number.isFinite(Date.parse(at))) meta.push({ key: "age", text: `⟶ ${ageOf(issue, ctx.now)}` });
+  const needs = ctx.needs ?? null, closedGlyph = isFinishedCol(ctx.column);
+  if (needs) meta.push({ key: "status", text: f.Status ?? "No Status", color: ctx.statusColor ?? "GRAY" }); // the Status it has on GitHub
+  else if (closedGlyph) meta.push({ key: "age", text: finishedText(issue, ctx.column) });
+  else if (at == null || !Number.isFinite(Date.parse(at))) meta.push({ key: "age", text: `⟶ ${ageOf(issue, ctx.now)}` });
   else if (sk === "updated") meta.push({ key: "age", text: `updated ${short(issue.updatedAt, ctx.now)}`, sorted: true });
   else if (sk === "created") meta.push({ key: "age", text: `created ${short(issue.createdAt, ctx.now)}`, sorted: true });
   else meta.push({ key: "age", text: `⟶ ${ageOf(issue, ctx.now)}` });
@@ -94,18 +134,26 @@ export function cardView(issue, ctx) {
   const wp = workerPart(issue, ctx.agent, ctx.agents);
   if (wp) { const { w, ...p } = wp; bottom.push(p); }
   if (ctx.progress?.total) bottom.push({ key: "progress", text: `${ctx.progress.done}/${ctx.progress.total}`, ...ctx.progress });
-  if (f.labels?.length) bottom.push({ key: "label", text: f.labels[0] });
+  if (f.labels?.length && !needs) bottom.push({ key: "label", text: f.labels[0] });
   const r = runOf(ctx);
-  return { id: issue.id, idText: issueId(issue), title: f.title ?? "", closed: f.state === "CLOSED", meta, bottom, progress: r ? { segs: r.segs, text: r.text } : null, reviews: ctx.reviews ?? [], needsYou: !!r?.blocked, fresh: !!ctx.fresh, selected: !!ctx.selected, showStart: showStart(ctx) };
+  return { id: issue.id, idText: issueId(issue), title: f.title ?? "", closed: f.state === "CLOSED", closedGlyph, needs, meta, bottom, progress: r ? { segs: r.segs, text: r.text } : null, reviews: ctx.reviews ?? [], needsYou: needs ? needs.live : !!r?.blocked, fresh: !!ctx.fresh, selected: !!ctx.selected, showStart: showStart(ctx) };
 }
 
-export function sectionView(section, { folded, doneBadge = 0 }) {
-  const done = section.status === "Done";
+const markOf = (key) => (key === NEEDS_YOU ? "needsYou" : key === ARCHIVE ? "archive" : "status");
+
+/**
+ * A stacked section's header (pane-design v3 "Panel"). Needs you never folds; at 0 it is one quiet line (a hollow
+ * dot, "nothing waiting"). Done says "today". Archive has its icon and folds. A Status section notes how many of its
+ * issues sit in Needs you (inNeeds). `tag`: the local tag shows.
+ */
+export function sectionView(section, { folded = false, inNeeds = 0 } = {}) {
+  const key = section.key ?? section.status ?? "__none", mark = markOf(key), needs = mark === "needsYou";
+  const isFolded = needs ? false : !!folded, none = section.count === 0;
+  const note = needs ? (none ? "nothing waiting" : null) : key === DONE ? "today" : mark === "status" && inNeeds > 0 ? `+${inNeeds} in Needs you` : null;
   return {
-    key: section.status ?? "__none", label: section.status ?? "No Status", status: section.status, color: section.color, count: section.count, folded,
-    badge: done && folded && doneBadge > 0 ? `+${doneBadge}` : null,
-    note: done && folded ? `${section.count} done · show` : null,
-    empty: !folded && section.count === 0 ? "No issues" : null,
+    key, label: section.label ?? section.status ?? "No Status", status: section.status ?? null, color: section.color ?? null, count: section.count,
+    mark, local: !!section.local, tag: needs || (mark === "archive" && !isFolded), foldable: !needs, folded: isFolded, hollow: needs && none, note,
+    empty: needs || isFolded || !none ? null : key === DONE ? "Nothing finished today" : "No issues",
   };
 }
 
@@ -149,17 +197,29 @@ export function screenFor({ connection, hasSnapshot, view }) {
   return view.kind === "issue" ? "issue" : "board";
 }
 
-/** A board column: Done shows its newest 5 (by statusChangedAt) until expanded. */
-export function columnView(section, { expanded = false, sort = BOARD_SORT } = {}) {
-  const done = section.status === "Done";
-  let issues = section.issues;
-  if (done) issues = [...issues].sort((a, b) => Date.parse(b.statusChangedAt ?? b.updatedAt) - Date.parse(a.statusChangedAt ?? a.updatedAt));
-  const cut = done && !expanded && issues.length > 5;
+/** Archive shows this many at a time. */
+export const ARCHIVE_PAGE = 10;
+
+/**
+ * A board column (pane-design v3 "Board tab"). The issues arrive sorted (model.sections). Needs you folds itself at
+ * 0 and never by hand; Archive folds by the saved choice (`folded`) and shows `shown` (10 at a time) when open; Done
+ * shows all of today's with "· today" and the way to Archive (archiveCount). inNeeds: this Status's issues in Needs you.
+ */
+export function columnView(section, { folded = false, shown = ARCHIVE_PAGE, inNeeds = 0, archiveCount = 0, sort = BOARD_SORT } = {}) {
+  const key = section.key ?? section.status ?? "__none", mark = markOf(key), needs = mark === "needsYou", archive = mark === "archive", done = key === DONE;
+  const none = section.count === 0;
+  const isFolded = needs ? none : archive ? !!folded : false;
+  const cut = archive && !isFolded && section.issues.length > shown;
   return {
-    key: section.status ?? "__none", label: section.status ?? "No Status", status: section.status, color: section.color, count: section.count,
-    keep: done && sort.key !== "board" ? "newest finished" : null,
-    issues: cut ? issues.slice(0, 5) : issues, more: cut ? `Show ${issues.length - 5} more` : null,
-    empty: section.count === 0 ? "No issues" : null,
+    key, label: section.label ?? section.status ?? "No Status", status: section.status ?? null, color: section.color ?? null, count: section.count,
+    mark, local: !!section.local, tag: needs || (archive && !isFolded), foldable: archive, folded: isFolded, hollow: needs && none,
+    foldedText: isFolded ? (needs ? "Nothing waiting" : "Show") : null,
+    today: done, keep: done && sort.key !== "board" ? "newest finished" : null,
+    needsLine: mark === "status" && inNeeds > 0 ? `${inNeeds} in Needs you` : null,
+    earlier: done && archiveCount > 0 ? `${archiveCount} earlier in Archive ›` : null,
+    issues: isFolded ? [] : cut ? section.issues.slice(0, shown) : section.issues,
+    more: cut ? `Show ${section.issues.length - shown} more` : null,
+    empty: isFolded || !none ? null : done ? "Nothing finished today" : "No issues",
   };
 }
 
@@ -219,9 +279,9 @@ export function menuLabels(hubLabels, metaLabels) {
   return (metaLabels ?? []).map((l) => (typeof l === "string" ? { name: l, color: null, description: null } : l));
 }
 
+/** The panel filter bar: search 42 + the buttons row 30 (two rows under 420 px). */
+export const filterBarHeight = (w) => 42 + (w < 420 ? 60 : 30);
 /** Row height in a filter menu: 44 for labels and agents (a second line), else 32. */
-/** The panel filter bar: search 42 + the buttons row 30 (two rows under 420 px) + the Needs you first row 34 (h28 + pb6), only while someone needs you. */
-export const filterBarHeight = (w, needsCount) => 42 + (w < 420 ? 60 : 30) + (needsCount > 0 ? 34 : 0);
 export const filterRowH = (kind) => (kind === "label" || kind === "worker" ? 44 : 32);
 
 /** The popup height for a menu: padding 10, header 30, search 36, rows (max 320), separator 9. */
@@ -253,7 +313,7 @@ export function filterButtons(f = {}, data = {}) {
 
 /** The popup groups: Assignee (people + Unassigned), Label, Worker (agents on the board + Any agent). */
 export function filterGroups(meta, issues, f = {}) {
-  const workers = [...new Set(issues.map((i) => i.fields.Worker ?? i.claim?.worker).filter(Boolean))].sort();
+  const workers = [...new Set(issues.map((i) => i.claim?.worker).filter(Boolean))].sort();
   const g = (key, label, values) => ({ key, label, options: values.map((v) => ({ value: v, text: chipText(key, v), on: f[key] === v })) });
   return [
     g("assignee", "Assignee", [...(meta?.assignable ?? []), "none"]),

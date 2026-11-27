@@ -31,7 +31,7 @@ test("pushing the issue already on top doesn't stack it twice", () => {
   expect(nav.depth).toBe(2);
 });
 
-test("Done starts folded", () => expect(createNav().board.folds.has("Done")).toBe(true));
+test("nothing starts folded in the nav: Done is unfolded and Archive's fold is saved per person", () => expect(createNav().board.folds.size).toBe(0));
 
 test("a draft survives a breakpoint change", () => {
   const nav = createNav();
@@ -137,6 +137,13 @@ test("← on a row jumps to its header; ↓ from a header goes to the next issue
   expect(moveSelection(rows, "3", "left")).toBe(headerKey("In progress"));
   expect(moveSelection(rows, headerKey("In progress"), "down")).toBe("3");
   expect(moveSelection(rows, headerKey("Done"), "up")).toBe("3");
+});
+
+test("boardRows: an empty Needs you is its header only; a limit shows the first n and a Show N more row", () => {
+  const rows = boardRows([{ status: "Needs you", count: 0, issues: [] }, { status: "Archive", count: 3, issues: [{ id: "7" }, { id: "8" }, { id: "9" }] }], new Set(), { limits: { Archive: 2 } });
+  expect(rows.map((r) => r.key)).toEqual([headerKey("Needs you"), headerKey("Archive"), "7", "8", "more:Archive"]);
+  expect(rows.at(-1)).toMatchObject({ kind: "more", status: "Archive", text: "Show 1 more" });
+  expect(moveSelection(rows, "8", "down")).toBe("8"); // the more row isn't an issue
 });
 
 test("a selection that left the board starts over at the top", () => {

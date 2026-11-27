@@ -12,6 +12,10 @@ test("buttonStatus turns the button copy's last poll into buttonView's inputs", 
   expect(buttonStatus({ cfg: {}, error: "refused" }).connection).toBe("refused");
 });
 
+test("buttonStatus counts the union of flagged and blocked issues", () => {
+  expect(buttonStatus({ cfg: {}, meta: { me: { needsYou: ["12"] } } }, { blocked: ["12", "13"] }).needsYou).toBe(2);
+});
+
 test("the panel's list header has a Board button (it opens the Board tab)", () => {
   const h = (o) => headerView({ view: { kind: "board" }, bp: "default", h: 900, filtersActive: 0, sync: null, connection: "live", boardButton: true, ...o });
   expect(h({}).icons).toEqual(["filter", "boardTab", "settings"]); // no New issue "+"
@@ -64,7 +68,9 @@ test("the dot reads down when the hub is unreachable and paused when GitHub is p
 test("the tooltip says how many of your changes need you", () => {
   expect(buttonView({ panelShown: false, active: null, needsYou: 2, ...live }).tooltip).toBe("Issues · 2 of your changes need you");
   expect(buttonView({ panelShown: false, active: null, needsYou: 1, ...live }).tooltip).toBe("Issues · 1 of your changes needs you");
-  expect(buttonView({ panelShown: false, active: null, needsYou: 0, connection: "live", sync: { paused: { banner: "GitHub sync paused since 15:02, 3 changes waiting" } } }).tooltip).toBe("GitHub sync paused since 15:02, 3 changes waiting");
+  // The pane's own words, not the hub's log text.
+  const since = new Date(2026, 10, 27, 15, 2).toISOString();
+  expect(buttonView({ panelShown: false, active: null, needsYou: 0, connection: "live", sync: { paused: { since, reason: "unreachable", banner: "GitHub sync paused since 15:02, 3 changes waiting" } } }).tooltip).toBe("GitHub fetch paused since 15:02");
 });
 test("a click hides the panel when on, and selects our child then shows the panel when off", () => {
   expect(buttonClick(true)).toEqual([["layout.hide", { id: "panel" }]]);
