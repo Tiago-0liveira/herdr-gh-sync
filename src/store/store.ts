@@ -205,12 +205,16 @@ export class Store {
     }));
   }
 
-  /** Deletes an issue for good: its row, fields, comments, history and every link touching its node. */
+  /** Deletes an issue for good: its row, fields, comments, history and its links to issues the hub doesn't hold. */
   purge(id: IssueId) {
     this.tx(() => {
       const r = this.mustRow(id);
       for (const t of ["fields", "comments", "history", "base", "items", "seen"]) this.db.query(`DELETE FROM ${t} WHERE issue = ?`).run(r.id);
-      if (r.node_id) this.db.query("DELETE FROM links WHERE src = ? OR dst = ?").run(r.node_id, r.node_id);
+      // A link to an issue the hub still holds stays (its stored number renders the purged end as #n).
+      if (r.node_id) {
+        const held = "SELECT node_id FROM issues WHERE node_id IS NOT NULL AND id != ?";
+        this.db.query(`DELETE FROM links WHERE (src = ? AND dst NOT IN (${held})) OR (dst = ? AND src NOT IN (${held}))`).run(r.node_id, r.id, r.node_id, r.id);
+      }
       this.db.query("DELETE FROM issues WHERE id = ?").run(r.id);
     });
   }

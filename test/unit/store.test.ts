@@ -225,3 +225,13 @@ test("listIssues returns every issue that isn't gone", () => {
   s.markGone("3", "left the scope");
   expect(s.listIssues().map((i) => i.id)).toEqual(["1", "2"]);
 });
+
+test("purge keeps the links to held issues and drops the rest", () => {
+  const s = new Store(":memory:");
+  putIssue(s, 1, { links: [{ kind: "parent", from: "I_1", to: "I_2", fromNumber: 1, toNumber: 2 }] });
+  putIssue(s, 2, { links: [{ kind: "parent", from: "I_1", to: "I_2", fromNumber: 1, toNumber: 2 }, { kind: "blocked_by", from: "I_2", to: "I_9", fromNumber: 2, toNumber: 9 }] });
+  s.purge("2");
+  expect(s.getIssue("2")).toBeNull();
+  expect(s.getLinks("1")).toEqual([{ kind: "parent", from: "I_1", to: "I_2", fromNumber: 1, toNumber: 2 }]);
+  expect((s.db.query("SELECT COUNT(*) AS k FROM links WHERE src = 'I_2' AND dst = 'I_9'").get() as { k: number }).k).toBe(0);
+});

@@ -312,3 +312,16 @@ test("a label the repo read never lists refreshes the labels once, not every cyc
   await t.run();
   expect(ops(t).filter((o) => o === "repoMeta")).toHaveLength(0);
 });
+
+test("an aged-out child stays in its held parent's links, with its number", async () => {
+  const t = await setupCycle();
+  const linked = (a: string, b: string) => t.fake.allLinks().some((l) => (l.from === a && l.to === b) || (l.from === b && l.to === a));
+  const [p, n] = (() => { const m = t.mine(); for (const a of m) for (const b of m) if (a !== b && !linked(node(t, a), node(t, b))) return [a, b]; throw new Error("no pair"); })();
+  t.fake.linkOnGitHub({ kind: "parent", from: node(t, p), to: node(t, n) });
+  t.fake.closeOnGitHub(n);
+  await t.run();
+  t.clock.advance(31 * DAY);
+  await t.run();
+  expect(t.store.getIssue(String(n))).toBeNull();
+  expect(t.store.getIssue(String(p))!.links).toContainEqual(expect.objectContaining({ kind: "parent", from: node(t, p), to: node(t, n), toNumber: n }));
+});
