@@ -1,7 +1,9 @@
 import { Database } from "bun:sqlite";
-import { migrate } from "./schema.ts";
+import { existsSync } from "node:fs";
+import { migrate, SCHEMA_VERSION, storedVersion } from "./schema.ts";
+import type { DropSummary } from "./drops.ts";
 import type {
-  Claim, FieldMap, FieldName, GhComment, GhIssue, HubComment, HubIssue, IssueId, Json, Link, ListedIssue, Progress, Role, Step, TimelineEvent,
+  Claim, FieldMap, FieldName, GhComment, GhIssue, HubComment, HubIssue, IssueId, Json, Link, ListedIssue, NeedsYou, NoteKind, Progress, Role, Step, TimelineEvent,
 } from "../shared/types.ts";
 import { ALL_FIELDS, isFieldName } from "../shared/types.ts";
 import { DEFAULT_STEPS } from "../shared/agent-runs.ts";
@@ -18,23 +20,39 @@ export interface HistoryRow { id: number; issue: string; field: string; old: Jso
 export interface CommentSyncResult { created: HubComment[]; updated: HubComment[]; deleted: HubComment[] }
 interface IssueRow {
   id: string; node_id: string | null; number: number | null; repo: string | null; version: number; author: string;
-  created_at: string; updated_at: string; status_changed_at: string | null; matched_at: string | null;
+  created_at: string; updated_at: string; status_changed_at: string | null;
   claim: string | null; gone: string | null; gh_updated_at: string | null;
   progress: string | null; closed_at: string | null;
+  needs_you_at: string | null; needs_you_by: string | null; needs_you_host: string | null; needs_you_terminal: string | null;
 }
 interface CommentRow {
   id: number; issue: string; gh_id: number | null; node_id: string | null; author: string;
   deleted: number; body: string; created_at: string; updated_at: string;
+  local: number; kind: string | null; options: string | null;
 }
 
 export class Store {
   readonly db: Database;
   readonly now: () => Date;
   readonly meta: { get(key: string): string | null; set(key: string, value: string | null): void };
+  /** What the constructor's migration to v3 dropped; null for a fresh or already-v3 store. */
+  readonly migration: DropSummary | null;
+
+  /** Copies the store file to dest (VACUUM INTO) when it exists below v3 and dest doesn't exist yet. True when it copied. */
+  static backupBefore(path: string, dest: string): boolean {
+    if (path === ":memory:" || !existsSync(path) || existsSync(dest)) return false;
+    const db = new Database(path, { readonly: true });
+    try {
+      const v = storedVersion(db);
+      if (v === null || v >= SCHEMA_VERSION) return false;
+      db.query("VACUUM INTO ?").run(dest);
+      return true;
+    } finally { db.close(); }
+  }
 
   constructor(path: string, opts: { now?: () => Date } = {}) {
     this.db = new Database(path, { create: true });
-    migrate(this.db);
+    this.migration = migrate(this.db);
     this.now = opts.now ?? (() => new Date());
     this.meta = {
       get: (key) => (this.db.query("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | null)?.value ?? null,
@@ -109,6 +127,7 @@ export class Store {
       author: r.author, createdAt: r.created_at, updatedAt: r.updated_at, closedAt: r.closed_at,
       statusChangedAt: r.status_changed_at, claim: r.claim ? (JSON.parse(r.claim) as Claim) : null,
       progress: r.progress ? (JSON.parse(r.progress) as Progress) : null,
+      needsYou: needsYouOf(r),
       ...(r.gone ? { gone: r.gone } : {}),
     };
   }
@@ -130,8 +149,8 @@ export class Store {
       if (!r) {
         const id = String(gh.number);
         const since = statusSince({ isNew: true, before: null, after: row.status, createdAt: gh.createdAt, closedAt, now });
-        this.db.query(`INSERT INTO issues (id, node_id, number, repo, author, created_at, updated_at, status_changed_at, matched_at, gh_updated_at, closed_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, gh.nodeId, gh.number, gh.repo, gh.author, gh.createdAt, gh.updatedAt, since, now, gh.updatedAt, closedAt);
+        this.db.query(`INSERT INTO issues (id, node_id, number, repo, author, created_at, updated_at, status_changed_at, gh_updated_at, closed_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, gh.nodeId, gh.number, gh.repo, gh.author, gh.createdAt, gh.updatedAt, since, gh.updatedAt, closedAt);
         r = this.mustRow(id);
         for (const f of ALL_FIELDS) this.putField(r.id, f, m[f] ?? null);
       } else {
@@ -209,7 +228,7 @@ export class Store {
   purge(id: IssueId) {
     this.tx(() => {
       const r = this.mustRow(id);
-      for (const t of ["fields", "comments", "history", "base", "items", "seen"]) this.db.query(`DELETE FROM ${t} WHERE issue = ?`).run(r.id);
+      for (const t of ["fields", "comments", "history"]) this.db.query(`DELETE FROM ${t} WHERE issue = ?`).run(r.id);
       // A link to an issue the hub still holds stays (its stored number renders the purged end as #n).
       if (r.node_id) {
         const held = "SELECT node_id FROM issues WHERE node_id IS NOT NULL AND id != ?";
@@ -219,7 +238,7 @@ export class Store {
     });
   }
 
-  /** Reconciles GitHub's comments of one issue: GitHub's copy, as it is, wins. */
+  /** Reconciles GitHub's comments of one issue: GitHub's copy, as it is (body and author), wins. */
   syncComments(id: IssueId, gh: GhComment[], opts: { complete?: boolean } = {}): CommentSyncResult {
     return this.tx(() => {
       const issue = this.mustRow(id).id;
@@ -229,8 +248,8 @@ export class Store {
         seen.add(c.id);
         const ex = this.db.query("SELECT * FROM comments WHERE gh_id = ?").get(c.id) as CommentRow | null;
         if (ex) {
-          if (ex.body !== c.body || ex.deleted) {
-            this.db.query("UPDATE comments SET body = ?, updated_at = ?, deleted = 0 WHERE id = ?").run(c.body, c.updatedAt, ex.id);
+          if (ex.body !== c.body || ex.author !== c.author || ex.deleted) {
+            this.db.query("UPDATE comments SET body = ?, author = ?, updated_at = ?, deleted = 0 WHERE id = ?").run(c.body, c.author, c.updatedAt, ex.id);
             out.updated.push(this.comment(ex.id));
           }
           continue;
@@ -360,7 +379,13 @@ export class Store {
 }
 
 function toComment(r: CommentRow): HubComment {
-  return { id: r.id, ghId: r.gh_id, author: r.author, deleted: !!r.deleted, body: r.body, createdAt: r.created_at, updatedAt: r.updated_at };
+  return {
+    id: r.id, ghId: r.gh_id, author: r.author, body: r.body, createdAt: r.created_at, updatedAt: r.updated_at, deleted: !!r.deleted,
+    local: !!r.local, kind: (r.kind as NoteKind | null) ?? null, options: r.options ? (JSON.parse(r.options) as string[]) : null,
+  };
+}
+function needsYouOf(r: IssueRow): NeedsYou | null {
+  return r.needs_you_at && r.needs_you_by ? { at: r.needs_you_at, by: r.needs_you_by, host: r.needs_you_host, terminal: r.needs_you_terminal } : null;
 }
 function byId(a: HubIssue, b: HubIssue): number {
   const na = a.number ?? Number.MAX_SAFE_INTEGER, nb = b.number ?? Number.MAX_SAFE_INTEGER;

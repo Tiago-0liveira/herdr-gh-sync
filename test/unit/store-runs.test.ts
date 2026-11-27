@@ -17,7 +17,7 @@ test("steps() reads meta steps, else the defaults", () => {
   const s = mk(); expect(s.steps()).toEqual(DEFAULT_STEPS);
   s.meta.set("steps", JSON.stringify([{ id: "a", label: "A" }])); expect(s.steps()).toEqual([{ id: "a", label: "A" }]);
 });
-test("a version-1 store gains the progress, closed_at and link number columns on open", () => {
+test("a version-1 store gains the progress, closed_at and link number columns on open, at version 3", () => {
   const p = join(mkdtempSync(join(tmpdir(), "hgs-v1-")), "hub.sqlite");
   const db = new Database(p); db.exec("CREATE TABLE schema_version (version INTEGER NOT NULL); INSERT INTO schema_version VALUES (1); CREATE TABLE issues (id TEXT PRIMARY KEY, node_id TEXT UNIQUE, number INTEGER UNIQUE, repo TEXT, version INTEGER NOT NULL DEFAULT 1, author TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, status_changed_at TEXT, matched_at TEXT, claim TEXT, prs TEXT NOT NULL DEFAULT '[]', gone TEXT, gh_updated_at TEXT); CREATE TABLE links (kind TEXT NOT NULL, src TEXT NOT NULL, dst TEXT NOT NULL, PRIMARY KEY (kind, src, dst));"); db.close();
   const s = new Store(p);
@@ -25,5 +25,5 @@ test("a version-1 store gains the progress, closed_at and link number columns on
   expect(cols("issues")).toContain("progress");
   expect(cols("issues")).toContain("closed_at");
   expect(cols("links")).toEqual(expect.arrayContaining(["src_number", "dst_number"]));
-  expect((s.db.query("SELECT version FROM schema_version").get() as { version: number }).version).toBe(2);
+  expect((s.db.query("SELECT version FROM schema_version").get() as { version: number }).version).toBe(3);
 });

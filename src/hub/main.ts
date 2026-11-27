@@ -32,8 +32,18 @@ function config(): { cfg: HubConfig; ghTokenPath: string } {
 }
 
 function openStore(cfg: HubConfig): Store {
-  if (cfg.dbPath !== ":memory:") mkdirSync(dirname(cfg.dbPath), { recursive: true });
+  if (cfg.dbPath !== ":memory:") {
+    mkdirSync(dirname(cfg.dbPath), { recursive: true });
+    const backups = join(dirname(cfg.dbPath), "backups");
+    mkdirSync(backups, { recursive: true });
+    Store.backupBefore(cfg.dbPath, join(backups, "hub-pre-v3.sqlite"));
+  }
   const store = new Store(cfg.dbPath);
+  const summary = store.migration;
+  if (summary) {
+    log({ msg: "schema v3", ...summary.counts, ids: summary.ids });
+    console.error(summary.text);
+  }
   store.meta.set("repo", cfg.repo);
   if (cfg.steps) store.meta.set("steps", JSON.stringify(cfg.steps)); else store.meta.set("steps", null);
   return store;

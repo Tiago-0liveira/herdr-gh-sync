@@ -47,7 +47,12 @@ export interface ProjectFieldDef { id: string; name: string; dataType: string; o
 // ---- Hub shapes (what the API returns; the pane displays these as they are)
 
 export interface Claim { worker: string; owner: string; since: string; host: string | null; terminal: string | null }
-export interface HubComment { id: number; ghId: number | null; author: string; deleted: boolean; body: string; createdAt: string; updatedAt: string }
+export type NoteKind = "note" | "question" | "answer";
+/** local: a hub-only note (never on GitHub). kind: what a local note is. options: a question's choices, else null. */
+export interface HubComment {
+  id: number; ghId: number | null; author: string; body: string; createdAt: string; updatedAt: string;
+  deleted: boolean; local: boolean; kind: NoteKind | null; options: string[] | null;
+}
 export interface Step { id: string; label: string }
 export interface Progress { step: string; label: string; index: number; total: number; round: number; at: string; by: string }
 export interface HubIssue {
@@ -56,6 +61,8 @@ export interface HubIssue {
   author: string; createdAt: string; updatedAt: string; closedAt: string | null; statusChangedAt: string | null;
   claim: Claim | null;
   progress: Progress | null;
+  /** The Needs you flag, or null. */
+  needsYou: NeedsYou | null;
   /** Set when the issue left the scope (unassigned, transferred, deleted) or, on its last event, aged out of Archive. */
   gone?: string;
 }

@@ -200,7 +200,6 @@ test("C17 a removed sub-issue disappears from both ends", async () => {
   await t.run();
   expect(has(n)).toBe(false);
   expect(has(c)).toBe(false);
-  expect((t.store.db.query("SELECT COUNT(*) AS k FROM link_base").get() as { k: number }).k).toBe(0);
 });
 
 test("C18 a link to an issue outside the scope is kept, with its number, and not fetched", async () => {
