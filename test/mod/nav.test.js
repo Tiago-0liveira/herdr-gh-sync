@@ -160,17 +160,16 @@ test("a multi-select popup can send several results under one nonce; each seq ap
 
 test("a copy's props come from props() (where Herdr puts overlay and split props), not init's argument", () => {
   expect(copyRole({ block: true }, () => ({ menu: "filter", overlay: 3 }))).toEqual({ role: "menu", props: { menu: "filter", overlay: 3 } });
-  expect(copyRole(undefined, () => ({ dialog: "new" })).role).toBe("dialog");
   expect(copyRole({}, () => ({ issue: 18 })).role).toBe("split");
   expect(copyRole(undefined, () => null)).toEqual({ role: "main", props: {} });
 });
 
-test("copyRole reads the button and board roles, in the order menu, dialog, button, board, split, main", () => {
+test("copyRole reads the button and board roles, in the order menu, button, board, split, main (no dialog copy is opened any more)", () => {
   const role = (p) => copyRole(undefined, () => p).role;
   expect(role({ button: true })).toBe("button");
   expect(role({ board: true })).toBe("board");
   expect(role({ menu: "x", button: true })).toBe("menu");
-  expect(role({ dialog: "new", board: true })).toBe("dialog");
+  expect(role({ dialog: "new", board: true })).toBe("board");
   expect(role({ button: true, board: true })).toBe("button");
   expect(role({ board: true, issue: 3 })).toBe("board");
   expect(role({ issue: 3 })).toBe("split");

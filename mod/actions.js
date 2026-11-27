@@ -1,14 +1,15 @@
-// The main copy's actions: the row menu, Start with agent, github.com, the Agents popup, review chips and
-// toasts. The hub only reads GitHub, so nothing here writes an issue. Mixed into the Pane class in main.js;
-// the decisions are in ./lib.
-import { openOverlay, notify, exec, run, focused, panes, spaces, terminals } from "herdr";
-import { rowMenuSpec, openAction } from "./lib/nav.js";
+// The main copy's actions: the row menu, Start with agent, github.com, the Agents popup, review chips, toasts, and
+// the Needs you ask (reply, options, Go to terminal, Peek, Done, drag) and local notes. The hub only reads GitHub,
+// so nothing here writes GitHub. Mixed into the Pane class in main.js; the decisions are in ./lib.
+import { openOverlay, notify, exec, run, focused, panes, spaces, terminals, agents } from "herdr";
+import { rowMenuSpec, openAction, afterRender } from "./lib/nav.js";
+import { optionReply, sendReply, replyPost, answerRetry, replyArgs } from "./lib/asks.js";
+import { StaleError, UnreachableError } from "./lib/api.js";
+import { issueUrl } from "./lib/issue-page.js";
 import { issueId, githubLink } from "./lib/format.js";
 import { startAllowed, startCandidates, isCheckoutOf, launchArgs, startSubtitle, parseLaunch, chipAction, outputTail } from "./lib/runs.js";
 import { agentsPopup, agentAction, doAgentAction } from "./lib/issue-agents.js";
 import { agentsPopupHeight } from "./ui/popup.js";
-
-const githubUrl = (repo, i) => `https://github.com/${repo}/issues/${i.number}`;
 
 export const actions = {
   toast(title, body, level, id) {
@@ -55,7 +56,7 @@ export const actions = {
   /** g, "Open on GitHub", the open buttons and the row menu: the issue in the macOS default browser. */
   async openOnGithub(i) {
     if (!i) return;
-    const url = githubLink(i.number != null && this.model.meta?.repo ? githubUrl(this.model.meta.repo, i) : null);
+    const url = githubLink(issueUrl(this.model.meta?.repo, i));
     if (url) await exec("open", [url]).catch(() => {});
   },
 
@@ -107,19 +108,154 @@ export const actions = {
   async rowAction(i, action, cx) {
     if (!i) return;
     if (action === "open" || action === "openBeside") return this.open(i.id, cx, action === "openBeside");
-    if (action === "copyLink") { cx.write_to_clipboard(i.number != null ? githubUrl(this.model.meta?.repo, i) : `${this.cfg.hubUrl}/issues/${i.id}`); return; }
+    if (action === "copyLink") { cx.write_to_clipboard(issueUrl(this.model.meta?.repo, i) ?? `${this.cfg.hubUrl}/issues/${i.id}`); return; }
     if (action === "github") { await this.openOnGithub(i); return; }
     if (action === "start") return this.startWithAgent(i, cx);
   },
 
-  /** Issue-view keys: g opens it on github.com. */
+  /** Issue-view keys: g opens it on github.com; r t d p and 1–6 act on the ask block; c focuses the note box. */
   issueKey(view, a, cx) {
     const i = this.model.issue(view.id);
     if (!i) return false;
     if (a === "github") { void this.openOnGithub(i); return true; }
+    if (a === "note") { this.noteInput.focus(); return true; }
+    if (a === "ask:reply") { if (this.askViewOf(i)?.canReply) this.replyInput.focus(); return true; }
+    if (a === "ask:terminal") { this.askJump(i.id, cx); return true; }
+    if (a === "ask:done") { this.askDone(i.id, cx); return true; }
+    if (a === "ask:peek") { this.askPeek(i.id, cx); return true; }
+    const m = /^ask:option:(\d)$/.exec(a);
+    if (m) { this.askOption(i.id, Number(m[1]), cx); return true; }
     return false;
   },
 
-  /** Only the search box takes typing now: the pane has no editors. */
-  isEditing() { return !!this.searchFocused; },
+  /** The search box, the reply box and the note box take typing (the editing key map applies). */
+  isEditing() { return !!(this.searchFocused || this.replyFocused || this.noteFocused); },
+
+  // ---------------------------------------------------------------- the Needs you ask (spec 2026-11-27 "Clearing the flag")
+
+  /** Herdr reports the agent at this terminal (here) blocked on a permission prompt. */
+  terminalBlocked(terminal) {
+    return agents().find((a) => a.address === terminal)?.status === "blocked";
+  },
+
+  /** ↵ or the send button: the reply box's text. */
+  replyFromBox(id, cx) { this.reply(id, this.replyInput.value(), null, cx); },
+
+  /** A click on an option, or its digit: that choice goes the same way a typed reply does. */
+  askOption(id, n, cx) {
+    const text = optionReply(this.askViewOf(this.model.issue(id)), n);
+    if (text) this.reply(id, text, text, cx);
+  },
+
+  /**
+   * The Reply sequence, from a click or a key and never render (afterRender): type it into the terminal (pressing Esc
+   * first at a permission prompt), then save it. Once typed it is never typed again: a failed save leaves "Mark done".
+   */
+  reply(id, text, choice, cx) {
+    afterRender(cx, async (cx) => {
+      this.runs = null; // Herdr's state as it is now, not as the last render saw it
+      const i = this.model.issue(id), view = this.askViewOf(i);
+      if (!i || !view?.canReply || this.askBusy.get(id)?.sending || this.typed.has(id) || !replyArgs(view.terminal, text)) return;
+      this.askBusy.set(id, { sending: true, phase: view.dismissFirst ? "dismissing" : "typing", choice });
+      cx.notify();
+      const r = await sendReply(view, text, { exec: (a) => exec("hc", a), isBlocked: () => this.terminalBlocked(view.terminal), sleep: (ms) => cx.sleep(ms), now: Date.now });
+      if (!r.typed) {
+        if (r.hint) this.askBusy.set(id, { hint: r.hint, error: true }); else this.askBusy.delete(id);
+        return;
+      }
+      this.typed.set(id, { post: replyPost(view, text), text, session: view.session, before: i });
+      if (!choice) { this.nav.clearDraft(id, "reply"); if (this.replyFor === id) this.replyInput.set_value(""); }
+      await this.saveTyped(id, cx);
+    });
+  },
+
+  /** Saves a typed reply: the answer (it clears the flag), or on a permission-only card a local note. A 409 retries
+   *  once when the same question is still open; otherwise a toast. A failure keeps it typed: only Mark done is left. */
+  async saveTyped(id, cx) {
+    const t = this.typed.get(id);
+    if (!t || !this.api) return;
+    this.askBusy.set(id, { sending: true, phase: "saving", choice: null });
+    cx.notify();
+    try {
+      if (t.post.route === "note") await this.api.note(id, t.post.text);
+      else {
+        try { await this.api.answer(id, t.post.text, this.model.issue(id)?.version ?? t.before.version); }
+        catch (e) {
+          if (!(e instanceof StaleError)) throw e;
+          const a = answerRetry(t.before, e.current);
+          if (a.action === "retry") await this.api.answer(id, t.post.text, a.version);
+          else this.toast(a.title, `Your reply was typed into ${t.session}.`, "info", id);
+        }
+      }
+      this.typed.delete(id);
+      this.askBusy.delete(id);
+      this.jumped.delete(id);
+      if (this.replyFocused) this.handle.focus(); // the box goes with the flag: give the keys back to the pane
+    } catch (e) {
+      this.askBusy.delete(id); // still typed: the block shows "didn't save" and Mark done
+      if (e instanceof UnreachableError) this.toast("Can't reach the hub", `Typed into ${t.session}, but the answer wasn't saved.`, "error", id);
+    }
+    cx.notify();
+  },
+
+  /** Go to terminal (t): focus the asker's terminal. It throws when the terminal is gone. */
+  askJump(id, cx) {
+    const view = this.askViewOf(this.model.issue(id));
+    if (!view?.canJump) return;
+    afterRender(cx, async () => {
+      try { await run("pane.focus", { terminal: view.terminal }); this.jumped.set(id, Date.now()); }
+      catch { this.toast("That terminal is gone", `${view.session} isn't running here any more.`, "info"); }
+    });
+  },
+
+  /** Peek (p): the terminal in a peek over the pane. */
+  askPeek(id, cx) {
+    const view = this.askViewOf(this.model.issue(id));
+    if (!view?.canPeek) return;
+    afterRender(cx, async () => {
+      try { await run("terminal.peek", { terminal: view.terminal }); }
+      catch { this.toast("That terminal is gone", `${view.session} isn't running here any more.`, "info"); }
+    });
+  },
+
+  /** Done (d), Dismiss on Agent gone, or Mark done after a typed reply that wasn't saved (that retries only the save). */
+  askDone(id, cx) {
+    const i = this.model.issue(id);
+    if (!i) return;
+    if (this.typed.has(id)) { afterRender(cx, (cx) => this.saveTyped(id, cx)); return; }
+    if (!i.needsYou || this.connection !== "live") return;
+    this.askClear(id, i.version, "done", cx);
+  },
+
+  /** POST /issues/:id/clear (Done or a drag out of Needs you); a 409 retries once if the flag is still set. */
+  askClear(id, version, how, cx) {
+    afterRender(cx, async () => {
+      if (!this.api) return;
+      try { await this.api.clear(id, version, how); }
+      catch (e) {
+        if (e instanceof StaleError && e.current?.needsYou) { try { await this.api.clear(id, e.current.version, how); return; } catch (e2) { e = e2; } }
+        if (e instanceof StaleError) return; // already cleared elsewhere
+        this.toast(`Couldn't clear the flag on #${this.model.issue(id)?.number ?? id}`, e instanceof UnreachableError ? "Can't reach the hub." : e.message, "error", id);
+      }
+      this.jumped.delete(id);
+    });
+  },
+
+  /** ⌘↵ or "Add note": a local note on the issue shown. The text leaves the box at once and comes back on failure. */
+  addNote(cx) {
+    const id = this.replyFor, text = String(this.noteInput.value() ?? "").trim();
+    if (!id || !text || !this.api || this.noteSaving) return;
+    this.noteSaving = id;
+    this.noteError = null;
+    this.noteInput.set_value("");
+    this.nav.clearDraft(id, "note");
+    afterRender(cx, async () => {
+      try { await this.api.note(id, text); }
+      catch (e) {
+        if (this.replyFor === id) this.noteInput.set_value(text); else this.nav.setDraft(id, "note", text);
+        this.noteError = e instanceof UnreachableError ? "Can't reach the hub. The note is kept." : `Couldn't add the note: ${e.message}`;
+      }
+      this.noteSaving = null;
+    });
+  },
 };

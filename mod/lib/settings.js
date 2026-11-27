@@ -100,7 +100,7 @@ function syncHealth(y, now) {
     pill, countdown: y.paused || y.running ? null : countdown(y.nextCycleAt, now) ?? "—", until,
     bar: y.running ? 1 : cycleElapsed(y.nextCycleAt, y.cycleIntervalS, now),
     stats: [
-      { k: "Last cycle", v: lc ? `${clock(lc.finishedAt)} · ${Math.round(lc.durationMs / 1000)} s` : "none yet" },
+      { k: "Last fetch", v: lc ? `${clock(lc.finishedAt)} · ${Math.round(lc.durationMs / 1000)} s` : "none yet" },
     ],
   };
 }

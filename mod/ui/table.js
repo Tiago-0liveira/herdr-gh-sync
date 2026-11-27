@@ -4,7 +4,7 @@ import { alpha } from "../lib/tokens.js";
 import { localCell } from "../lib/local.js";
 import { agentStack } from "../lib/issue-agents.js";
 import { agentBarWidth, AGENT_COUNT_W } from "../lib/table.js";
-import { div, h_flex, v_flex, icon, svg, iconPath, avatar, idText, segments, workerChip, agentIcon, openButton, kindPill, localTag, pulse } from "./kit.js";
+import { div, h_flex, v_flex, icon, svg, iconPath, avatar, idText, segments, workerChip, agentIcon, openButton, kindPill, localTag, pulse, iconButton } from "./kit.js";
 import { label } from "./label.js";
 
 const HEAD_H = 32, ROW_H = 36;
@@ -71,17 +71,21 @@ function titleCell(s, r, o) {
       .on_click((e, cx) => { cx.stop_propagation(); o.onFold(r, cx); })
       .child(icon(s, r.chevron === "open" ? "chevron-down" : "chevron-right", 11, s.r.textMuted)));
   const muted = closed || r.group === "Done" || r.archived;
-  const n = r.needs;
+  const n = r.ask;
   // A pinned Needs you row: after the id, the kind pill, the start of the question and "N options" (no reply box).
   const ask = n ? [div().flex_none().ml(8).child(kindPill(s, n, `tb-kp-${r.key}`)),
     div().min_w(0).flex_shrink_1().ml(6).truncate().text_size(s.ts(12)).text_color(s.r.textMuted).child(n.line),
-    ...(n.options ? [div().flex_none().ml(6).text_size(s.ts(11)).text_color(s.r.sec).child(n.options)] : [])] : [];
+    ...(n.optionsHint ? [div().flex_none().ml(6).text_size(s.ts(11)).text_color(s.r.sec).child(n.optionsHint)] : [])] : [];
+  // Row actions on the hovered and the selected Needs you row: reply, terminal, then done (a question) or peek (permission).
+  const acts = n && hot(r, o) && o.onAsk ? (n.kind === "gone" ? [["done", "x", "Dismiss ( d )"]] : [["reply", "reply", "Reply ( r )"], ["terminal", "square-terminal", "Go to terminal ( t )"],
+    n.kind === "permission" ? ["peek", "eye", "Peek ( p )"] : ["done", "check", "Done ( d )"]])
+    .map(([a, ic, tip]) => div().ml(2).child(iconButton(s, `tb-ask-${a}-${r.key}`, ic, (e, cx) => o.onAsk(r.key, a, cx), { size: 12, tooltip: tip }).size(20))) : [];
   return [chevron, glyph,
     div().min_w(0).flex_shrink_1().truncate().text_size(s.ts(13)).text_color(muted ? s.r.textMuted : s.r.text).child(r.title),
     div().id(`tb-id-${r.key}`).flex_none().ml(6).child(mono(s, idText(s, r.idText).text_size(s.ts(12)))),
     ...(r.subOf ? [div().flex_none().ml(6).text_size(s.ts(12)).text_color(s.r.textMuted).child(`sub-issue of ${r.subOf}`)] : []),
     ...(r.doneText ? [div().flex_none().ml(6).text_size(s.ts(11)).text_color(s.r.sec).child(r.doneText)] : []),
-    ...ask,
+    ...ask, ...acts,
     ...(hot(r, o) && o.onGithub ? [div().ml(4).child(openButton(s, `tb-gh-${r.key}`, "Open issue on github.com ( g )", (e, cx) => o.onGithub(r.key, cx)))] : []),
     div().flex_1(),
     ...(r.worker ? [div().ml(8).child(workerChip(s, `tb-w-${r.key}`, { text: r.worker, state: "claim" }).h(18))] : []),
@@ -235,7 +239,7 @@ export function table(s, tv, o) {
       .on_click((e, cx) => o.onOpen(r.key, e, cx))
       .on_hover((on, cx) => o.onRowHot?.(r.key, on, cx))
       .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); o.onMenu?.(r.key, e, cx); });
-    if (r.pinned && r.needs?.live && !r.selected) row = row.child(pulse(s, 0)); // the v2.5 ring; a selected row rests it
+    if (r.pinned && r.ask?.live && !r.selected) row = row.child(pulse(s, 0)); // the v2.5 ring; a selected row rests it
     return row.children(cols.map((c, n) => {
       let el = cell(s, c, n === lastI).children(bodyCell(s, c, r, o));
       if (c.id === "title") el = el.pl(10 + r.depth * 18).px(0).pr(10);

@@ -1,5 +1,5 @@
 import { BOARD_SORT, sortIssues } from "./sort.js";
-import { boardColumns, needsYouOrder, finishedFirst, NEEDS_YOU, ARCHIVE, DONE } from "./placement.js";
+import { boardColumns, needsYouOrder, finishedFirst, inNeedsYou, NEEDS_YOU, ARCHIVE, DONE } from "./placement.js";
 
 // The board as the pane holds it: snapshot + live events, filters, the columns (pane-design.md §8, §13, v3).
 
@@ -92,15 +92,17 @@ export function createModel({ me = null, owner = me, now = () => Date.now() } = 
     matches: (issue, f) => matchesFilters(issue, f),
 
     /**
-     * The columns (placement.js boardColumns) of the issues that pass the filters, each sorted: Status columns by
-     * `sort`, Needs you by waiting time, Done and Archive newest first.
-     * ctx: { local?(issue) → Local | null (the Local sort), blocked?: Set of ids, now?: ms }.
+     * The columns (placement.js boardColumns), each sorted: Status columns by `sort`, Needs you by waiting time
+     * (Agent gone last), Done and Archive newest first. Filters and search apply to every column but Needs you,
+     * which always holds every flagged or blocked issue.
+     * ctx: { local?(issue) → Local | null (the Local sort), blocked?: Set of ids, now?: ms, goneOf?(issue) → bool }.
      */
     sections(f = {}, sort = BOARD_SORT, ctx = {}) {
-      const shown = [...issues.values()].filter((i) => m.matches(i, f));
-      const cols = boardColumns(shown, { options: m.statusOptions(), blocked: ctx.blocked ?? new Set(), now: ctx.now ?? now() });
+      const blocked = ctx.blocked ?? new Set();
+      const shown = [...issues.values()].filter((i) => inNeedsYou(i, blocked) || m.matches(i, f));
+      const cols = boardColumns(shown, { options: m.statusOptions(), blocked, now: ctx.now ?? now() });
       for (const c of cols) {
-        c.issues = c.key === NEEDS_YOU ? needsYouOrder(c.issues) : c.key === DONE || c.key === ARCHIVE ? finishedFirst(c.issues)
+        c.issues = c.key === NEEDS_YOU ? needsYouOrder(c.issues, ctx.goneOf) : c.key === DONE || c.key === ARCHIVE ? finishedFirst(c.issues)
           : sortIssues(c.issues, sort, meta, { progress: m.progress, local: ctx.local });
       }
       return cols;

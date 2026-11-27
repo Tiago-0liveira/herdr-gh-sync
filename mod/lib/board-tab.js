@@ -73,14 +73,15 @@ export function panelState(root) {
 }
 
 /** { on, label, badge, dot, tooltip }. The badge counts "needs you"; without one, a dot for paused or down. */
-export function buttonView({ panelShown, active, needsYou = 0, connection, sync }) {
+export function buttonView({ panelShown, active, needsYou = 0, questions = null, permission = null, connection, sync }) {
   const on = !!panelShown && active === PANEL_CHILD;
   if (connection === "signedOut" || connection === "refused") return { on, label: "Issues", badge: null, dot: null, tooltip: connection === "refused" ? "Issues · token refused" : "Issues · not signed in" };
   const badge = needsYou > 0 ? needsYou : null;
   const down = connection === "unreachable";
   const paused = !down && !!sync?.paused;
   const dot = badge ? null : down ? "down" : paused ? "paused" : null;
-  const tooltip = badge ? `Issues · ${badge} of your changes ${badge === 1 ? "needs" : "need"} you`
+  const why = [...(questions ? [`${questions} question${questions === 1 ? "" : "s"}`] : []), ...(permission ? [`${permission} waiting for permission`] : [])];
+  const tooltip = badge ? `Issues · ${badge} ${badge === 1 ? "needs" : "need"} you${why.length ? `: ${why.join(", ")}` : ""}`
     : down ? "Issues · can't reach the hub" : paused ? pausedBanner(sync) : "Issues";
   return { on, label: "Issues", badge, dot, tooltip };
 }
@@ -88,10 +89,14 @@ export function buttonView({ panelShown, active, needsYou = 0, connection, sync 
 /** The button copy polls GET /meta and GET /sync itself (the panel copy may not have started yet).
  *  last: { cfg, meta?, sync?, error?: "unreachable" | "refused" } → buttonView's inputs. */
 export function buttonStatus({ cfg, meta = null, sync = null, error = null }, { blocked = [], badge = "needsYou" } = {}) {
-  if (!cfg) return { connection: "signedOut", needsYou: 0, sync: null };
-  if (error) return { connection: error, needsYou: 0, sync: null };
-  const needsYou = badge === "nothing" ? 0 : badge === "needsYou" ? needsYouCount(meta?.me?.needsYou, blocked) : (meta?.me?.needsYou?.length ?? 0);
-  return { connection: "live", needsYou, sync };
+  if (!cfg) return { connection: "signedOut", needsYou: 0, questions: 0, permission: 0, sync: null };
+  if (error) return { connection: error, needsYou: 0, questions: 0, permission: 0, sync: null };
+  const flagged = meta?.me?.needsYou ?? [];
+  const needsYou = badge === "nothing" ? 0 : badge === "needsYou" ? needsYouCount(flagged, blocked) : flagged.length;
+  // The tooltip's why: flagged issues are questions; blocked ones without a flag wait for permission.
+  const questions = needsYou ? flagged.length : 0;
+  const permission = needsYou ? Math.max(0, needsYou - questions) : 0;
+  return { connection: "live", needsYou, questions, permission, sync };
 }
 
 /** Herdr's tab bar pads its right end with px(10); our block sits past it, so it adds that padding itself. */

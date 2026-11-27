@@ -6,8 +6,8 @@ import { headerView } from "../../mod/lib/view.js";
 import { keyAction } from "../../mod/lib/keys.js";
 
 test("buttonStatus turns the button copy's last poll into buttonView's inputs", () => {
-  expect(buttonStatus({ cfg: null })).toEqual({ connection: "signedOut", needsYou: 0, sync: null });
-  expect(buttonStatus({ cfg: {}, meta: { me: { needsYou: ["3", "L-2"] } }, sync: { paused: null } })).toEqual({ connection: "live", needsYou: 2, sync: { paused: null } });
+  expect(buttonStatus({ cfg: null })).toEqual({ connection: "signedOut", needsYou: 0, questions: 0, permission: 0, sync: null });
+  expect(buttonStatus({ cfg: {}, meta: { me: { needsYou: ["3", "L-2"] } }, sync: { paused: null } })).toEqual({ connection: "live", needsYou: 2, questions: 2, permission: 0, sync: { paused: null } });
   expect(buttonStatus({ cfg: {}, error: "unreachable" })).toMatchObject({ connection: "unreachable", needsYou: 0 });
   expect(buttonStatus({ cfg: {}, error: "refused" }).connection).toBe("refused");
 });
@@ -65,9 +65,11 @@ test("the dot reads down when the hub is unreachable and paused when GitHub is p
   expect(v({ connection: "unreachable", sync: null, needsYou: 1 }).dot).toBeNull();
   expect(v({ connection: "signedOut", sync: null, needsYou: 3 })).toMatchObject({ badge: null, dot: null, tooltip: "Issues · not signed in" });
 });
-test("the tooltip says how many of your changes need you", () => {
-  expect(buttonView({ panelShown: false, active: null, needsYou: 2, ...live }).tooltip).toBe("Issues · 2 of your changes need you");
-  expect(buttonView({ panelShown: false, active: null, needsYou: 1, ...live }).tooltip).toBe("Issues · 1 of your changes needs you");
+test("the tooltip says how many need you, and why (pane-design v3 \"Needs you everywhere else\")", () => {
+  expect(buttonView({ panelShown: false, active: null, needsYou: 2, questions: 1, permission: 1, ...live }).tooltip).toBe("Issues · 2 need you: 1 question, 1 waiting for permission");
+  expect(buttonView({ panelShown: false, active: null, needsYou: 1, questions: 1, permission: 0, ...live }).tooltip).toBe("Issues · 1 needs you: 1 question");
+  expect(buttonView({ panelShown: false, active: null, needsYou: 3, questions: 3, permission: 0, ...live }).tooltip).toBe("Issues · 3 need you: 3 questions");
+  expect(buttonView({ panelShown: false, active: null, needsYou: 2, ...live }).tooltip).toBe("Issues · 2 need you");
   // The pane's own words, not the hub's log text.
   const since = new Date(2026, 10, 27, 15, 2).toISOString();
   expect(buttonView({ panelShown: false, active: null, needsYou: 0, connection: "live", sync: { paused: { since, reason: "unreachable", banner: "GitHub sync paused since 15:02, 3 changes waiting" } } }).tooltip).toBe("GitHub fetch paused since 15:02");
@@ -132,7 +134,7 @@ test("the block's current width comes from layout()", () => {
   expect(issuesBlockPx({ id: "root", children: [] })).toBeNull();
 });
 test("buttonStatus adds blocked agents to the hub's needs-you ids once each; the badge pref can turn it off", () => {
-  expect(buttonStatus({ cfg: {}, meta: { me: { needsYou: ["3"] } }, sync: null }, { blocked: ["3", "24"] }).needsYou).toBe(2);
+  expect(buttonStatus({ cfg: {}, meta: { me: { needsYou: ["3"] } }, sync: null }, { blocked: ["3", "24"] })).toMatchObject({ needsYou: 2, questions: 1, permission: 1 });
   expect(buttonStatus({ cfg: {}, meta: { me: { needsYou: ["3"] } }, sync: null }, { blocked: ["24"], badge: "nothing" }).needsYou).toBe(0);
 });
 

@@ -35,7 +35,12 @@ export const SAMPLE_ISSUES = [
   issue(7, "Pick the url slug style", "In progress", { needsYou: { at: at(30), by: "mbp", host: "sample", terminal: "t7" },
     claim: { worker: "lead-7", owner: "tiago", since: at(10), host: "sample", terminal: "t7" },
     comments: [{ id: 9, ghId: null, author: "lead-7", body: "Which slug style should urls use?\nkebab is the default.", createdAt: at(30), updatedAt: at(30), deleted: false, local: true, kind: "question", options: ["kebab", "snake", "camel"] }] }),
+  // Flagged, and the asker's terminal is gone: "Agent gone", last in Needs you, no pulse (its title keeps a "u" too).
+  issue(9, "Pick a cutoff for old runs", "Ready", { needsYou: { at: at(20), by: "mbp", host: "sample", terminal: "t9" },
+    comments: [{ id: 11, ghId: null, author: "lead-9", body: "Keep runs for 30 days?", createdAt: at(20), updatedAt: at(20), deleted: false, local: true, kind: "question", options: null }] }),
 ];
+/** Herdr's live terminals for the check's gallery: #7's asker is here; #9's (t9) is gone. */
+export const SAMPLE_TERMINALS = [{ address: "t7", name: "lead-7" }, { address: "t1", name: "lead-108" }];
 // Enough rows that the check also builds the virtual list (over 60 rows).
 for (let n = 200; n < 262; n++) SAMPLE_ISSUES.push(issue(n, `Backlog item ${n}`, "Backlog", n % 3 ? {} : { fields: { labels: ["chore"] } }));
 /** GET /issues/:id timelines for the check's gallery. */

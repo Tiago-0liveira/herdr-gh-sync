@@ -125,7 +125,7 @@ export function rowMenuSpec(issue, repo, start = null) {
  *  argument, so `props()` wins; init's argument is only a fallback. */
 export function copyRole(initArg, propsFn) {
   const p = propsFn() ?? initArg ?? {};
-  const role = p.menu ? "menu" : p.dialog ? "dialog" : p.button ? "button" : p.board ? "board" : p.issue != null ? "split" : "main";
+  const role = p.menu ? "menu" : p.button ? "button" : p.board ? "board" : p.issue != null ? "split" : "main";
   return { role, props: p };
 }
 

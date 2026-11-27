@@ -81,11 +81,11 @@ test("settings model: sync health pill, countdown, bar and stats", () => {
   expect(m.sync.countdown).toBe("4:10");
   expect(m.sync.until).toMatch(/^until the next cycle · \d\d:\d\d$/);
   expect(m.sync.bar).toBeCloseTo(50 / 300);
-  expect(m.sync.stats).toEqual([{ k: "Last cycle", v: expect.stringMatching(/^\d\d:\d\d · 4 s$/) }]);
+  expect(m.sync.stats).toEqual([{ k: "Last fetch", v: expect.stringMatching(/^\d\d:\d\d · 4 s$/) }]);
   // No Waiting or Errors rows, and no error pill, even from a hub that still sends the old fields.
   const old = settingsModel({ ...CTX, sync: { ...SYNC, queueLength: 2, errors: [{}] } }).sync;
   expect(old.pill).toEqual({ text: "Healthy", tone: "ok" });
-  expect(old.stats.map((x) => x.k)).toEqual(["Last cycle"]);
+  expect(old.stats.map((x) => x.k)).toEqual(["Last fetch"]);
   const paused = settingsModel({ ...CTX, sync: { ...SYNC, paused: { since: iso(-60_000), reason: "budget" } } }).sync;
   expect(paused.pill.tone).toBe("working");
   expect(paused.pill.text).toMatch(/^Paused since \d\d:\d\d$/);

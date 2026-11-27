@@ -37,8 +37,8 @@ test("issue view keys", () => {
 
 test("no New issue, no field pickers, no editors, no PR key (pane-design v3 \"Removed keys\")", () => {
   expect(keyAction(BOARD, { keystroke: "n" })).toBeNull();
-  for (const ks of ["n", "s", "a", "l", "p"]) expect(on(BOARD, ks)).toBeNull();
-  for (const ks of ["e", "b", "s", "a", "l", "p", "z", "i", "cmd-enter"]) expect(on(ISSUE, ks)).toBeNull();
+  for (const ks of ["n", "s", "a", "l"]) expect(on(BOARD, ks)).toBeNull();
+  for (const ks of ["e", "b", "s", "a", "l", "z", "i", "cmd-enter"]) expect(on(ISSUE, ks)).toBeNull();
   for (const v of [BOARD, ISSUE]) for (const ks of ["shift-g", "G"]) expect(on(v, ks)).toBeNull();
 });
 
@@ -71,4 +71,25 @@ test("g and ⇧A open the issue on github.com and the Agents popup", () => {
   expect(keyAction({ kind: "board" }, { keystroke: "A" })).toBe("agents");
   expect(keyAction({ kind: "issue" }, { keystroke: "A" })).toBeNull();
   expect(keyAction({ kind: "issue" }, { keystroke: "shift-a" })).toBeNull();
+});
+
+// pane-design v3 "Keys": the ask keys on a selected Needs you card and in the issue view.
+test("board keys: r replies, t jumps, d is Done, p peeks", () => {
+  expect(on(BOARD, "r")).toBe("ask:reply");
+  expect(on(BOARD, "t")).toBe("ask:terminal");
+  expect(on(BOARD, "d")).toBe("ask:done");
+  expect(on(BOARD, "p")).toBe("ask:peek");
+});
+
+test("issue keys: r t d p, digits 1–6 pick an option, c focuses the note; while a box is focused digits type", () => {
+  expect(on(ISSUE, "r")).toBe("ask:reply");
+  expect(on(ISSUE, "t")).toBe("ask:terminal");
+  expect(on(ISSUE, "d")).toBe("ask:done");
+  expect(on(ISSUE, "p")).toBe("ask:peek");
+  expect(on(ISSUE, "c")).toBe("note");
+  expect(on(ISSUE, "1")).toBe("ask:option:1");
+  expect(on(ISSUE, "6")).toBe("ask:option:6");
+  expect(on(ISSUE, "7")).toBeNull();
+  expect(on(ISSUE, "1", true)).toBeNull();
+  expect(on(BOARD, "1")).toBeNull();
 });

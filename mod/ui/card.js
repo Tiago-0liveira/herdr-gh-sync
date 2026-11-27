@@ -11,13 +11,16 @@ function metaPart(s, p) {
 }
 
 export function card(s, cv, o) {
-  const needs = cv.needs;
+  const needs = cv.ask; // asks.js askCard: the pill, the first line, "N options"; no controls
   // The meta row: id · spacer · age (Status cards), or id · spacer · Status (Needs you cards).
   const [first, ...rest] = cv.meta;
   let el = v_flex().id(`card-${cv.id}`).relative().flex_none().px(10).py(8).gap(6).rounded(s.rad(8)).bg(s.r.cardBg).border_1()
     .border_color(cv.selected ? s.r.cardSelected : s.r.cardBorder).cursor_pointer().hover((x) => x.bg(s.r.rowHover))
     .on_click((e, cx) => o.onOpen(e, cx)).on_mouse_down("right", (e, cx) => { cx.stop_propagation(); o.onMenu(e, cx); })
     .on_hover((on, cx) => { if (on) o.onHover?.(cx); o.onHoverState?.(on, cx); })
+    // A flagged Needs you card can be dragged out (it stays in place at 45 % while it moves; no ghost).
+    .when(Boolean(o.onDown), (x) => x.on_mouse_down("left", (e, cx) => o.onDown(e, cx)))
+    .when(Boolean(o.dragging), (x) => x.opacity(0.45))
     .child(h_flex().h(16).gap(6).items_center().text_size(s.ts(11)).text_color(s.r.sec)
       .when(cv.closedGlyph, (x) => x.child(closedGlyph(s)))
       .child(metaPart(s, first))
@@ -28,7 +31,7 @@ export function card(s, cv, o) {
   if (needs) {
     el = el.child(h_flex().h(18).gap(6).items_center()
       .child(kindPill(s, needs, `ckp-${cv.id}`)).child(div().flex_1())
-      .when(Boolean(needs.options), (x) => x.child(div().flex_none().text_size(s.ts(11)).text_color(s.r.sec).child(needs.options))))
+      .when(Boolean(needs.optionsHint), (x) => x.child(div().flex_none().text_size(s.ts(11)).text_color(s.r.sec).child(needs.optionsHint))))
       .child(div().min_w(0).truncate().text_size(s.ts(12)).line_height("16px").text_color(s.r.textMuted).child(needs.line));
   }
   el = el.child(h_flex().h(16).gap(6).items_center().min_w(0).overflow_hidden()

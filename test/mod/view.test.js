@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { bannerView, cardView, filterBarHeight, headerView, issueView, needsView, rowView, sectionView } from "../../mod/lib/view.js";
+import { bannerView, cardView, filterBarHeight, headerView, issueView, rowView, sectionView } from "../../mod/lib/view.js";
+import { askCard } from "../../mod/lib/asks.js";
 import { hubIssue } from "./fixtures.js";
 
 const NOW = Date.parse("2026-11-19T12:43:00Z");
@@ -104,6 +105,11 @@ test("an empty unfolded section says 'No issues'", () => {
 });
 
 const SYNC = { lastCycle: null, nextCycleAt: null, paused: null, running: false };
+
+test("hub unreachable: what still works (pane-design v3 \"Fetch\")", () => {
+  const b = bannerView(SYNC, "unreachable", 900, { copyAt: new Date(2026, 10, 19, 12, 52).toISOString() })[0];
+  expect(b.line2).toBe("Showing the copy from 12:52. Replies, Done and notes are off until it answers. Go to terminal still works.");
+});
 
 test("hub unreachable hides the paused banner", () => {
   const paused = { ...SYNC, paused: { since: "2026-11-19T12:20:00Z", reason: "unreachable", banner: "" } };
@@ -288,6 +294,17 @@ test("a comment row: who and when; a local note is tagged local; no via hub, pen
   expect(commentView(hubComment(6, { deleted: true }), { me: "tiago", now: NOW })).toMatchObject({ deleted: true, body: "Deleted on GitHub" });
 });
 
+test("timeline rows: a local note has the local tag, a question is a question with its options, an answer an answer", () => {
+  expect(commentView(hubComment(5, { local: true, kind: "note" }), { now: NOW })).toMatchObject({ tag: "local", question: false, answer: false });
+  const qv = commentView(hubComment(6, { local: true, kind: "question", options: ["kebab", "snake"] }), { now: NOW, open: new Set([6]) });
+  expect(qv).toMatchObject({ tag: "local", question: true, options: ["kebab", "snake"], open: true, pill: "Waiting for you" });
+  expect(commentView(hubComment(6, { local: true, kind: "question" }), { now: NOW })).toMatchObject({ question: true, options: [], open: false, pill: "Answered" });
+  expect(commentView(hubComment(7, { local: true, kind: "answer" }), { now: NOW })).toMatchObject({ answer: true, question: false });
+  const gh = commentView(hubComment(8), { now: NOW });
+  expect(gh.tag).toBeUndefined();
+  expect(gh).toMatchObject({ question: false, answer: false });
+});
+
 test("conflictText is gone", () => {
   expect(viewLib.conflictText).toBeUndefined();
 });
@@ -386,34 +403,32 @@ const asked = (o = {}) => hubIssue(12, { fields: { Status: "In progress" }, need
   comments: [{ id: 1, ghId: null, author: "lead-12", body: "Old question", createdAt: "2026-11-19T12:00:00Z", updatedAt: "2026-11-19T12:00:00Z", deleted: false, local: true, kind: "question", options: null },
     { id: 2, ghId: null, author: "lead-12", body: "Which slug style?\nMore detail here", createdAt: "2026-11-19T12:39:00Z", updatedAt: "2026-11-19T12:39:00Z", deleted: false, local: true, kind: "question", options: ["kebab", "snake", "camel"] }], ...o });
 
-test("needsView: a question has its pill with the wait, the newest question's first line and its options", () => {
-  expect(needsView(asked(), { blocked: new Set(), now: NOW })).toEqual({ kind: "question", pill: "Question · 4m", live: true, line: "Which slug style?", options: "3 options" });
-  const one = asked({ comments: [{ ...asked().comments[1], options: ["yes"] }] });
-  expect(needsView(one, { blocked: new Set(), now: NOW }).options).toBe("1 option");
-  expect(needsView(asked({ comments: [] }), { blocked: new Set(), now: NOW })).toMatchObject({ line: "", options: null });
-});
+const HERE = { terminal: "t3", name: "lead-12", here: true, exists: true };
+const ask = (i, o = {}) => askCard(i, { target: HERE, blocked: false, now: NOW, ...o });
 
-test("needsView: a blocked agent without a flag waits for permission; a gone asker is not live", () => {
-  const blocked = hubIssue(13, { claim: { worker: "lead-13", owner: "tiago", since: "2026-11-19T12:00:00Z", host: "mac", terminal: "t4" } });
-  expect(needsView(blocked, { blocked: new Set(["13"]), now: NOW })).toEqual({ kind: "permission", pill: "Permission", tip: "Waiting for permission", live: true, line: "lead-13 stopped at a permission prompt", options: null });
-  expect(needsView(asked(), { blocked: new Set(), now: NOW, gone: true })).toMatchObject({ kind: "gone", pill: "Agent gone", live: false, line: "Which slug style?" });
-  expect(needsView(hubIssue(14), { blocked: new Set(), now: NOW })).toBeNull();
-});
-
-test("a Needs you card: meta id · Status, the pill, the first line and options; it pulses while live", () => {
-  const cv = cardView(asked(), ctx({ bp: "board", column: "Needs you", needs: needsView(asked(), { blocked: new Set(), now: NOW }), statusColor: "YELLOW" }));
-  expect(cv.needs).toMatchObject({ pill: "Question · 4m", line: "Which slug style?", options: "3 options" });
+test("a Needs you card: meta id · Status, the ask pill, the first line and options; it pulses while live", () => {
+  const cv = cardView(asked(), ctx({ bp: "board", column: "Needs you", ask: ask(asked()), statusColor: "YELLOW" }));
+  expect(cv.ask).toEqual(ask(asked()));
+  expect(cv.ask).toMatchObject({ pill: "Question · 4m", line: "Which slug style?", optionsHint: "3 options" });
   expect(cv.meta).toEqual([{ key: "id", text: "#12" }, { key: "status", text: "In progress", color: "YELLOW" }]);
   expect(cv.needsYou).toBe(true);
-  const gone = cardView(asked(), ctx({ bp: "board", column: "Needs you", needs: needsView(asked(), { blocked: new Set(), now: NOW, gone: true }) }));
+  const gone = cardView(asked(), ctx({ bp: "board", column: "Needs you", ask: ask(asked(), { target: { ...HERE, exists: false } }) }));
+  expect(gone.ask.pill).toBe("Agent gone");
   expect(gone.needsYou).toBe(false);
-  for (const k of ["reply", "buttons", "optionsList"]) expect(Object.keys(cv)).not.toContain(k);
+});
+
+test("cards and rows carry no ask controls", () => {
+  const deep = (o, out = []) => { if (o && typeof o === "object") for (const [k, v] of Object.entries(o)) { out.push(k); deep(v, out); } return out; };
+  const cv = cardView(asked(), ctx({ bp: "board", column: "Needs you", ask: ask(asked()) }));
+  const rv = rowView(asked(), ctx({ width: 368, column: "Needs you", ask: ask(asked()) }));
+  expect(rv.ask).toEqual(ask(asked()));
+  for (const v of [cv, rv]) for (const k of ["reply", "options", "button", "canReply"]) expect(deep(v)).not.toContain(k);
 });
 
 test("a Needs you row is three lines: title + pill, id · worker · Status, the first line + options", () => {
-  const rv = rowView(asked(), ctx({ width: 368, column: "Needs you", needs: needsView(asked(), { blocked: new Set(), now: NOW }), statusColor: "YELLOW" }));
+  const rv = rowView(asked(), ctx({ width: 368, column: "Needs you", ask: ask(asked()), statusColor: "YELLOW" }));
   expect(rv.lines).toBe(3);
-  expect(rv.needs).toMatchObject({ pill: "Question · 4m", line: "Which slug style?", options: "3 options" });
+  expect(rv.ask).toMatchObject({ pill: "Question · 4m", line: "Which slug style?", optionsHint: "3 options" });
   expect(rv.status).toEqual({ text: "In progress", color: "YELLOW" });
   expect(rv.needsYou).toBe(true);
 });

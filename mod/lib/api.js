@@ -3,6 +3,7 @@
 
 export const ROUTES_USED = [
   "GET /meta", "GET /issues", "GET /issues/:id", "POST /issues/:id/start", "POST /issues/:id/stop",
+  "POST /issues/:id/answer", "POST /issues/:id/clear", "POST /issues/:id/notes",
   "GET /sync", "GET /events", "GET /labels", "GET /users", "GET /workers",
 ];
 
@@ -58,6 +59,12 @@ export function createApi({ fetch, baseUrl, token }) {
     get: (id) => call("GET", `/issues/${enc(id)}`),
     start: (id, agent, host = null, terminal = null) => call("POST", `/issues/${enc(id)}/start`, { agent, host, terminal }),
     stop: (id) => call("POST", `/issues/${enc(id)}/stop`),
+    /** The reply typed into the asker's terminal, saved as its answer; it clears the flag. 409 → StaleError. */
+    answer: (id, text, version) => call("POST", `/issues/${enc(id)}/answer`, { text, version }),
+    /** Done (how "done") or dragged out of Needs you ("drag"). 409 → StaleError. */
+    clear: (id, version, how) => call("POST", `/issues/${enc(id)}/clear`, { version, how }),
+    /** A local note: it stays in the hub, never posted to GitHub. */
+    note: (id, text) => call("POST", `/issues/${enc(id)}/notes`, { text }),
     sync: () => call("GET", "/sync"),
     labels: () => call("GET", "/labels"),
     users: () => call("GET", "/users"),

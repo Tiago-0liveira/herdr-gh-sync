@@ -26,7 +26,7 @@ function issueLine(s, id, it, o) {
 }
 
 /**
- * d: { iv, meta, issue, subs, relations, timeline, comment(id), md, statusColor, parentLine, start }
+ * d: { iv, meta, issue, subs, relations, timeline, comment(id), md, statusColor, parentLine, start, askEl? (ui/ask.js), noteEl? (the Local note box) }
  * o: handlers. Returns { el, commentIndex } so main can scroll to a comment.
  */
 export function issueBody(s, d, o) {
@@ -47,14 +47,16 @@ export function issueBody(s, d, o) {
 
   const props = () => {
     if (!wide && iv.fieldsCollapsed && !d.fieldsOpen) return div().id("iv-fields-fold").h(28).flex().items_center().text_size(s.ts(12)).text_color(s.r.textMuted).cursor_pointer().on_click((e, cx) => o.onFieldsOpen(e, cx)).child("Fields ▸");
-    return propertiesBlock(s, iv.sections, { sidebar: wide, statusColor: d.statusColor, agent: d.agent, relations: d.relations, onOpen: o.onOpen, onChip: o.onChip, onAgent: o.onAgent, onUrl: o.onUrl, localBase: d.localBase });
+    return propertiesBlock(s, iv.sections, { sidebar: wide, statusColor: d.statusColor, agent: d.agent, agentTip: d.agentTip, relations: d.relations, onOpen: o.onOpen, onChip: o.onChip, onAgent: o.onAgent, onUrl: o.onUrl, localBase: d.localBase });
   };
 
   // Scroll area, in iv.order.scroll order.
   const kids = [];
   const commentIndex = new Map();
   for (const part of iv.order.scroll) {
-    if (part === "properties") kids.push(props());
+    // The ask block: the only place to answer from the pane, at the top (pane-design v3 "The ask block").
+    if (part === "notices") { if (d.askEl) kids.push(v_flex().pt(wide ? 12 : 0).child(d.askEl)); }
+    else if (part === "properties") kids.push(props());
     else if (part === "description") {
       const body = d.issue.fields.body ? markdown(s, `iv-body-${d.issue.id}`, d.issue.fields.body, d.md) : div().text_size(s.ts(12)).text_color(s.r.sec).child("No description");
       // As on GitHub, the body has no kicker; it is read-only (no Edit button).
@@ -66,7 +68,7 @@ export function issueBody(s, d, o) {
       kids.push(sectionKicker(s, `Sub-issues ${d.subs.done}/${total}`, null, bar));
       for (const it of d.subs.items) kids.push(issueLine(s, `sub-${it.id ?? it.ref}`, it, o));
     } else if (part === "timeline") {
-      kids.push(sectionKicker(s, d.comments.length ? `Activity · ${d.comments.length} comment${d.comments.length === 1 ? "" : "s"}` : "Activity"));
+      kids.push(sectionKicker(s, `Timeline ${d.comments.length}`));
       // Each timeline item is a direct child of the scroll area, so scroll_to_item finds a comment.
       for (const t of timelineEls(s, d.timeline, { comment: d.comment, onFold: o.onFold })) {
         if (t.commentId != null) commentIndex.set(t.commentId, kids.length);
@@ -79,7 +81,8 @@ export function issueBody(s, d, o) {
   if (o.scroll) scroll = scroll.track_scroll(o.scroll);
   // h_full: inside an h_flex row (items_center) a column would shrink to its content and the scroll area to zero.
   const main = v_flex().flex_1().min_w(wide ? 360 : 0).min_h(0).when(wide, (x) => x.h_full())
-    .child(s.win98 ? div().flex_1().min_h(0).m(4).child(well(s, scroll.size_full())) : scroll);
+    .child(s.win98 ? div().flex_1().min_h(0).m(4).child(well(s, scroll.size_full())) : scroll)
+    .when(iv.order.pinned.includes("note") && Boolean(d.noteEl), (x) => x.child(div().flex_none().px(px).child(d.noteEl)));
   if (!wide) return { el: v_flex().flex_1().min_h(0).child(head).child(main), commentIndex };
   const side = v_flex().id("iv-side").w(280).flex_none().h_full().border_l(1).border_color(s.r.divider).px(14).py(8).overflow_y_scrollbar()
     .child(props());

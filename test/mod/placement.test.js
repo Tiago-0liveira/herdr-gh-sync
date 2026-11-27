@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { NEEDS_YOU, ARCHIVE, DONE, LOCAL_ORDER, localMidnight, isArchived, columnOf, boardColumns, dropAction, needsByStatus, needsYouOrder, finishedFirst } from "../../mod/lib/placement.js";
+import { NEEDS_YOU, ARCHIVE, DONE, LOCAL_ORDER, localMidnight, isArchived, columnOf, boardColumns, dropAction, needsByStatus, needsYouOrder, finishedFirst, beginCardDrag, moveCardDrag, endCardDrag } from "../../mod/lib/placement.js";
 import { STATUS_OPTIONS, hubIssue } from "./fixtures.js";
 
 // Local time throughout: the Archive cutoff is the viewer's own midnight.
@@ -92,6 +92,27 @@ test("dropAction: only out of Needs you clears the flag", () => {
   expect(dropAction("Ready", "Done")).toBeNull();
 });
 
+// pane-design v3 "Dragged out": only a flagged Needs you card drags, only out; under 4 px it is a click.
+test("a card drag: only a flagged Needs you card starts one", () => {
+  const flagged = hubIssue(12, { needsYou: { at: "2026-11-27T09:00:00Z", by: "mbp", host: null, terminal: null } });
+  expect(beginCardDrag(flagged, "Needs you", 10, 10)).toMatchObject({ id: "12", from: "Needs you", live: false });
+  expect(beginCardDrag(hubIssue(13), "Needs you", 10, 10)).toBeNull(); // permission-only: no flag to clear
+  expect(beginCardDrag(flagged, "Ready", 10, 10)).toBeNull();
+});
+
+test("a card drag: 4 px makes it live; releasing outside Needs you clears, inside cancels, a short one is a click", () => {
+  const flagged = hubIssue(12, { version: 4, needsYou: { at: "2026-11-27T09:00:00Z", by: "mbp", host: null, terminal: null } });
+  const d0 = beginCardDrag(flagged, "Needs you", 10, 10);
+  expect(moveCardDrag(d0, 12, 11, "Needs you").live).toBe(false);
+  const d1 = moveCardDrag(d0, 10, 15, "Ready");
+  expect(d1).toMatchObject({ live: true, over: "Ready" });
+  expect(endCardDrag(d1, "Ready")).toEqual({ clear: "12", version: 4 });
+  expect(endCardDrag(d1, "Archive")).toEqual({ clear: "12", version: 4 });
+  expect(endCardDrag(d1, "Needs you")).toEqual({ cancel: true });
+  expect(endCardDrag(d0, "Needs you")).toEqual({ click: true });
+  expect(endCardDrag(null, "Ready")).toEqual({});
+});
+
 test("needsByStatus counts the Needs you issues per the column they'd sit in otherwise", () => {
   const m = needsByStatus([st("Ready", { rest: { needsYou: flag } }), st("Ready", { n: 2 }), st(null, { n: 3, rest: { needsYou: flag } })], ctx());
   expect([...m]).toEqual([["Ready", 2], ["Backlog", 1]]);
@@ -102,4 +123,10 @@ test("needsYouOrder: flagged by waiting time, longest first, then blocked-only; 
   expect(needsYouOrder([st("Ready", { n: 9 }), f(1, "2026-11-27T09:30:00Z"), f(2, "2026-11-27T09:00:00Z")]).map((i) => i.id)).toEqual(["2", "1", "9"]);
   const d = (n, at) => st("Done", { n, rest: { statusChangedAt: at } });
   expect(finishedFirst([d(1, yesterday), d(2, today0), d(3, null)]).map((i) => i.id)).toEqual(["2", "1", "3"]);
+});
+
+test("needsYouOrder: an Agent gone card sorts last", () => {
+  const f = (n, at) => st("Ready", { n, rest: { needsYou: { ...flag, at } } });
+  const list = [st("Ready", { n: 9 }), f(1, "2026-11-27T09:30:00Z"), f(2, "2026-11-27T09:00:00Z")];
+  expect(needsYouOrder(list, (i) => i.id === "2").map((i) => i.id)).toEqual(["1", "9", "2"]);
 });

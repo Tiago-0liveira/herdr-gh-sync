@@ -1,7 +1,7 @@
-// The issue's properties, read-only (pane-design.md "Read-only hub (v3)" → "Issue view, read-only"; the
-// layout is §8 "Issue view sections (v2)"): Assignees, Labels, the Project box (Status), Relationships,
-// Agents, Development (the local branch). Data comes from lib/issue-page.js `properties`; this only draws it.
-import { div, h_flex, v_flex, icon, avatar, statusDot, idText, progress, reviewChip, segments, agentIcon, iconButton, tag } from "./kit.js";
+// The issue's properties, read-only (pane-design.md "Read-only hub (v3)" → "Issue view, read-only"): the From GitHub
+// box (Status, Assignees, Labels, relationships), the Local box (agent, progress, reviews, branch), then the v2.6
+// Agents box. Data comes from lib/issue-page.js `properties`; this only draws it.
+import { div, h_flex, v_flex, icon, avatar, statusDot, idText, progress, reviewChip, segments, agentIcon, iconButton, tag, workerChip, localTag } from "./kit.js";
 import { label } from "./label.js";
 import { agentLine } from "../lib/issue-agents.js";
 import { localLine } from "../lib/local.js";
@@ -15,18 +15,44 @@ function section(s, id, title, body) {
 
 const none = (s, text) => div().text_size(s.ts(12.5)).text_color(s.r.sec).child(text);
 
-/** The Project box: the Status row (dot and name), read from GitHub. */
-function projectBox(s, p, o) {
-  let box = v_flex().gap(2).px(10).py(8).rounded(s.rad(8)).border_1().border_color(s.r.divider)
-    .child(h_flex().h(20).items_center().text_size(s.ts(11.5)).text_color(s.r.sec).child(div().min_w(0).truncate().child(p.title)));
-  for (const r of p.rows) {
-    const value = r.value == null ? div().text_color(s.r.sec).child("None")
-      : h_flex().gap(6).items_center().child(statusDot(s, o.statusColor)).child(div().text_color(s.r.text).child(r.value));
-    box = box.child(h_flex().id(`prop-f-${r.key}`).min_h(26).gap(8).items_center().mx(-4).px(4).rounded(s.rad(6)).text_size(s.ts(12.5))
-      .child(div().w(72).flex_none().text_size(s.ts(12)).text_color(s.r.textMuted).child(r.label))
-      .child(h_flex().flex_1().min_w(0).gap(6).items_center().child(value)));
+/** A box (the §8 Project box pattern): 1 px border, radius 8, padding 8/10, a header h20 (11.5 medium sec) with its
+ *  right side, then rows of min_h 26 with a w72 muted label. */
+function box(s, id, title, right, rows) {
+  return v_flex().id(`prop-${id}`).gap(2).px(10).py(8).rounded(s.rad(8)).border_1().border_color(s.r.divider)
+    .child(h_flex().h(20).gap(6).items_center().text_size(s.ts(11.5)).font_medium().text_color(s.r.sec).child(div().min_w(0).truncate().child(title)).child(div().flex_1()).children(right))
+    .children(rows);
+}
+const boxRow = (s, id, name, body) => h_flex().id(id).min_h(26).gap(8).items_center().mx(-4).px(4).text_size(s.ts(12.5))
+  .child(div().w(72).flex_none().text_size(s.ts(12)).text_color(s.r.textMuted).child(name)).child(h_flex().flex_1().min_w(0).gap(6).items_center().flex_wrap().child(body));
+
+/** From GitHub: Status (dot, name, since), Assignees, Labels, then a rule and the read-only relationships. */
+function githubBox(s, sec, o) {
+  const rows = sec.rows.map((r) => {
+    if (r.key === "Status") return boxRow(s, "prop-f-Status", r.label, r.value == null ? none(s, "None")
+      : h_flex().gap(6).items_center().child(statusDot(s, o.statusColor)).child(div().text_color(s.r.text).child(r.value))
+        .when(Boolean(r.since), (x) => x.child(div().text_size(s.ts(11.5)).text_color(s.r.sec).child(r.since))));
+    if (r.key === "Assignees") return boxRow(s, "prop-f-Assignees", r.label, r.items.length
+      ? v_flex().gap(4).children(r.items.map((a) => h_flex().h(22).gap(6).items_center().text_color(s.r.text).child(avatar(s, a.initials, 20)).child(a.login))) : div().text_color(s.t.dim).child(r.empty));
+    return boxRow(s, `prop-f-${r.key}`, r.label, r.items.length
+      ? h_flex().flex_wrap().gap(4).items_center().children(r.items.map((l) => label(s, l))) : div().text_color(s.t.dim).child(r.empty));
+  });
+  if (sec.relationships && (o.relations ?? []).length) {
+    rows.push(div().h(1).my(4).flex_none().bg(s.r.divider));
+    rows.push(v_flex().children(o.relations.map((it) => relRow(s, `rel-${it.kind}-${it.id ?? it.ref}`, it, o))));
   }
-  return box;
+  return box(s, "github", sec.title, sec.note ? [div().flex_none().text_size(s.ts(11)).font_normal().text_color(s.r.sec).child(sec.note)] : [], rows);
+}
+
+/** Local (never sent to GitHub): the claim's agent, Progress and Reviews, the branch and its changes. */
+function localBox(s, sec, o) {
+  const rows = [];
+  if (sec.agent) rows.push(boxRow(s, "prop-agent", "Agent", h_flex().gap(6).items_center().min_w(0)
+    .child(workerChip(s, "prop-agent-chip", { text: sec.agent.text, state: sec.agent.state }, o.agentTip ?? null))
+    .child(div().text_size(s.ts(11.5)).text_color(s.r.sec).child(sec.agent.since))));
+  const ab = sec.run && o.agent ? agentBox(s, o.agent, o.onChip) : null;
+  if (ab) rows.push(ab);
+  if (sec.local) rows.push(boxRow(s, "prop-branch", "Branch", localRow(s, sec.local, o.localBase)));
+  return box(s, "local", sec.title, [localTag(s), div().flex_none().text_size(s.ts(11)).font_normal().text_color(s.r.sec).child(sec.note)], rows);
 }
 
 /** Read-only Progress and Reviews rows (an agent run). a: { run (runView), set, reviews (chips), reviewMeta } */
@@ -99,23 +125,12 @@ export function propertiesBlock(s, sections, o) {
   const kids = [];
   for (const sec of sections) {
     switch (sec.key) {
-      case "assignees": kids.push(section(s, "assignees", "Assignees", sec.items.length
-        ? v_flex().gap(4).children(sec.items.map((a) => h_flex().h(22).gap(6).items_center().text_size(s.ts(12.5)).text_color(s.r.text).child(avatar(s, a.initials, 20)).child(a.login)))
-        : none(s, sec.empty))); break;
-      case "labels": kids.push(section(s, "labels", "Labels", sec.items.length
-        ? h_flex().flex_wrap().gap(4).items_center().children(sec.items.map((l) => label(s, l)))
-        : none(s, sec.empty))); break;
-      case "project": kids.push(projectBox(s, sec, o)); { const ab = o.agent ? agentBox(s, o.agent, o.onChip) : null; if (ab) kids.push(ab); } break;
-      case "relationships": kids.push(section(s, "rel", "Relationships", v_flex().children((o.relations ?? []).map((it) => relRow(s, `rel-${it.kind}-${it.id ?? it.ref}`, it, o))))); break;
+      case "github": kids.push(githubBox(s, sec, o)); break;
+      case "local": kids.push(localBox(s, sec, o)); break;
       case "agents": kids.push(section(s, "agents", `Agents ${sec.rows.length}`, v_flex().children(sec.rows.map((a) => agentRow(s, a, o))))); break;
-      case "development": kids.push(section(s, "dev", "Development", localRow(s, sec.local, o.localBase))); break;
       default: break;
     }
   }
-  if (o.sidebar) {
-    const out = [];
-    kids.forEach((k, n) => { if (n) out.push(div().h(1).my(8).flex_none().bg(s.r.divider)); out.push(k); });
-    return v_flex().children(out);
-  }
-  return v_flex().gap(12).pt(2).pb(14).border_b(1).border_color(s.r.divider).children(kids);
+  if (o.sidebar) return v_flex().gap(10).children(kids);
+  return v_flex().gap(10).pt(2).pb(14).border_b(1).border_color(s.r.divider).children(kids);
 }

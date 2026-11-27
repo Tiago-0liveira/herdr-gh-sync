@@ -81,3 +81,23 @@ test("configAction: a new hub in config.json while live reconnects there (hgs lo
   expect(configAction(null, null, "signedOut")).toBe("none");
   expect(configAction(null, real, "signedOut")).toBe("connect");
 });
+
+test("answer, clear and note post to the hub's Needs you and notes routes", async () => {
+  const { a, calls } = api(() => [200, { id: "12" }]);
+  await a.answer("12", "y", 4);
+  await a.clear("12", 4, "drag");
+  await a.note("12", "n");
+  expect(calls.map((c) => [c.method, c.url.replace("http://127.0.0.1:7418", ""), c.body])).toEqual([
+    ["POST", "/issues/12/answer", { text: "y", version: 4 }],
+    ["POST", "/issues/12/clear", { version: 4, how: "drag" }],
+    ["POST", "/issues/12/notes", { text: "n" }],
+  ]);
+  for (const r of ["POST /issues/:id/answer", "POST /issues/:id/clear", "POST /issues/:id/notes"]) expect(ROUTES_USED).toContain(r);
+});
+
+test("a 409 on answer is a StaleError with the issue as it is now", async () => {
+  const current = { id: "12", version: 9, needsYou: null };
+  const e = await api(() => [409, { error: "stale version", current }]).a.answer("12", "y", 4).catch((x) => x);
+  expect(e).toBeInstanceOf(StaleError);
+  expect(e.current).toEqual(current);
+});

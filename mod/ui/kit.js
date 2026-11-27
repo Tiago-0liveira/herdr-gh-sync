@@ -7,7 +7,8 @@ import { alpha, isWin98, roles, statusColor, agentStateColor } from "../lib/toke
 import { wellIn, raised } from "./win98.js";
 
 const OWN = new Set(["filter", "git-pull-request", "link", "ban", "more", "key", "unplug", "corner-down-right", "pause-circle", "issues", "board", "table", "circle-slash", "arrow-up-down", "arrow-up", "arrow-down", "grip", "play",
-  "external-link", "git-pull-request-draft", "git-pull-request-closed", "git-merge", "user", "user-check", "user-x", "circle-x", "square-terminal", "eye", "archive"]);
+  "external-link", "git-pull-request-draft", "git-pull-request-closed", "git-merge", "user", "user-check", "user-x", "circle-x", "square-terminal", "eye", "archive",
+  "message-circle-question", "shield-alert", "corner-down-left", "reply"]);
 export const iconPath = (name) => (OWN.has(name) ? `mods/herdr-gh-sync/icons/${name}.svg` : name === "agent" ? "icons/agent.svg" : `mods/workspace-chrome/${name}.svg`);
 
 /** over: { win98 } forces the win98 look (the check's gallery draws it in any theme). */

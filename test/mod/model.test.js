@@ -312,3 +312,24 @@ test("a snapshot that fails to load drops its buffer", () => {
   m.applySnapshot([], META, 6);
   expect(m.issue("1")).toBeNull();
 });
+
+test("Needs you ignores the filters and the search, so it matches the Issues button; Agent gone sorts last", () => {
+  const flag = (at) => ({ at, by: "mbp", host: null, terminal: null });
+  const { m } = model([
+    hubIssue(1, { fields: { Status: "Ready", labels: ["bug"] }, needsYou: flag("2026-11-19T10:00:00Z") }),
+    hubIssue(2, { fields: { Status: "Ready" }, needsYou: flag("2026-11-19T11:00:00Z") }),
+    hubIssue(3, { fields: { Status: "Ready" } }),
+    hubIssue(4, { fields: { Status: "Ready", labels: ["bug"] } }),
+  ]);
+  const s = m.sections({ label: ["bug"], q: "Issue" }, BOARD_SORT, { blocked: new Set(["3"]), goneOf: (i) => i.id === "1" });
+  expect(s[0].issues.map((i) => i.id)).toEqual(["2", "3", "1"]);
+  expect(s.find((x) => x.key === "Ready").issues.map((i) => i.id)).toEqual(["4"]);
+  expect(m.sections({ q: "zzz" })[0].count).toBe(2);
+});
+
+test("applying a needs_you event with a newer issue replaces it", () => {
+  const { m } = model([hubIssue(12, { version: 1 })]);
+  const r = m.applyEvent(ev(1, "needs_you", hubIssue(12, { version: 2, needsYou: { at: "2026-11-19T11:00:00Z", by: "mbp", host: null, terminal: null } }), "mbp"));
+  expect(r.changedIds).toEqual(["12"]);
+  expect(m.issue("12").version).toBe(2);
+});

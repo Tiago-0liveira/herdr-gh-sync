@@ -1,5 +1,5 @@
 // herdr-gh-sync pane: the hub's board, live. Roles: the docked copy (board), a split copy
-// (props.issue: one issue), and popup/dialog copies (props.menu / props.dialog) that return
+// (props.issue: one issue), and popup copies (props.menu, opened as a popup or a dialog) that return
 // results through setShared. Every decision is in ./lib (tested with bun); ./ui only draws.
 import { View } from "gpui-kit";
 import { checking, readTextFile, home, exec, machines, agents, props, shared, setShared, run, settings, openOverlay, nextCommand, notify, terminals, knownAgents, panes } from "herdr";
@@ -13,12 +13,14 @@ import { keyAction } from "./lib/keys.js";
 import { startAllowed, blockedIds, runView, reviewChips, parseLaunch, startingText, runsShared, runsValue, publishNeeded, RUNS_HEARTBEAT_MS, reviewsPending, reviewRows, exitCodesToRead, exitCodeOf, settingsSaves, canStart, reviewTerms, RUNS_KEY, DEFAULT_CLAIM_NAME, DEFAULT_START_PROMPT, DEFAULT_REVIEW_PROMPT } from "./lib/runs.js";
 import { matchAgent, agentTooltip, myAgentsView } from "./lib/agents.js";
 import { breakpoint, heightMode, logicalSize, columns as columnWidth, screenBreakpoint } from "./lib/layout.js";
-import { filterBarHeight, bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, needsView, ARCHIVE_PAGE, activeFilters, filterButtons, filterMenu, filterMenuHeight, filterButtonText, menuLabels, FILTER_KINDS, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, settingsView } from "./lib/view.js";
+import { filterBarHeight, bannerView, headerView, screenFor, rowView, sectionView, cardView, columnView, ARCHIVE_PAGE, activeFilters, filterButtons, filterMenu, filterMenuHeight, filterButtonText, menuLabels, FILTER_KINDS, setFilter, isEmptyResult, popupHeight, issueView, issueMeta, commentView, settingsView } from "./lib/view.js";
 import { cycleStrip as cycleText, issueId, clock, githubLink, webLink } from "./lib/format.js";
 import { timelineItems } from "./lib/timeline.js";
-import { NEEDS_YOU, ARCHIVE, needsByStatus } from "./lib/placement.js";
+import { NEEDS_YOU, ARCHIVE, needsByStatus, inNeedsYou, columnOf, beginCardDrag, moveCardDrag, endCardDrag } from "./lib/placement.js";
+import { askTarget, askView, askCard, openQuestions } from "./lib/asks.js";
+import { issueUrl } from "./lib/issue-page.js";
 import { statusColor } from "./lib/tokens.js";
-import { SAMPLE_ISSUES, SAMPLE_META, SAMPLE_SYNC, SAMPLE_TIMELINE, SAMPLE_LOCAL, SAMPLE_AGENTS } from "./lib/sample.js";
+import { SAMPLE_ISSUES, SAMPLE_META, SAMPLE_SYNC, SAMPLE_TIMELINE, SAMPLE_LOCAL, SAMPLE_AGENTS, SAMPLE_TERMINALS } from "./lib/sample.js";
 import { LOCAL_KEY, localFor, localFromShared, localRoots } from "./lib/local.js";
 import { issueAgents, agentsPopup } from "./lib/issue-agents.js";
 import { localReader } from "./local-reader.js";
@@ -32,7 +34,8 @@ import { columns } from "./ui/columns.js";
 import { filterBar } from "./ui/filters.js";
 import { PopupCopy, FilterPopup, SortPopup, AgentsPopup, OutputPopup, PICK_KEY } from "./ui/popup.js";
 import { issueBody } from "./ui/issue.js";
-import { commentEl } from "./ui/comments.js";
+import { commentEl, noteBox } from "./ui/comments.js";
+import { askBlock } from "./ui/ask.js";
 import { setLabelColors } from "./ui/label.js";
 import { actions } from "./actions.js";
 import { myAgents, myAgentsHeight } from "./ui/agents.js";
@@ -55,8 +58,6 @@ class Pane extends View {
     this.handle = cx.focus_handle();
     this.size = { width: 340, height: 800 };
     if (this.role === "menu") { this.popup = this.props.menu === "output" ? new OutputPopup(this.handle) : this.props.menu === "filter" ? new FilterPopup(this.handle) : this.props.menu === "sort" ? new SortPopup(this.handle) : this.props.menu === "issueAgents" ? new AgentsPopup(this.handle) : new PopupCopy(cx, this.handle); return; }
-    // No copy opens a dialog any more (the New issue dialog went with the read-only hub); one opened by an older copy is an empty menu.
-    if (this.role === "dialog") { this.popup = new PopupCopy(cx, this.handle); return; }
     if (this.role === "button") { this.button = new ButtonCopy(cx); return; }
     this.owner = `${this.role}-${Math.random().toString(36).slice(2, 10)}`;
     this.nav = createNav();
@@ -81,6 +82,21 @@ class Pane extends View {
     this.search.on("change", (_e, cx) => { this.setFilters({ ...this.filters, q: this.search.value() }); cx.notify(); });
     this.search.on("focus", (_e, cx) => { this.searchFocused = true; cx.notify(); });
     this.search.on("blur", (_e, cx) => { this.searchFocused = false; cx.notify(); });
+    // The ask block's reply box (one paragraph) and the Local note box. One of each per copy: the issue shown swaps
+    // its draft in (issueEl), and every keystroke keeps the draft per issue, in memory.
+    this.replyInput = InputState.new({ placeholder: "Reply to the agent" });
+    this.replyInput.on("change", (_e, cx) => { if (this.replyFor) this.nav.setDraft(this.replyFor, "reply", this.replyInput.value()); cx.notify(); });
+    this.replyInput.on("submit", (_e, cx) => { if (this.replyFor) this.replyFromBox(this.replyFor, cx); });
+    this.replyInput.on("focus", (_e, cx) => { this.replyFocused = true; cx.notify(); });
+    this.replyInput.on("blur", (_e, cx) => { this.replyFocused = false; cx.notify(); });
+    this.noteInput = TextareaState.new({ placeholder: "Add a local note…", rows: 2 });
+    this.noteInput.on("change", (_e, cx) => { if (this.replyFor) this.nav.setDraft(this.replyFor, "note", this.noteInput.value()); this.noteError = null; cx.notify(); });
+    this.noteInput.on("submit", (e, cx) => { if (e?.secondary) this.addNote(cx); });
+    this.noteInput.on("focus", (_e, cx) => { this.noteFocused = true; cx.notify(); });
+    this.noteInput.on("blur", (_e, cx) => { this.noteFocused = false; cx.notify(); });
+    this.askBusy = new Map(); // issue id → { sending, phase, choice } while a reply goes, or { hint, error } after one failed
+    this.typed = new Map(); // issue id → { post, text, session, before }: typed into the terminal, not yet saved. Never typed again.
+    this.jumped = new Map(); // issue id → when Go to terminal was used (the hint asks "Answered there?")
     if (checking()) { this.loadSample(); return; }
     cx.timer.every(60_000, (cx) => { this.model.tick(); this.washComment = null; this.now = Date.now(); cx.notify(); });
     cx.timer.every(10_000, (cx) => this.loadConfig(cx)); // a local file; follows `hgs login` to another hub
@@ -309,7 +325,7 @@ class Pane extends View {
   }
 
   render(cx) {
-    if (this.role === "menu" || this.role === "dialog") return this.popup.render(style());
+    if (this.role === "menu") return this.popup.render(style());
     if (this.role === "button") return this.button.render();
     if (checking() && this.role === "main") return this.gallery(cx);
     if (this.role === "board") return this.renderBoardTab(cx);
@@ -336,7 +352,7 @@ class Pane extends View {
     const panes = [
       shot(340, 800), shot(240, 500, null, "live", few), shot(600, 380, null, "live", few),
       shot(340, 800, { kind: "issue", id: "108" }), shot(240, 600, { kind: "issue", id: "3" }),
-      shot(960, 700, { kind: "issue", id: "108" }),
+      shot(960, 700, { kind: "issue", id: "108" }), shot(368, 720, { kind: "issue", id: "7" }),
       shot(340, 600, { kind: "settings" }),
       shot(340, 400, null, "unreachable", few),
       shot(340, 400, null, "signedOut"), shot(340, 400, null, "refused"), shot(340, 400, null, "live", () => { this.filters = { q: "zzz" }; }),
@@ -649,22 +665,34 @@ class Pane extends View {
       if (!crew.has(i.id)) crew.set(i.id, issueAgents(i, { lead: agentFor(i), run: runOf(i), panes: livePanes, terminals: liveTerms, chips: reviewsOf(i), agents: all, roots }));
       return crew.get(i.id);
     };
-    return (this.runs = { prefs: parsePrefs(shared(PREFS_KEY)), agentFor, blocked: blockedIds(this.model.all(), agentFor, owner),
-      runOf, reviewsOf, agentsOf, local, localOf: (i) => localFor(i, local) });
+    const blocked = blockedIds(this.model.all(), agentFor, owner);
+    // The ask's terminal (the flag's, else the claim's) on this machine, and whether Herdr reports it blocked.
+    const askLive = { terminals: checking() ? SAMPLE_TERMINALS : liveTerms, hostname: checking() ? "sample" : this.hostnames.get(null) ?? null };
+    const asks = new Map();
+    const askOf = (i) => {
+      if (!asks.has(i.id)) {
+        const target = askTarget(i.needsYou ?? i.claim, askLive);
+        const at = target.here && target.exists ? all.find((a) => a.address === target.terminal) : null;
+        asks.set(i.id, { target, blocked: blocked.has(i.id) || at?.status === "blocked" });
+      }
+      return asks.get(i.id);
+    };
+    const goneOf = (i) => !!i.needsYou && !askOf(i).target.exists;
+    return (this.runs = { prefs: parsePrefs(shared(PREFS_KEY)), agentFor, blocked,
+      runOf, reviewsOf, agentsOf, local, localOf: (i) => localFor(i, local), askOf, goneOf });
   }
 
   /** The columns as shown: Needs you, the Status columns (Done today's), Archive (placement.js). */
   sectionsNow(runs = this.runsNow()) {
-    return this.model.sections(this.filters ?? {}, this.sortNow(), { local: runs.localOf, blocked: runs.blocked, now: Date.now() });
+    return this.model.sections(this.filters ?? {}, this.sortNow(), { local: runs.localOf, blocked: runs.blocked, now: Date.now(), goneOf: runs.goneOf });
   }
 
-  /** Per render: the Needs you content of an issue, its Status's color, and each Status's "n in Needs you". */
+  /** Per render: the compact Needs you content of an issue (asks.js askCard), its Status's color, and each Status's "n in Needs you". */
   columnCtx(sections, runs = this.runsNow()) {
     const now = Date.now(), opts = this.model.statusOptions();
     const needs = sections.find((x) => x.key === NEEDS_YOU)?.issues ?? [];
-    // Agent gone (the asker's terminal no longer exists) is decided with the ask block (Task 10); until then a flag reads as a question.
-    const needsOf = (i) => needsView(i, { blocked: runs.blocked, now, session: runs.agentFor(i)?.name ?? null });
-    return { needsOf, colorOf: (i) => opts.find((o) => o.name === i.fields.Status)?.color ?? "GRAY", inNeeds: needsByStatus(needs, { options: opts, now }),
+    const askOf = (i) => askCard(i, { ...runs.askOf(i), now });
+    return { askOf, goneOf: runs.goneOf, colorOf: (i) => opts.find((o) => o.name === i.fields.Status)?.color ?? "GRAY", inNeeds: needsByStatus(needs, { options: opts, now }),
       archiveCount: sections.find((x) => x.key === ARCHIVE)?.count ?? 0 };
   }
 
@@ -694,7 +722,7 @@ class Pane extends View {
       const agent = runs.agentFor(i);
       const parent = this.model.parent(i);
       const rv = rowView(i, { bp: L.bp, width: L.w, me, agent, now: this.now, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), agents: runs.agentsOf(i), starting: this.startingOf(i), startable: startAllowed(i, this.starting?.get(i.id), Date.now()), hovered: this.hoveredRow === i.id, parent: parent ? { id: `#${parent.number ?? parent.id}`, title: parent.fields.title } : null, fresh: this.model.isFresh(i.id), selected: sel === i.id,
-        column: r.status, needs: r.status === NEEDS_YOU ? cc.needsOf(i) : null, statusColor: cc.colorOf(i) });
+        column: r.status, ask: r.status === NEEDS_YOU ? cc.askOf(i) : null, statusColor: cc.colorOf(i) });
       return { kind: "issue", key: i.id, rv, tips: { worker: i.claim ? agentTooltip(i.claim, me, agent) : null } };
     });
   }
@@ -708,7 +736,7 @@ class Pane extends View {
       return { cv, cards: cv.issues.map((i) => {
         const agent = runs.agentFor(i);
         return { cv: cardView(i, { bp: "board", sort, now: this.now, agent, progress: this.model.progress(i), run: runs.runOf(i), reviews: runs.reviewsOf(i), agents: runs.agentsOf(i), starting: this.startingOf(i), startable: startAllowed(i, this.starting?.get(i.id), Date.now()), hovered: this.hoveredRow === i.id, fresh: this.model.isFresh(i.id), selected: sel === i.id,
-          column: sec.key, needs: sec.key === NEEDS_YOU ? cc.needsOf(i) : null, statusColor: cc.colorOf(i) }),
+          column: sec.key, ask: sec.key === NEEDS_YOU ? cc.askOf(i) : null, statusColor: cc.colorOf(i) }),
           tips: { worker: i.claim ? agentTooltip(i.claim, me, agent) : null } };
       }) };
     });
@@ -734,8 +762,43 @@ class Pane extends View {
         if (first) { this.nav.board.selection = first.id; cx.notify(); }
       },
       onAgents: (id, e, cx) => this.openIssueAgents?.(this.model.issue(id)),
+      drag: this.cardDrag ? { ...this.cardDrag, home: this.dragHome(this.cardDrag.id) } : null,
+      onCardDown: (id, e, cx) => this.cardDown(id, e, cx), onDragMove: (key, e, cx) => this.cardMove(key, e, cx),
+      onDragUp: (key, e, cx) => this.cardUp(key, e, cx), onDragCancel: (cx) => { if (this.cardDrag) { this.cardDrag = null; cx.notify(); } },
       ...o,
+      onOpen: (id, e, cx) => { if (!this.dragSwallowsClick()) o.onOpen(id, e, cx); },
     });
+  }
+
+  // ---------------------------------------------------------------- dragging a card out of Needs you (pane-design v3)
+
+  /** A press on a Needs you card: a drag may start (a flagged one only). A press while one is open ends it instead. */
+  cardDown(id, e, cx) {
+    if (this.cardDrag) { this.cardDrag = null; cx.notify(); return; }
+    this.cardDrag = beginCardDrag(this.model.issue(id), NEEDS_YOU, e.position.x, e.position.y);
+  }
+  cardMove(key, e, cx) {
+    const d = this.cardDrag;
+    if (!d) return;
+    this.cardDrag = moveCardDrag(d, e.position.x, e.position.y, key);
+    if (this.cardDrag.live !== d.live || this.cardDrag.over !== d.over) cx.notify();
+  }
+  /** The release over column `key`: out of Needs you clears the flag; back inside cancels; no movement is a click. */
+  cardUp(key, e, cx) {
+    const d = this.cardDrag;
+    if (!d) return;
+    this.cardDrag = null;
+    const r = endCardDrag(d, key);
+    if (d.live) this.dragEndedAt = Date.now();
+    if (r.clear) this.askClear(r.clear, r.version, "drag", cx);
+    cx.notify();
+  }
+  /** A card's click right after a drag (its release) must not open the card. */
+  dragSwallowsClick() { return !!this.cardDrag?.live || Date.now() - (this.dragEndedAt ?? 0) < 400; }
+  /** Where the dragged card lands: its Status column without the flag. */
+  dragHome(id) {
+    const i = this.model.issue(id);
+    return i ? columnOf({ ...i, needsYou: null }, { options: this.model.statusOptions(), now: Date.now() }) : null;
   }
 
   /** "Show N more" under Archive: 10 more at a time. */
@@ -776,6 +839,12 @@ class Pane extends View {
     const view = this.nav.top();
     const a = keyAction(view, e, { editing: this.editing() });
     if (!a) return;
+    // In the reply box or the note box: Esc leaves it and keeps the draft; ⌘↵ adds the note.
+    if ((a === "cancel" || a === "save") && (this.replyFocused || this.noteFocused)) {
+      if (a === "save" && this.noteFocused) this.addNote(cx);
+      else if (a === "cancel") this.handle.focus();
+      cx.stop_propagation(); cx.notify(); return;
+    }
     if (a === "cancel" && this.searchFocused) {
       this.search.set_value(""); this.setFilters({ ...this.filters, q: "" }); this.searchOpen = false; this.searchFocused = false; this.handle.focus();
       cx.stop_propagation(); cx.notify(); return;
@@ -826,23 +895,47 @@ class Pane extends View {
     }
     if (a === "settings") { this.openSettings(cx); return true; }
     if (a === "boardTab") { if (this.role === "main") this.openBoardTab(); return true; }
+    if (a.startsWith("ask:")) return this.boardAskKey(a, cx);
     return false;
+  }
+
+  /** r t d p on a selected Needs you card or row; elsewhere they do nothing (and go through). */
+  boardAskKey(a, cx) {
+    const sel = this.nav.board.selection;
+    const i = sel && !sel.startsWith("§") ? this.model.issue(sel) : null;
+    if (!i || !inNeedsYou(i, this.runsNow().blocked)) return false;
+    if (a === "ask:reply") {
+      if (this.role === "board" && this.openFromTab) this.openFromTab(i.id, null, cx); else this.open(i.id, cx);
+      this.focusReply = i.id; // focused once its box is drawn (issueEl)
+      return true;
+    }
+    if (a === "ask:terminal") this.askJump(i.id, cx);
+    else if (a === "ask:done") this.askDone(i.id, cx);
+    else if (a === "ask:peek") this.askPeek(i.id, cx);
+    return true;
+  }
+
+  /** The issue view's ask block for i now (asks.js askView), or null. */
+  askViewOf(i) {
+    if (!i) return null;
+    const a = this.runsNow().askOf(i);
+    return askView(i, { ...a, now: Date.now(), typed: this.typed.has(i.id), jumpedAt: this.jumped.get(i.id) ?? null, offline: this.connection !== "live" && !checking() });
   }
 
   issueHeader(id, L) {
     const i = this.model.issue(id);
     if (!i) return { idText: id, url: null, crumb: null };
     const parent = this.model.parent(i);
-    return { idText: issueId(i), url: i.number != null && this.model.meta?.repo ? `https://github.com/${this.model.meta.repo}/issues/${i.number}` : null, crumb: L.bp === "board" && parent ? `› ${issueId(parent)} ${parent.fields.title}` : null };
+    return { idText: issueId(i), url: issueUrl(this.model.meta?.repo, i), crumb: L.bp === "board" && parent ? `› ${issueId(parent)} ${parent.fields.title}` : null };
   }
 
   openCycle() {
     const y = this.model.sync;
     if (!y) return;
-    const lines = [["Last cycle", y.lastCycle ? `${clock(y.lastCycle.finishedAt)} · ${Math.round(y.lastCycle.durationMs / 100) / 10} s · ${y.lastCycle.points} points` : "none yet"],
+    const lines = [["Last fetch", y.lastCycle ? `${clock(y.lastCycle.finishedAt)} · ${Math.round(y.lastCycle.durationMs / 100) / 10} s · ${y.lastCycle.points} points` : "none yet"],
       ["Next", y.nextCycleAt ? clock(y.nextCycleAt) : "—"],
       ["Budget", y.budget ? `${y.budget.remaining} / ${y.budget.limit}` : "—"]];
-    this.openPick("cycle", { title: "Sync cycle (read only)", lines, footnote: "An admin can run a cycle early with hgs sync run" }, { width: 280 });
+    this.openPick("cycle", { title: "Fetch (read only)", lines, footnote: "An admin can fetch early with hgs sync run" }, { width: 280 });
   }
 
   /** The issue view's data; the view model decides, this only gathers. */
@@ -850,7 +943,9 @@ class Pane extends View {
     const parent = this.parentRef(i), pIssue = this.model.parent(i);
     const runs = this.runsNow();
     const repo = this.model.meta?.repo;
-    const iv = issueView(i, { bp: L.bp, h: L.h, meta: this.model.meta, parent, agents: runs.agentsOf(i), local: runs.localOf(i) });
+    const lead = runs.agentFor(i), run = runs.runOf(i), reviews = runs.reviewsOf(i);
+    const iv = issueView(i, { bp: L.bp, h: L.h, meta: this.model.meta, parent, agents: runs.agentsOf(i), local: runs.localOf(i), now: this.now,
+      fetchedAt: this.model.sync?.lastCycle?.finishedAt ?? null, agentState: lead?.status ?? null, run: !!(run || reviews.length) });
     const meta = issueMeta(i, { bp: L.bp, now: this.now, parent });
     const dotOf = (x) => this.model.statusOptions().find((o) => o.name === x.fields.Status)?.color ?? "GRAY";
     const all = agents();
@@ -863,8 +958,8 @@ class Pane extends View {
       ...this.model.linksOf(i).map((l) => (l.issue ? line(l.issue, { kind: l.kind, kindLabel: l.label, dot: dotOf(l.issue) }) : refLine(l.ref, { kind: l.kind, kindLabel: l.label }))),
     ];
     const tl = this.timelines?.get(i.id)?.events ?? [];
-    const cvs = new Map(i.comments.map((c) => [c.id, commentView(c, { now: this.now })]));
-    const run = runs.runOf(i), reviews = runs.reviewsOf(i);
+    const open = new Set(openQuestions(i).map((c) => c.id));
+    const cvs = new Map(i.comments.map((c) => [c.id, commentView(c, { now: this.now, open })]));
     const prog = i.progress;
     const agent = run || reviews.length ? { run, reviews, set: prog ? `set ${clock(prog.at)} by ${prog.by}` : null,
       reviewMeta: reviews.length ? `round ${Math.max(...reviews.map((c) => c.round))}` : null } : null;
@@ -873,7 +968,8 @@ class Pane extends View {
     const progress = this.model.progress(i);
     return {
       iv, meta, issue: i, start: canStart(i) ? { starting: this.startingOf(i) } : null, bp: L.bp, fieldsOpen: this.ivState.fieldsOpen, washComment: this.washComment,
-      statusColor: dotOf(i), agent, relations, md, localBase: runs.local?.base ?? null,
+      statusColor: dotOf(i), agent, relations, md, localBase: runs.local?.base ?? null, agentTip: i.claim ? agentTooltip(i.claim, this.model.me, lead) : null,
+      askEl: this.askEl(s, i, L), noteEl: this.noteEl(s, i),
       parentLine: (L.bp === "wide" || L.bp === "board") && pIssue ? { idText: issueId(pIssue), title: pIssue.fields.title } : null,
       subs: { done: progress?.done ?? 0, total: progress?.total ?? 0,
         items: this.model.subIssueRows(i).map((r) => (r.issue ? line(r.issue, { dot: dotOf(r.issue), worker: kidStatus(r.issue) }) : refLine(r.ref))) },
@@ -917,17 +1013,44 @@ class Pane extends View {
 
   parentRef(i) { const p = this.model.parent(i); return p ? { id: issueId(p), title: p.fields.title } : null; }
 
-  toComment(id, cx) {
-    const idx = this.commentIndex?.get(id);
-    if (idx != null) this.ivScroll.scroll_to_item(idx);
-    this.washComment = id;
-    cx.notify();
+  /** The ask block at the top of the issue view (only when the issue is in Needs you). */
+  askEl(s, i, L) {
+    const av = this.askViewOf(i);
+    if (!av) return null;
+    return askBlock(s, av, {
+      input: this.replyInput, focused: this.replyFocused, state: this.askBusy.get(i.id) ?? null, typedText: this.typed.get(i.id)?.text ?? null, wide: L.w >= 760,
+      onOption: (n, cx) => this.askOption(i.id, n, cx), onSend: (cx) => this.replyFromBox(i.id, cx),
+      onJump: (cx) => this.askJump(i.id, cx), onPeek: (cx) => this.askPeek(i.id, cx), onDone: (cx) => this.askDone(i.id, cx),
+      onFocus: () => this.replyInput.focus(),
+    });
+  }
+
+  /** The Local note box pinned under the timeline. */
+  noteEl(s, i) {
+    return noteBox(s, { input: this.noteInput, focused: this.noteFocused, empty: !String(this.noteInput.value() ?? "").trim(), flagged: !!i.needsYou,
+      saving: this.noteSaving === i.id, note: this.noteError ?? null, onAdd: (cx) => this.addNote(cx), onFocus: () => this.noteInput.focus() });
+  }
+
+  /** The issue shown changed: its reply and note drafts go into the boxes (a task: never set state in render). */
+  swapDrafts(id, cx) {
+    if (this.replyFor === id) return;
+    this.replyFor = id;
+    this.noteError = null;
+    if (checking() || !cx) return;
+    afterRender(cx, () => {
+      if (this.replyFor !== id) return;
+      this.replyInput.set_value(this.nav.draft(id, "reply") ?? "");
+      this.noteInput.set_value(this.nav.draft(id, "note") ?? "");
+    });
   }
 
   issueEl(s, L, cx, id = this.nav.top().id) {
     const i = this.model.issue(id);
     if (!i) return states.stateBlock(s, { icon: "search", heading: `Issue ${id} isn't on the board`, text: "It may have left the Project or been deleted on GitHub." });
     this.loadTimeline(i, cx);
+    this.swapDrafts(i.id, cx);
+    // r on a card: the reply box takes the keyboard once it is drawn (only when there is a box to type in).
+    if (this.focusReply === i.id && cx && !checking()) afterRender(cx, () => { if (this.focusReply === i.id) { this.focusReply = null; if (this.askViewOf(i)?.canReply) this.replyInput.focus(); } });
     const { el, commentIndex } = issueBody(s, this.issueData(i, L, s), {
       scroll: this.ivScroll,
       onOpen: (oid, e, cx) => { if (e?.modifiers?.shift) this.open(oid, cx, true); else { this.nav.push({ kind: "issue", id: oid }); cx.notify(); } },

@@ -216,12 +216,12 @@ test("tableView rows carry agent and startable", () => {
 
 test("groups by column: Needs you rows pinned first, flat; then the Status groups; Archive last", () => {
   const flagged = ISSUES.map((i) => (i.id === "2" ? { ...i, needsYou: { at: "2026-11-19T10:00:00Z", by: "mbp", host: null, terminal: null } } : i));
-  const v = tableView(flagged, SANDBOX_META, { width: 1200, blocked: new Set(["29"]), needsOf: (i) => ({ pill: i.id === "2" ? "Question · 4m" : "Permission" }) });
+  const v = tableView(flagged, SANDBOX_META, { width: 1200, blocked: new Set(["29"]), askOf: (i) => ({ pill: i.id === "2" ? "Question · 4m" : "Permission" }) });
   expect(v.groups.map((g) => g.key)).toEqual(["Needs you", "Backlog", "Ready", "In progress", "In review", "Done", "Archive"]);
   expect(v.groups.find((g) => g.key === "Needs you").count).toBe(2);
   expect(v.groups.find((g) => g.key === "Archive").count).toBe(5);
   expect(keys(v).slice(0, 2)).toEqual(["2", "29"]); // the column's order: the longest waiting first, then blocked ones
-  expect(v.rows[0]).toMatchObject({ group: "Needs you", pinned: true, depth: 0, chevron: null, number: 2, needs: { pill: "Question · 4m" } });
+  expect(v.rows[0]).toMatchObject({ group: "Needs you", pinned: true, depth: 0, chevron: null, number: 2, ask: { pill: "Question · 4m" } });
   expect(v.rows[0].progress.total).toBe(4); // its Sub-issues cell keeps the totals
   expect(v.rows[1]).toMatchObject({ pinned: true, lastPinned: true });
   expect(keys(v).filter((k) => k === "2")).toHaveLength(1); // not also under #1
@@ -324,4 +324,13 @@ test("hover: a leave counts only for the hot row", async () => {
   expect(hotAfter("1", "2", true)).toBe("2"); // the next row's enter
   expect(hotAfter("2", "1", false)).toBe("2"); // then the old row's leave: ignored
   expect(hotAfter("2", "2", false)).toBeNull();
+});
+
+test("Needs you ignores the filters and the search; an Agent gone row sorts last", () => {
+  const flag = { at: "2026-11-19T10:00:00Z", by: "mbp", host: null, terminal: null };
+  const flagged = ISSUES.map((i) => (i.id === "2" || i.id === "3" ? { ...i, needsYou: { ...flag, at: i.id === "2" ? "2026-11-19T10:00:00Z" : "2026-11-19T11:00:00Z" } } : i));
+  const v = tableView(flagged, SANDBOX_META, { width: 1200, filters: { q: "zzz-nothing" }, goneOf: (i) => i.id === "2" });
+  expect(v.groups.find((g) => g.key === "Needs you").count).toBe(2);
+  expect(v.rows.filter((r) => r.pinned).map((r) => r.key)).toEqual(["3", "2"]);
+  expect(v.rows.filter((r) => r.kind === "issue" && !r.pinned)).toHaveLength(0);
 });

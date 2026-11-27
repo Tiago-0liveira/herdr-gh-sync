@@ -6,10 +6,15 @@ const BOARD = {
   "/": "search", f: "filters",
   "cmd-,": "settings", escape: "escape", "shift-b": "boardTab", B: "boardTab", "shift-t": "toggleView", T: "toggleView", "shift-s": "sortMenu", S: "sortMenu",
   g: "github", "shift-a": "agents", A: "agents",
+  // pane-design v3 "Keys": on a selected Needs you card (main.js ignores them elsewhere).
+  r: "ask:reply", t: "ask:terminal", d: "ask:done", p: "ask:peek",
 };
 const ISSUE = {
   escape: "back", "cmd-[": "back", "[": "prev", "]": "next",
   "shift-enter": "openBeside", "cmd-,": "settings", g: "github",
+  r: "ask:reply", t: "ask:terminal", d: "ask:done", p: "ask:peek", c: "note",
+  // 1–6 pick an option while no box is focused (the editing map applies then, so digits type).
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [String(n), `ask:option:${n}`])),
 };
 const SETTINGS = { escape: "back", "cmd-[": "back" };
 const EDITING = { escape: "cancel", "cmd-enter": "save" };

@@ -23,27 +23,6 @@ const finished = (i) => i.statusChangedAt ?? i.closedAt ?? i.updatedAt;
 const isFinishedCol = (column) => column === DONE || column === ARCHIVE;
 const finishedText = (i, column) => (column === DONE ? clock(finished(i)) : dayMonth(finished(i)));
 
-/**
- * The compact Needs you content of a card or row (pane-design v3): the kind pill, the first line of the newest
- * question, and "N options". No reply box or buttons: those live in the issue view's ask block only.
- * ctx: { blocked: Set of ids, now, gone? (the asker's terminal no longer exists), session? (the agent's name) }.
- * null when the issue isn't in Needs you.
- */
-export function needsView(issue, { blocked = new Set(), now = Date.now(), gone = false, session = null } = {}) {
-  const flag = issue.needsYou ?? null;
-  if (!flag && !blocked.has(issue.id)) return null;
-  if (!flag) {
-    const who = session ?? issue.claim?.worker ?? "The agent";
-    return { kind: "permission", pill: "Permission", tip: "Waiting for permission", live: true, line: `${who} stopped at a permission prompt`, options: null };
-  }
-  const q = [...(issue.comments ?? [])].reverse().find((c) => c.kind === "question" && !c.deleted) ?? null;
-  const line = q ? String(q.body ?? "").split("\n")[0].trim() : "";
-  const n = q?.options?.length ?? 0;
-  const options = n ? `${n} option${n === 1 ? "" : "s"}` : null;
-  if (gone) return { kind: "gone", pill: "Agent gone", live: false, line, options };
-  return { kind: "question", pill: `Question · ${short(flag.at, now)}`, live: true, line, options };
-}
-
 /** The collapsed agent stack in the Worker chip's place, when Herdr sees one of the issue's agents here (spec 2026-11-23 §4). */
 function agentsPart(rows, worker) {
   if (!rows?.length) return null;
@@ -77,16 +56,16 @@ export function rowView(issue, ctx) {
   const { bp, width, agent = null, now } = ctx;
   const f = issue.fields, id = issueId(issue), wide = bp === "wide" || bp === "board";
   const closedGlyph = isFinishedCol(ctx.column);
-  const needs = ctx.needs ?? null;
-  const base = { id: issue.id, idText: id, title: f.title ?? "", closed: f.state === "CLOSED", closedGlyph, needs, fresh: !!ctx.fresh, selected: !!ctx.selected, showStart: showStart(ctx) };
+  const ask = ctx.ask ?? null; // asks.js askCard: the compact Needs you content (no controls)
+  const base = { id: issue.id, idText: id, title: f.title ?? "", closed: f.state === "CLOSED", closedGlyph, ask, fresh: !!ctx.fresh, selected: !!ctx.selected, showStart: showStart(ctx) };
   const agents = ctx.agents ?? [];
   const claimed = !!workerOf(issue) || agents.length > 0;
   const workerTone = agents.length ? agents[0].status : null;
-  const pulse = (bits) => ({ ...bits, needsYou: needs ? needs.live : bits.needsYou });
+  const pulse = (bits) => ({ ...bits, needsYou: ask ? ask.live : bits.needsYou });
   if (bp === "narrow") {
     return { ...base, lines: 1, line1: ["id", ...(claimed ? ["workerDot"] : []), "title"], line2: [], ...pulse(runBits(ctx)), workerDot: claimed, workerTone, avatar: null, dropped: [], age: null };
   }
-  if (needs) {
+  if (ask) {
     // Three lines (70 px): title + kind pill; id · Worker chip · step · Status; the question's first line + "N options".
     const wp = workerPart(issue, agent, agents), step = stepText(ctx);
     const line2 = [{ key: "id", text: id }, ...(wp ? [(({ w, ...p }) => p)(wp)] : []), ...(step ? [{ key: "step", text: step }] : [])];
@@ -124,8 +103,8 @@ export function cardView(issue, ctx) {
   const meta = [{ key: "id", text: issueId(issue) }];
   const sk = (ctx.sort ?? BOARD_SORT).key;
   const at = sk === "updated" ? issue.updatedAt : sk === "created" ? issue.createdAt : null;
-  const needs = ctx.needs ?? null, closedGlyph = isFinishedCol(ctx.column);
-  if (needs) meta.push({ key: "status", text: f.Status ?? "No Status", color: ctx.statusColor ?? "GRAY" }); // the Status it has on GitHub
+  const ask = ctx.ask ?? null, closedGlyph = isFinishedCol(ctx.column);
+  if (ask) meta.push({ key: "status", text: f.Status ?? "No Status", color: ctx.statusColor ?? "GRAY" }); // the Status it has on GitHub
   else if (closedGlyph) meta.push({ key: "age", text: finishedText(issue, ctx.column) });
   else if (at == null || !Number.isFinite(Date.parse(at))) meta.push({ key: "age", text: `⟶ ${ageOf(issue, ctx.now)}` });
   else if (sk === "updated") meta.push({ key: "age", text: `updated ${short(issue.updatedAt, ctx.now)}`, sorted: true });
@@ -135,9 +114,9 @@ export function cardView(issue, ctx) {
   const wp = workerPart(issue, ctx.agent, ctx.agents);
   if (wp) { const { w, ...p } = wp; bottom.push(p); }
   if (ctx.progress?.total) bottom.push({ key: "progress", text: `${ctx.progress.done}/${ctx.progress.total}`, ...ctx.progress });
-  if (f.labels?.length && !needs) bottom.push({ key: "label", text: f.labels[0] });
+  if (f.labels?.length && !ask) bottom.push({ key: "label", text: f.labels[0] });
   const r = runOf(ctx);
-  return { id: issue.id, idText: issueId(issue), title: f.title ?? "", closed: f.state === "CLOSED", closedGlyph, needs, meta, bottom, progress: r ? { segs: r.segs, text: r.text } : null, reviews: ctx.reviews ?? [], needsYou: needs ? needs.live : !!r?.blocked, fresh: !!ctx.fresh, selected: !!ctx.selected, showStart: showStart(ctx) };
+  return { id: issue.id, idText: issueId(issue), title: f.title ?? "", closed: f.state === "CLOSED", closedGlyph, ask, meta, bottom, progress: r ? { segs: r.segs, text: r.text } : null, reviews: ctx.reviews ?? [], needsYou: ask ? ask.live : !!r?.blocked, fresh: !!ctx.fresh, selected: !!ctx.selected, showStart: showStart(ctx) };
 }
 
 const markOf = (key) => (key === NEEDS_YOU ? "needsYou" : key === ARCHIVE ? "archive" : "status");
@@ -180,7 +159,7 @@ const PAUSED_WHY = {
 export function bannerView(sync, connection, h, { copyAt = null, retryIn = null } = {}) {
   const oneLine = h < 420;
   if (connection === "unreachable") {
-    return [{ kind: "unreachable", oneLine, line1: "Can't reach the hub", line2: `${copyAt ? `Showing the copy from ${clock(copyAt)}. ` : ""}Editing is off until it answers.`, retry: retryIn != null ? `Reconnecting · next try in ${retryIn} s` : "Reconnecting" }];
+    return [{ kind: "unreachable", oneLine, line1: "Can't reach the hub", line2: `${copyAt ? `Showing the copy from ${clock(copyAt)}. ` : ""}Replies, Done and notes are off until it answers. Go to terminal still works.`, retry: retryIn != null ? `Reconnecting · next try in ${retryIn} s` : "Reconnecting" }];
   }
   if (sync?.paused) return [{ kind: "paused", oneLine, line1: pausedBanner(sync), line2: (PAUSED_WHY[sync.paused.reason] ?? PAUSED_WHY.unreachable)(clock(sync.paused.since)) }];
   return [];
@@ -357,10 +336,17 @@ export function issueMeta(issue, { bp, now, parent }) {
   };
 }
 
-/** A comment row: who, when, and the local tag on a hub-only note (nothing in the pane edits or deletes one). */
-export function commentView(c, { now }) {
+/**
+ * A timeline row: who, when, and the local tag on a hub-only note (nothing in the pane edits or deletes one).
+ * A local question is drawn as a question (pane-design v3 "Timeline"): open while the flag waits on it ("Waiting for
+ * you"), else "Answered", with its options as chips; a local answer is drawn as an answer. ctx.open: open question ids.
+ */
+export function commentView(c, { now, open = new Set() }) {
+  const local = !!c.local, question = local && c.kind === "question", answer = local && c.kind === "answer";
+  const isOpen = question && open.has(c.id);
   return {
-    id: c.id, author: c.author, initials: initials(c.author), tags: c.local ? ["local"] : [], local: !!c.local, kind: c.kind ?? null,
+    id: c.id, author: c.author, initials: initials(c.author), tags: local ? ["local"] : [], ...(local ? { tag: "local" } : {}), local, kind: c.kind ?? null,
+    question, answer, ...(question ? { options: c.options ?? [], open: isOpen, pill: isOpen ? "Waiting for you" : "Answered" } : {}),
     deleted: !!c.deleted, time: ago(c.createdAt, now), body: c.deleted ? "Deleted on GitHub" : c.body,
   };
 }

@@ -26,7 +26,7 @@ const workerDotColor = (s, rv) => tone(s, dotTone(rv.workerTone));
 /** A compact Needs you row (pane-design v3 "Panel"): line 1 title + kind pill; line 2 id · Worker chip · step ·
  *  Status; line 3 the question's first line + "N options". No reply box and no buttons. */
 function needsRow(s, el, rv, o, fg) {
-  const n = rv.needs;
+  const n = rv.ask;
   const line2 = rv.line2.map((p) => p.key === "id" ? idText(s, rv.idText) : p.key === "worker" ? workerChip(s, `wk-${rv.id}`, { ...p, state: rv.needsYou ? "blocked" : p.state }, o.tips.worker)
     : p.key === "agents" ? agentStackEl(s, `ag-${rv.id}`, p.stack, { tip: p.tip, onClick: o.onAgents })
     : div().flex_none().text_size(s.ts(11.5)).text_color(s.r.textMuted).child(p.text));
@@ -40,7 +40,7 @@ function needsRow(s, el, rv, o, fg) {
         .child(h_flex().flex_none().gap(5).items_center().child(statusDot(s, rv.status.color)).child(div().text_size(s.ts(11.5)).child(rv.status.text))))
       .child(h_flex().h(16).gap(6).items_center().min_w(0)
         .child(div().flex_1().min_w(0).truncate().text_size(s.ts(12)).text_color(s.r.textMuted).child(n.line))
-        .when(Boolean(n.options), (x) => x.child(div().flex_none().text_size(s.ts(11)).text_color(s.r.sec).child(n.options)))));
+        .when(Boolean(n.optionsHint), (x) => x.child(div().flex_none().text_size(s.ts(11)).text_color(s.r.sec).child(n.optionsHint)))));
 }
 
 /** rv from rowView; o: { tips: { worker }, onOpen, onMenu, onHover, onHoverState(on, cx), onStart(e, cx), onChip(chip, e, cx), onAgents(e, cx) } */

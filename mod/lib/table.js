@@ -3,7 +3,7 @@
 // and the cell data mod/ui/table.js draws.
 import { matchesFilters } from "./model.js";
 import { clock, dayMonth, issueId } from "./format.js";
-import { boardColumns, needsYouOrder, finishedFirst, NEEDS_YOU, ARCHIVE, DONE } from "./placement.js";
+import { boardColumns, needsYouOrder, finishedFirst, inNeedsYou, NEEDS_YOU, ARCHIVE, DONE } from "./placement.js";
 import { BOARD_SORT, compareIssues, withinStatus, sortValue } from "./sort.js";
 import { DEFAULT_LAYOUT, layoutColumns } from "./columns.js";
 import { canStart } from "./runs.js";
@@ -41,12 +41,12 @@ const ARCHIVE_PAGE = 10;
 /**
  * issues: every issue on the board (insertion order); meta: GET /meta.
  * o: { width (T), folds, filters, selected, isFresh?, localOf? (issue → Local | null), agentsOf? (issue → AgentRow[]),
- *      blocked? (Set of ids), needsOf? (issue → view.needsView), archiveFolded? (true), archiveShown? (10) }
- * Rows follow the columns (placement.js): Needs you rows pinned on top, flat; then the tree of the Status groups
+ *      blocked? (Set of ids), askOf? (issue → asks.askCard), goneOf? (issue → bool, Agent gone), archiveFolded? (true), archiveShown? (10) }
+ * Rows follow the columns (placement.js): Needs you rows pinned on top, flat, whatever the filters (Agent gone last); then the tree of the Status groups
  * (Done holds today's); then the Archive header row and, unfolded, its rows flat, 10 at a time. `groups` lists
  * the columns in that order with their counts.
  */
-export function tableView(issues, meta, { width, folds = {}, filters = {}, selected = null, isFresh = () => false, sort = BOARD_SORT, now = Date.now(), layout = DEFAULT_LAYOUT, runOf = () => null, localOf = () => null, agentsOf = () => [], blocked = new Set(), needsOf = () => null, archiveFolded = true, archiveShown = ARCHIVE_PAGE }) {
+export function tableView(issues, meta, { width, folds = {}, filters = {}, selected = null, isFresh = () => false, sort = BOARD_SORT, now = Date.now(), layout = DEFAULT_LAYOUT, runOf = () => null, localOf = () => null, agentsOf = () => [], blocked = new Set(), askOf = () => null, goneOf = () => false, archiveFolded = true, archiveShown = ARCHIVE_PAGE }) {
   const opts = meta?.fields?.find((f) => f.name === "Status")?.options ?? [];
   const orderMeta = layout.statusDir === "desc" ? statusFlipped(meta) : meta; // order only; colors come from meta
   const rankOpts = orderMeta?.fields?.find((f) => f.name === "Status")?.options ?? [];
@@ -58,10 +58,10 @@ export function tableView(issues, meta, { width, folds = {}, filters = {}, selec
   const cmp = withinStatus(compareIssues(sort, orderMeta, { progress, local: localOf }), orderMeta); // children too: Status, then the sort
   const byBoard = (a, b) => cmp(a, b) || order.get(a.id) - order.get(b.id);
 
-  const cols = boardColumns(issues.filter((i) => matchesFilters(i, filters)), { options: opts, blocked, now });
+  const cols = boardColumns(issues.filter((i) => inNeedsYou(i, blocked) || matchesFilters(i, filters)), { options: opts, blocked, now });
   const groupOf = new Map(cols.flatMap((c) => c.issues.map((i) => [i.id, c.key])));
   const groups = cols.map((c) => ({ key: c.key, label: c.label, local: c.local, count: c.count }));
-  const needs = needsYouOrder(cols[0].issues), archived = finishedFirst(cols.at(-1).issues);
+  const needs = needsYouOrder(cols[0].issues, goneOf), archived = finishedFirst(cols.at(-1).issues);
   const shown = new Set([...groupOf].filter(([, g]) => g !== NEEDS_YOU && g !== ARCHIVE).map(([id]) => id)); // the tree's issues
 
   const parentLink = (i) => i.links.find((x) => x.kind === "parent" && x.to === i.nodeId) ?? null;
@@ -74,7 +74,7 @@ export function tableView(issues, meta, { width, folds = {}, filters = {}, selec
   const cells = (i, o) => rowOf(i, { kids: kidsOf(i), blocked: blockedBy(i), opts, selected, fresh: isFresh(i.id), sortValue: sortValue(i, sort, now), agent: runOf(i) ?? null, local: localOf(i) ?? null, agents: agentsOf(i) ?? [], group: groupOf.get(i.id), ...o });
 
   const rows = [];
-  needs.forEach((i, n) => rows.push({ ...cells(i, { depth: 0, parentKey: null, chevron: null }), pinned: true, lastPinned: n === needs.length - 1, needs: needsOf(i) ?? null }));
+  needs.forEach((i, n) => rows.push({ ...cells(i, { depth: 0, parentKey: null, chevron: null }), pinned: true, lastPinned: n === needs.length - 1, ask: askOf(i) ?? null }));
   const placed = new Set(); // each issue once, even if the links loop
   const emit = (i, depth, parentKey) => {
     if (placed.has(i.id)) return;

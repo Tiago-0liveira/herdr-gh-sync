@@ -61,10 +61,14 @@ const ms = (iso) => { const t = iso == null ? NaN : Date.parse(iso); return Numb
 const finishedAt = (i) => ms(i.statusChangedAt ?? i.closedAt ?? i.updatedAt);
 
 /** Needs you's order: flagged issues by how long they've waited, longest first (pane-design v3); then the
- *  blocked-only ones (the pane can't know since when) in the order given. */
-export function needsYouOrder(list) {
-  return [...list].sort((a, b) => (!a.needsYou - !b.needsYou) || (a.needsYou && b.needsYou ? ms(a.needsYou.at) - ms(b.needsYou.at) : 0));
+ *  blocked-only ones (the pane can't know since when) in the order given; Agent gone cards (gone(issue)) last. */
+export function needsYouOrder(list, gone = () => false) {
+  return [...list].sort((a, b) => (!!gone(a) - !!gone(b)) || (!a.needsYou - !b.needsYou) || (a.needsYou && b.needsYou ? ms(a.needsYou.at) - ms(b.needsYou.at) : 0));
 }
+
+/** In Needs you whatever the filters say: flagged, or my claim's agent is blocked. The column always shows every
+ *  one of them (it matches the Issues button's count), so filters and search apply to the other columns only. */
+export const inNeedsYou = (issue, blocked = new Set()) => !!issue.needsYou || blocked.has(issue.id);
 
 /** Done's and Archive's order: the newest finished first, whatever the sort. */
 export function finishedFirst(list) {
@@ -74,4 +78,28 @@ export function finishedFirst(list) {
 /** A card dragged from one column to another: only leaving Needs you does something (it clears the flag). */
 export function dropAction(fromKey, toKey) {
   return fromKey === NEEDS_YOU && toKey !== NEEDS_YOU ? "clear" : null;
+}
+
+/** Less movement than this is a click (pane-design v3 "Dragged out"). */
+export const DRAG_SLOP = 4;
+
+/** A press on a card: a drag starts only on a flagged Needs you card (a permission-only one has no flag to clear). */
+export function beginCardDrag(issue, fromKey, x, y) {
+  if (fromKey !== NEEDS_YOU || !issue?.needsYou) return null;
+  return { id: issue.id, version: issue.version, from: fromKey, x0: x, y0: y, live: false, over: fromKey };
+}
+
+/** The pointer moved (over: the column under it, if known): DRAG_SLOP px makes the drag live. */
+export function moveCardDrag(d, x, y, over = null) {
+  if (!d) return d;
+  const live = d.live || Math.hypot(x - d.x0, y - d.y0) >= DRAG_SLOP;
+  return { ...d, live, over: over ?? d.over };
+}
+
+/** The release over column `over`: { clear: id, version } out of Needs you, { cancel } back inside, { click } when it
+ *  never moved, {} with no drag. */
+export function endCardDrag(d, over) {
+  if (!d) return {};
+  if (!d.live) return { click: true };
+  return dropAction(d.from, over ?? d.over) === "clear" ? { clear: d.id, version: d.version } : { cancel: true };
 }

@@ -75,7 +75,7 @@ export const boardTab = {
     const runs = this.runsNow();
     const cc = this.columnCtx(this.sectionsNow(runs), runs);
     const tv = tableView(this.model.all(), this.model.meta, { width: W, folds: this.tableFolds(), filters: this.filters ?? {}, selected: this.nav.board.selection, isFresh: (id) => this.model.isFresh(id), sort: this.sortNow(), now: Date.now(), layout: this.colPreview ?? this.tableLayout(), runOf: runs.runOf, localOf: runs.localOf, agentsOf: runs.agentsOf,
-      blocked: runs.blocked, needsOf: cc.needsOf, archiveFolded: this.archiveFolded(), archiveShown: this.archiveShown ?? ARCHIVE_PAGE });
+      blocked: runs.blocked, askOf: cc.askOf, goneOf: cc.goneOf, archiveFolded: this.archiveFolded(), archiveShown: this.archiveShown ?? ARCHIVE_PAGE });
     for (const r of tv.rows) if (r.kind === "issue" && r.startable && this.startingOf(this.model.issue(r.key) ?? { id: r.key })) r.startable = false; // no second Start while starting
     this.tableRows = tv.rows;
     this.tableCols = tv.columns;
@@ -93,6 +93,13 @@ export const boardTab = {
       rowHot: this.rowHot ?? null, onRowHot: (id, on, cx) => { const next = hotAfter(this.rowHot ?? null, id, on); if (next !== (this.rowHot ?? null)) { this.rowHot = next; cx.notify(); } },
       onStart: (id, e, cx) => this.startAgent?.(id, e, cx),
       onGithub: (id, cx) => { void this.openOnGithub?.(this.model.issue(id)); },
+      // A Needs you row's actions: reply opens the issue with the box focused; the others act on the row.
+      onAsk: (id, a, cx) => {
+        if (a === "reply") { this.openFromTab(id, null, cx); this.focusReply = id; cx.notify(); }
+        else if (a === "terminal") this.askJump(id, cx);
+        else if (a === "peek") this.askPeek(id, cx);
+        else if (a === "done") this.askDone(id, cx);
+      },
       onAgents: (id, e, cx) => this.openIssueAgents?.(this.model.issue(id)),
       agentsTip: (r) => stackTooltip(r.agents), localTip: (r) => localTooltip(r.local, runs.local, Date.now()),
       headTip: (id) => (id !== "local" ? null : runs.local?.noCheckout ? `Open ${String(this.model.meta?.repo ?? "").split("/").pop() || "the project"} in Herdr to see local changes` : baseTip(runs.local)),
