@@ -23,26 +23,24 @@ herdr-gh-sync/
       config.ts              client config (config.json) and hub config (hub.json): load, save (mode 600)
     store/                   SQLite only
       schema.ts              DDL + migrate(db); one schema version table
-      store.ts               Store: issues, items, comments, links, base, changes, history, users, meta
+      store.ts               Store: issues, items, comments (and local notes), links, history, users, meta, Needs you flag
+      drops.ts               pure: the v3 migration's drop summary
     sync/
-      fields.ts              normalize, sameValue                       ┐
-      diff.ts                three-way diff per field / issue            │ pure rules:
-      links.ts               three-way link-set merge                    │ no I/O, no clock,
-      coalesce.ts            pending changes → pushes                    │ exhaustive unit tests
-      markers.ts             L-<n> / c<id> markers, hub + conflict copy  │
-      guard.ts               > 20 destructive changes held               ┘
+      fields.ts              normalize, sameValue, canonLink, linkKey   ┐ pure rules:
+      plan.ts                the cycle's queries, what to detail, who    │ no I/O, no clock,
+                             left, what expired, when Status changed     │ exhaustive unit tests
+      needs.ts               the Needs you flag's transitions            ┘
       github.ts              GitHubClient interface (the only seam to GitHub)
       graphql.ts             GraphQLGitHub: the only code that calls api.github.com
       queries.ts             GraphQL documents
       scope.ts               ScopedGitHub: refuses any repo/Project but the configured one
-      cycle.ts               runCycle: pull → diff → push → settle → broadcast
-      init.ts                first import
-      reconcile.ts           nightly full read
+      cycle.ts               runCycle: read → apply → broadcast (read-only; GitHub is the truth)
+      init.ts                first import (open issues, plus the last 30 days of closed ones)
     hub/
       auth.ts                tokens (SHA-256 at rest), roles
       events.ts              EventHub: seq numbers, replay buffer, publish
       api.ts                 handle(Request) → Response; maps shared/errors to HTTP codes
-      server.ts              Bun.serve (127.0.0.1), WebSocket, cycle + reconcile scheduling
+      server.ts              Bun.serve (127.0.0.1), WebSocket, cycle scheduling + nightly backup
       main.ts                hub commands; the only place that reads env and wires real deps
     cli/
       client.ts              HubClient over fetch (the API, as any client sees it)
@@ -62,6 +60,8 @@ herdr-gh-sync/
       view.js                view models: what each component shows at each breakpoint
       agents.js              claim → live Herdr agent (host + terminal → agents() address)
       nav.js                 view stack, drafts, popup picks (one writer)
+      placement.js           an issue's column (Needs you, Status, Archive) and the card drop
+      asks.js                the Needs you card's view, the reply target, the hc send args and the 409 retry
       keys.js                key → action per view
     ui/                      render functions, one file per component in pane-design.md
     icons/                   16 px stroke SVGs not shipped by Herdr
@@ -86,7 +86,8 @@ herdr-gh-sync/
     mod-agents/              bun tests for mod-agents/lib/*.js; checks its shared keys match mod/lib
     live/                    opt-in (HGS_LIVE=1) against the sandbox only
     fakes/                   fake-github.ts, clock.ts
-    fixtures/github/         responses recorded once from the sandbox
+    fixtures/github/         responses recorded once from the sandbox (Assigned.json hand-written until re-recorded)
+    fixtures/store/          v2.sql: the v2 DDL, verbatim, for migration tests
 
   scripts/
     record-fixtures.ts       read-only, ≤ 15 points; refreshes test/fixtures/github
@@ -108,9 +109,9 @@ Arrows mean "may import". Anything not listed may not.
 | --- | --- |
 | `src/shared` | nothing (only TypeScript types from `bun`) |
 | `src/sync` pure rules | `src/shared` |
-| `src/store` | `src/shared`, `bun:sqlite` |
+| `src/store` | `src/shared`, the `src/sync` pure rules (`fields.ts`, `needs.ts`), `bun:sqlite` |
 | `src/sync/graphql.ts`, `scope.ts` | `src/shared`, `src/sync/github.ts`, `fetch` |
-| `src/sync/cycle.ts`, `init.ts`, `reconcile.ts` | `src/shared`, pure rules, `src/store`, `github.ts` (interface only), `src/hub/events.ts` |
+| `src/sync/cycle.ts`, `init.ts` | `src/shared`, pure rules, `src/store`, `github.ts` (interface only), `src/hub/events.ts` |
 | `src/hub` | everything in `src/` except `src/cli` |
 | `src/cli` | `src/shared` only; it reaches the hub through the API like any client |
 | `mod/lib` | nothing (plain JS, `fetch` and `WebSocket` come from Herdr) |
@@ -120,10 +121,39 @@ Arrows mean "may import". Anything not listed may not.
 | `mod-agents/lib` | nothing (it copies the shared key names; `test/mod-agents` checks them) |
 | `mod-agents/main.js` | `mod-agents/lib`, `gpui-kit`, `gpui-base`, `herdr` |
 
+- Nothing in `src/` sends a GraphQL mutation; `test/unit/readonly.test.ts` checks it.
 - Time and GitHub are injected (`clock`, `GitHubClient`), so every test of the orchestration runs on `FakeClock` + `FakeGitHub` and makes no network calls.
 - Only `src/hub/main.ts` and `src/cli/main.ts` read environment variables, files outside the store, or the real clock.
 - Errors are the classes in `src/shared/errors.ts`; only `src/hub/api.ts` turns them into HTTP status codes, and only `src/cli/main.ts` turns them into exit codes.
 - The mod can't load TypeScript from `src/`, so the API is the contract. `test/mod/contract.test.ts` checks that the routes and event type names `mod/lib/api.js` and `live.js` use are the ones `src/shared/types.ts` and `src/hub/api.ts` define.
+
+## Read-only hub changes (Nov 27, 2026)
+
+The read-only hub plan (`docs/superpowers/plans/2026-11-27-read-only-hub.md`) moves these paths.
+
+**Deleted:**
+- `src/sync/coalesce.ts`, `diff.ts`, `links.ts` (the three-way merge; `canonLink` and `linkKey` move to `fields.ts`), `markers.ts`, `guard.ts`, `reconcile.ts`
+- `mod/lib/pr.js`, `mod/ui/editors.js`
+- `test/unit/coalesce.test.ts`, `diff.test.ts`, `links.test.ts`, `markers.test.ts`, `guard.test.ts`
+- `test/integration/reconcile.test.ts`, `test/integration/scope.test.ts` (the fetch cases move into the rewritten `cycle.test.ts`)
+- `test/mod/edit.test.js`, `test/mod/pr.test.js`
+- `test/fixtures/github/Items.json`, `Search.json`, `PullStatus.json`
+
+**Added:**
+- `src/sync/plan.ts`, `src/sync/needs.ts`, `src/store/drops.ts`, `mod/lib/placement.js`, `mod/lib/asks.js` (all pure; see the layout).
+- Tests: `test/unit/plan.test.ts`, `needs.test.ts`, `readonly.test.ts`, `drops.test.ts`, `migrate.test.ts`, `store-needs.test.ts`; `test/integration/needs-api.test.ts`; `test/mod/placement.test.js`, `asks.test.js`.
+- Fixtures: `test/fixtures/store/v2.sql` and `test/fixtures/github/Assigned.json`.
+
+**Changed:**
+- `src/shared/types.ts`, `config.ts`, `agent-runs.ts`
+- `src/store/schema.ts`, `store.ts`
+- `src/sync/fields.ts`, `github.ts`, `graphql.ts`, `queries.ts`, `scope.ts`, `cycle.ts`, `init.ts`
+- `src/hub/api.ts`, `server.ts`, `main.ts`, `options.ts`
+- `src/cli/*`
+- `test/fakes/*`, `scripts/dev-hub.ts`, `scripts/record-fixtures.ts`, `test/live/acceptance.test.ts`
+- `mod/lib/{api,model,view,nav,keys,format,tokens,sort,columns,table,issue-page,timeline,runs,board-tab,settings,layout,sample}.js`
+- `mod/actions.js`, `mod/main.js`, `mod/boardtab.js`
+- `mod/ui/{card,row,columns,board,table,issue,fields,popup,header,comments,settings}.js`
 
 ## Tools
 
@@ -166,7 +196,7 @@ It saves settings with `exec("hgs", ["config", "set", …])`, because a mod can 
 
 ## Conventions
 
-- File names are lowercase, one word where possible, kebab-case otherwise. A test mirrors its module: `src/sync/diff.ts` → `test/unit/diff.test.ts`.
+- File names are lowercase, one word where possible, kebab-case otherwise. A test mirrors its module: `src/sync/plan.ts` → `test/unit/plan.test.ts`.
 - One responsibility per file. Split a file when it passes about 400 lines.
 - Every behavior lands test-first (superpowers:test-driven-development), with one commit per plan task.
 - `bun run check` passes before every commit.

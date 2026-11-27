@@ -102,3 +102,13 @@ export interface CycleReport {
   startedAt: string; finishedAt: string; pulled: number; pushed: number; held: number; failed: number;
   conflicts: number; points: number; paused?: "budget" | "unreachable"; planned?: string[];
 }
+
+// ---- Read-only hub
+
+/** One row of the assigned-issues search: enough to decide what to detail, who left and where it sits. */
+export interface ListedIssue {
+  nodeId: string; number: number; updatedAt: string; closedAt: string | null;
+  state: "OPEN" | "CLOSED"; status: string | null; onProject: boolean; repo: string;
+}
+/** The Needs you flag: when it was first raised, by whom, and the asker's terminal. */
+export interface NeedsYou { at: string; by: string; host: string | null; terminal: string | null }
