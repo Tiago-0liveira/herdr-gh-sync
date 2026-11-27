@@ -201,3 +201,88 @@ test("hgs events prints events as JSON lines", async () => {
   expect(ev.data.issue.claim.worker).toBe("mbp/ev-1");
   p.kill();
 }, 10000);
+
+// ---------------------------------------------------------------- Needs you: ask, note, resume
+
+const questions = (i: { comments: { local: boolean; kind: string | null; body: string; options: string[] | null }[] }) =>
+  i.comments.filter((c) => c.local && c.kind === "question");
+
+test("hgs ask flags the issue from the agent's terminal and stores the question", async () => {
+  const r = await hgs(["ask", "12", "Run", "gh", "auth", "login"], { token: tokens.mbp, env: { HC_TERMINAL_ID: "t3" } });
+  expect(r.code).toBe(0);
+  expect(r.out.trim()).toBe("asked on #12: waiting for the author");
+  const i = JSON.parse((await hgs(["show", "12", "--json"])).out);
+  expect(i.needsYou.terminal).toBe("t3");
+  expect(questions(i).at(-1)!.body).toBe("Run gh auth login");
+});
+
+test("hgs ask --option sends the choices in order; 7 options exit 1 with the hub's message", async () => {
+  const r = await hgs(["ask", "12", "Which", "store?", "--option", "SQLite", "--option", "Postgres"], { token: tokens.mbp });
+  expect(r.code).toBe(0);
+  expect(r.out.trim()).toBe("asked on #12: waiting for the author (2 options)");
+  const i = JSON.parse((await hgs(["show", "12", "--json"])).out);
+  expect(questions(i).at(-1)!.options).toEqual(["SQLite", "Postgres"]);
+  const seven = ["a", "b", "c", "d", "e", "f", "g"].flatMap((o) => ["--option", o]);
+  const bad = await hgs(["ask", "12", "Too", "many", ...seven], { token: tokens.mbp });
+  expect(bad.code).toBe(1);
+  expect(bad.err).toContain("at most 6 options");
+});
+
+test("hgs show prints a question's options under it", async () => {
+  const r = await hgs(["show", "12"]);
+  expect(r.out.split("\n")).toContain("  options: SQLite · Postgres");
+});
+
+test("hgs note adds a local note", async () => {
+  const r = await hgs(["note", "12", "tests", "pass"], { token: tokens.mbp });
+  expect(r.code).toBe(0);
+  expect(r.out.trim()).toBe("noted on #12");
+  const i = JSON.parse((await hgs(["show", "12", "--json"])).out);
+  expect(i.comments.at(-1)).toMatchObject({ local: true, kind: "note", body: "tests pass" });
+});
+
+test("hgs list marks a flagged issue [needs you] and shows no sync state", async () => {
+  const lines = (await hgs(["list"])).out.trim().split("\n");
+  expect(lines.find((l) => l.startsWith("#12 "))!.endsWith("[needs you]")).toBe(true);
+  expect(lines.some((l) => l.includes("(pending)"))).toBe(false);
+});
+
+test("hgs resume clears the flag; again says nothing was waiting, exit 0", async () => {
+  const r = await hgs(["resume", "12"], { token: tokens.mbp });
+  expect(r.code).toBe(0);
+  expect(r.out.trim()).toBe("resumed #12");
+  expect(JSON.parse((await hgs(["show", "12", "--json"])).out).needsYou).toBeNull();
+  const again = await hgs(["resume", "12"], { token: tokens.mbp });
+  expect(again.code).toBe(0);
+  expect(again.out.trim()).toBe("nothing was waiting on #12");
+});
+
+test("hgs show prints the flag and tags local comments", async () => {
+  await hgs(["ask", "13", "Approve the migration?"], { token: tokens.mbp });
+  const r = await hgs(["show", "13"]);
+  expect(r.code).toBe(0);
+  expect(r.out).toContain("Needs you since");
+  expect(r.out).toContain("· local question");
+  expect(r.out).not.toContain("Priority:");
+});
+
+test("hgs ask, note and resume --json print the issue", async () => {
+  expect(JSON.parse((await hgs(["note", "13", "hi", "--json"], { token: tokens.mbp })).out).number).toBe(13);
+  expect(JSON.parse((await hgs(["ask", "13", "again", "--json"], { token: tokens.mbp })).out).needsYou).not.toBeNull();
+  expect(JSON.parse((await hgs(["resume", "13", "--json"], { token: tokens.mbp })).out).needsYou).toBeNull();
+});
+
+test("hgs resume on a stale version exits 3 and names the current version", async () => {
+  // A hub whose issue changes between show and clear: clear answers 409 with the current issue.
+  const flagged = { id: "5", number: 5, version: 4, needsYou: { at: "x", by: "mbp", host: null, terminal: null }, fields: { title: "t" }, comments: [] };
+  const fake = Bun.serve({ port: 0, fetch: (req) => new URL(req.url).pathname.endsWith("/clear")
+    ? Response.json({ error: "stale version", current: { ...flagged, version: 5 } }, { status: 409 })
+    : Response.json(flagged) });
+  try {
+    const p = join(dir, "stale.json");
+    writeFileSync(p, JSON.stringify({ hubUrl: `http://127.0.0.1:${fake.port}`, token: "x" }));
+    const r = await hgs(["resume", "5"], { config: p });
+    expect(r.code).toBe(3);
+    expect(r.out).toContain("now v5");
+  } finally { fake.stop(true); }
+});

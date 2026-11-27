@@ -40,22 +40,28 @@ function need(v: string | undefined, what: string): string {
   return v;
 }
 
+const ref = (i: HubIssue) => (i.number ? `#${i.number}` : i.id);
+
 function issueLine(i: HubIssue): string {
-  const id = i.number ? `#${i.number}` : i.id;
   const st = String(i.fields.Status ?? "-");
   const worker = i.claim?.worker;
-  const extra = [i.fields.state === "CLOSED" ? "closed" : "", worker ? `[${worker}]` : ""].filter(Boolean).join(" ");
-  return `${id.padEnd(6)} ${st.padEnd(12)} ${i.fields.title}${extra ? "  " + extra : ""}`;
+  const extra = [i.fields.state === "CLOSED" ? "closed" : "", worker ? `[${worker}]` : "", i.needsYou ? "[needs you]" : ""].filter(Boolean).join(" ");
+  return `${ref(i).padEnd(6)} ${st.padEnd(12)} ${i.fields.title}${extra ? "  " + extra : ""}`;
 }
 function issueText(i: HubIssue): string {
   const f = i.fields;
-  const lines = [`${i.number ? `#${i.number}` : i.id} ${f.title}`, `${f.state}${f.stateReason ? ` (${f.stateReason})` : ""} · ${f.Status ?? "-"} · v${i.version}`];
+  const lines = [`${ref(i)} ${f.title}`, `${f.state}${f.stateReason ? ` (${f.stateReason})` : ""} · ${f.Status ?? "-"} · v${i.version}`];
+  if (i.needsYou) lines.push(`Needs you since ${i.needsYou.at} (asked by ${i.needsYou.by})`);
   for (const k of ["labels", "assignees"] as const) {
     const v = f[k];
     if (v !== null && v !== undefined && !(Array.isArray(v) && !v.length)) lines.push(`${k}: ${Array.isArray(v) ? v.join(", ") : v}`);
   }
   if (f.body) lines.push("", String(f.body));
-  for (const c of i.comments) if (!c.deleted) lines.push("", `— ${c.author} ${c.createdAt}`, c.body);
+  for (const c of i.comments) {
+    if (c.deleted) continue;
+    lines.push("", `— ${c.author} ${c.createdAt}${c.local ? ` · local ${c.kind}` : ""}`, c.body);
+    if (c.local && c.kind === "question" && c.options?.length) lines.push(`  options: ${c.options.join(" · ")}`);
+  }
   return lines.join("\n");
 }
 
@@ -118,7 +124,29 @@ export const COMMANDS: Record<string, (ctx: Ctx, a: Args) => Promise<number>> = 
   },
   async start(ctx, a) {
     const i = await ctx.client().start(need(a.pos[1], "<id>"), one(a, "--agent") ?? ctx.env.agent ?? "agent", ctx.env.host, ctx.env.terminal, a.bools.has("--force"));
-    show(ctx, i, () => `${i.claim?.worker} started ${i.number ? `#${i.number}` : i.id}`);
+    show(ctx, i, () => `${i.claim?.worker} started ${ref(i)}`);
+    return 0;
+  },
+  async ask(ctx, a) {
+    const id = need(a.pos[1], "<id>");
+    const text = need(a.pos.slice(2).join(" "), "<text>");
+    const options = a.flags.get("--option") ?? null;
+    const i = await ctx.client().ask(id, text, options, ctx.env.host, ctx.env.terminal);
+    show(ctx, i, () => `asked on ${ref(i)}: waiting for the author${options?.length ? ` (${options.length} options)` : ""}`);
+    return 0;
+  },
+  async note(ctx, a) {
+    const id = need(a.pos[1], "<id>");
+    const i = await ctx.client().note(id, need(a.pos.slice(2).join(" "), "<text>"));
+    show(ctx, i, () => `noted on ${ref(i)}`);
+    return 0;
+  },
+  /** Clears the Needs you flag once the author answered in the terminal. A stale version exits 3 (main.ts). */
+  async resume(ctx, a) {
+    const c = ctx.client();
+    const cur = await c.show(need(a.pos[1], "<id>"));
+    const i = await c.clear(cur.id, cur.version, "resume");
+    show(ctx, i, () => cur.needsYou ? `resumed ${ref(i)}` : `nothing was waiting on ${ref(i)}`);
     return 0;
   },
   async launch(ctx, a) {
@@ -134,7 +162,7 @@ export const COMMANDS: Record<string, (ctx: Ctx, a: Args) => Promise<number>> = 
     if (r !== undefined && !/^[1-9]\d*$/.test(r)) throw new UsageError("--round is a positive whole number");
     const i = await ctx.client().step(need(a.pos[1], "<id>"), need(a.pos[2], "<step>"), r === undefined ? undefined : Number(r));
     const p = i.progress;
-    show(ctx, i, () => `${i.number ? `#${i.number}` : i.id}${p ? ` → ${p.index}/${p.total} ${p.label}${p.round > 1 ? ` · round ${p.round}` : ""}` : ""}`);
+    show(ctx, i, () => `${ref(i)}${p ? ` → ${p.index}/${p.total} ${p.label}${p.round > 1 ? ` · round ${p.round}` : ""}` : ""}`);
     return 0;
   },
   async review(ctx, a) {
@@ -166,7 +194,7 @@ export const COMMANDS: Record<string, (ctx: Ctx, a: Args) => Promise<number>> = 
       }
     }
     const i = await ctx.client().stop(id);
-    show(ctx, clean ? { ...i, clean: { removed: clean.removed, branchDeleted: clean.branchDeleted } } : i, () => `stopped ${i.number ? `#${i.number}` : i.id}`);
+    show(ctx, clean ? { ...i, clean: { removed: clean.removed, branchDeleted: clean.branchDeleted } } : i, () => `stopped ${ref(i)}`);
     return 0;
   },
   async events(ctx, a) {
@@ -205,6 +233,7 @@ export const USAGE = `usage: hgs <command> [--json]
   login <url> <token>            config get|set|unset <key> [value]
   list [--status --assignee --label --worker --q]
   show <id>
+  ask <id> <text…> [--option <choice>]…   note <id> <text…>   resume <id>
   start <id> [--agent <name>] [--force]   launch <id> [--focus] [--cwd <path>] [--space <id>]   stop <id> [--clean]
   review <id> --pr <n>
   step <id> <step> [--round <n>]

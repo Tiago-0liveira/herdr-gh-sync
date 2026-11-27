@@ -11,13 +11,15 @@ export const DEFAULT_CLAIM_NAME = "lead-{n}";
 export const DEFAULT_PROGRAM = "claude";
 export const DEFAULT_ARGV = ["claude"];
 export const DEFAULT_START_PROMPT = `You are the lead for issue #{n} "{title}" ({url}) on this repo's board.
-Use hgs, not gh, for every issue action (show, edit, comment, link, status).
-1. Run \`hgs start {n} --agent {name}\` first. It moves the issue to In progress.
+1. Run \`hgs start {n} --agent {name}\` first. It claims the issue on the hub.
 2. Follow the factory-lead loop. When you begin each step, report it:
    \`hgs step {n} <intake|design|plan|tree|assign|implement|pr|verify|review|merge|close>\`.
    Report a repeated verify or fix pass by running the same step again.
-3. When the PR is open, run \`hgs edit {n} --status "In review"\`, then \`hgs review {n} --pr <its number>\`.
-4. When the loop closes the issue, run \`hgs step {n} close\`, then \`hgs stop {n} --clean\`.`;
+3. When the PR is open, run \`hgs review {n} --pr <its number>\`.
+4. When the loop closes the issue, run \`hgs step {n} close\`, then \`hgs stop {n} --clean\`.
+When you need the author to answer or do something by hand (run a command, log in, approve), run \`hgs ask {n} "<question or what to run>"\` and wait for the reply.
+When the answer is one of a few choices, add \`--option "<choice>"\` for each (at most 6).
+For progress notes only the author needs to see, run \`hgs note {n} "<text>"\`.`;
 export const DEFAULT_REVIEW_PROMPT = `Review PR {pr} for issue #{n} "{title}" ({url}). Check it against the issue's acceptance criteria and the design doc it links. Report each finding with file and line, most severe first; say "no findings" if there are none. Do not change any file.`;
 const DEFAULT_BASE = "origin/HEAD";
 

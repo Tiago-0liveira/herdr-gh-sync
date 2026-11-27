@@ -1,5 +1,5 @@
 // hgs: argument parsing, --json, exit codes. The only CLI code that reads the environment and files.
-// Exit codes: 0 ok, 1 error, 2 usage, 3 stale version (prints the current issue).
+// Exit codes: 0 ok, 1 error, 2 usage, 3 stale version (resume: the issue changed between show and clear; prints the current version).
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname } from "node:path";

@@ -30,6 +30,12 @@ export class HubClient {
   step(id: string, step: string, round?: number) {
     return this.req<HubIssue>("POST", `/issues/${encodeURIComponent(id)}/step`, round === undefined ? { step } : { step, round });
   }
+  ask(id: string, text: string, options: string[] | null, host: string | null, terminal: string | null) {
+    return this.req<HubIssue>("POST", `/issues/${encodeURIComponent(id)}/ask`, { text, ...(options?.length ? { options } : {}), host, terminal });
+  }
+  answer(id: string, text: string, version: number) { return this.req<HubIssue>("POST", `/issues/${encodeURIComponent(id)}/answer`, { text, version }); }
+  clear(id: string, version: number, how: "done" | "resume" | "drag") { return this.req<HubIssue>("POST", `/issues/${encodeURIComponent(id)}/clear`, { version, how }); }
+  note(id: string, text: string) { return this.req<HubIssue>("POST", `/issues/${encodeURIComponent(id)}/notes`, { text }); }
   stop(id: string) { return this.req<HubIssue>("POST", `/issues/${encodeURIComponent(id)}/stop`, {}); }
   syncStatus() { return this.req<SyncStatus>("GET", "/sync"); }
   syncRun() { return this.req<CycleReport>("POST", "/sync/run"); }

@@ -52,6 +52,12 @@ test("the default start prompt names hgs start, step, review and stop --clean", 
   for (const s of ["hgs start {n} --agent {name}", "hgs step {n}", "hgs review {n} --pr", "hgs stop {n} --clean", "factory-lead"]) expect(DEFAULT_START_PROMPT).toContain(s);
 });
 
+test("the default start prompt asks and notes through hgs, and drops the GitHub-write steps", () => {
+  for (const s of ["Use hgs, not gh", "hgs edit", "hgs comment", "moves the issue"]) expect(DEFAULT_START_PROMPT).not.toContain(s);
+  for (const s of ["hgs ask {n}", "hgs note {n}", '--option "<choice>"']) expect(DEFAULT_START_PROMPT).toContain(s);
+  expect(fill(DEFAULT_START_PROMPT, { n: "24", title: "T", url: "https://x/24", name: "lead-24" })).not.toMatch(/\{\w+\}/);
+});
+
 test("repoFromRemote reads owner/name from https and ssh GitHub remotes", () => {
   expect(repoFromRemote("https://github.com/Tiago-0liveira/herdr-gh-sync-sandbox.git")).toBe("Tiago-0liveira/herdr-gh-sync-sandbox");
   expect(repoFromRemote("git@github.com:o/sandbox.git")).toBe("o/sandbox");
