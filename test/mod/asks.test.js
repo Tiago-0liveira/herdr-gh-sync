@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { openQuestions, askTarget, askView, askCard, optionReply, replyArgs, escArgs, sendReply, replyPost, answerRetry, ESC, DISMISS_WAIT_MS, DISMISS_POLL_MS } from "../../mod/lib/asks.js";
 import { hubIssue } from "./fixtures.js";
+import { typedEntry, typedValid, typedDropTitle, saveTyped, clearRetry, clearFlag, markDonePlan } from "../../mod/lib/asks.js";
+
 
 // The Needs you ask (pane-design v3 "The ask block"; spec 2026-11-27 "Clearing the flag").
 const FLAG = { at: "2026-11-27T10:00:00Z", by: "mbp", host: "mac.local", terminal: "t3" };
@@ -156,7 +158,7 @@ test("sendReply plain: one send; isBlocked never asked", async () => {
 });
 
 test("sendReply dismisses first, polling every 250 ms", async () => {
-  const d = deps({ blocked: [true, true, false] });
+  const d = deps({ blocked: [true, true, true, false] }); // the first answer is the check before Esc
   expect(await sendReply(dismissView, "yes", d)).toMatchObject({ typed: true });
   expect(d.calls).toEqual([["keys", "t3", "esc"], ["send", "t3", "--", "yes"]]);
   expect(d.sleeps).toEqual([250, 250]);
@@ -166,16 +168,14 @@ test("sendReply times out: Esc only, nothing typed", async () => {
   const d = deps({ blocked: () => true });
   expect(await sendReply(dismissView, "yes", d)).toEqual({ typed: false, hint: "lead-12 still waits for permission; nothing was typed" });
   expect(d.calls).toEqual([["keys", "t3", "esc"]]);
-  expect(d.polls()).toBeLessThanOrEqual(12);
+  expect(d.polls()).toBeLessThanOrEqual(13); // the check before Esc, then at most 12 polls
   expect(d.sleeps.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(DISMISS_WAIT_MS);
 });
 
 test("sendReply terminal gone", async () => {
-  const d = deps({ throwOn: "keys" });
+  const d = deps({ throwOn: "keys", blocked: [true] });
   expect(await sendReply(dismissView, "yes", d)).toEqual({ typed: false, hint: "That terminal is gone" });
   expect(d.calls).toHaveLength(1);
-  const e = deps({ throwOn: "send" });
-  expect(await sendReply(plainView, "yes", e)).toEqual({ typed: false, hint: "That terminal is gone" });
 });
 
 test("sendReply: hc refusing is nothing typed, and the reply is kept", async () => {
@@ -197,7 +197,7 @@ test("sendReply sends nothing when the view can't reply", async () => {
 
 test("an option goes through sendReply like typed text", async () => {
   const view = { ...dismissView, options: ["SQLite", "Postgres"] };
-  const d = deps({ blocked: [false] });
+  const d = deps({ blocked: [true, false] });
   const text = optionReply(view, 1);
   expect(text).toBe("SQLite");
   expect(await sendReply(view, text, d)).toMatchObject({ typed: true });
@@ -225,4 +225,112 @@ test("askView: after Go to terminal, Done comes first; hub unreachable turns rep
   const off = askView(flagged(), { target: HERE, blocked: false, now: NOW, offline: true });
   expect(off).toMatchObject({ canReply: false, canJump: true, canPeek: true, doneOff: true, hint: "Can't reach the hub" });
   expect(optionReply({ ...off, options: ["a"] }, 1)).toBeNull();
+});
+
+// ------------------------------------------------------------------ fix round 1: every save and clear keeps its question
+
+
+const stale = (current) => Object.assign(new Error("stale version"), { status: 409, current });
+function fakeApi(answers = []) {
+  const calls = [];
+  const step = async (name, args) => { calls.push([name, ...args]); const r = answers.shift(); if (r instanceof Error) throw r; return r ?? {}; };
+  return { calls, answer: (...a) => step("answer", a), note: (...a) => step("note", a), clear: (...a) => step("clear", a) };
+}
+
+test("a typed entry keeps the version and the flag of the moment the reply went", () => {
+  const i = flagged([], { version: 7 });
+  const e = typedEntry(i, { kind: "question", session: "lead-12" }, "yes");
+  expect(e).toMatchObject({ version: 7, at: FLAG.at, text: "yes", post: { route: "answer", text: "yes" }, unsure: false });
+});
+
+test("saveTyped posts the answer with the captured version, not the issue's newer one", async () => {
+  const e = typedEntry(flagged([], { version: 7 }), { kind: "question", session: "lead-12" }, "yes");
+  const api = fakeApi();
+  expect(await saveTyped("12", e, api)).toEqual({ saved: true });
+  expect(api.calls).toEqual([["answer", "12", "yes", 7]]);
+});
+
+test("saveTyped: a 409 with the same question retries once; a new question or a cleared flag toasts", async () => {
+  const before = flagged([], { version: 7 });
+  const e = typedEntry(before, { kind: "question", session: "lead-12" }, "yes");
+  const same = fakeApi([stale({ ...before, version: 8 })]);
+  expect(await saveTyped("12", e, same)).toEqual({ saved: true });
+  expect(same.calls).toEqual([["answer", "12", "yes", 7], ["answer", "12", "yes", 8]]);
+  const fresh = fakeApi([stale({ ...before, version: 9, needsYou: { ...FLAG, at: "2026-11-27T10:03:00Z" } })]);
+  expect(await saveTyped("12", e, fresh)).toEqual({ saved: true, toast: "#12 has a new question" });
+  expect(fresh.calls).toHaveLength(1);
+  const gone = fakeApi([stale({ ...before, version: 9, needsYou: null })]);
+  expect(await saveTyped("12", e, gone)).toEqual({ saved: true, toast: "#12 was answered elsewhere" });
+  const down = fakeApi([new Error("can't reach the hub")]);
+  await expect(saveTyped("12", e, down)).rejects.toThrow("can't reach the hub");
+});
+
+test("saveTyped on a permission-only card writes the note", async () => {
+  const p = hubIssue(12, { claim: { worker: "lead-12", owner: "tiago", since: "x", host: "mac", terminal: "t3" } });
+  const api = fakeApi();
+  expect(await saveTyped("12", typedEntry(p, { kind: "permission", session: "lead-12" }, "use the token"), api)).toEqual({ saved: true });
+  expect(api.calls).toEqual([["note", "12", "typed into lead-12: use the token"]]);
+});
+
+test("a typed entry is dropped once its flag is gone or replaced", () => {
+  const e = typedEntry(flagged(), { kind: "question", session: "lead-12" }, "yes");
+  expect(typedValid(e, flagged())).toBe(true);
+  expect(typedValid(e, { ...flagged(), needsYou: null })).toBe(false);
+  expect(typedValid(e, { ...flagged(), needsYou: { ...FLAG, at: "2026-11-27T10:03:00Z" } })).toBe(false);
+  expect(typedDropTitle(e, { ...flagged(), needsYou: { ...FLAG, at: "2026-11-27T10:03:00Z" } })).toBe("#12 has a new question");
+  expect(typedDropTitle(e, { ...flagged(), needsYou: null })).toBeNull();
+  expect(typedValid(e, null)).toBe(false);
+});
+
+test("clearRetry: retry only for the flag the person acted on", () => {
+  expect(clearRetry(FLAG.at, { ...flagged(), version: 9 })).toEqual({ action: "retry", version: 9 });
+  expect(clearRetry(FLAG.at, { ...flagged(), needsYou: null })).toEqual({ action: "done" });
+  expect(clearRetry(FLAG.at, { ...flagged(), needsYou: { ...FLAG, at: "2026-11-27T10:03:00Z" } })).toEqual({ action: "toast", title: "#12 has a new question" });
+});
+
+test("clearFlag: Done or a drag on question A never clears question B", async () => {
+  const same = fakeApi([stale({ ...flagged(), version: 9 })]);
+  expect(await clearFlag("12", { version: 4, at: FLAG.at, how: "drag" }, same)).toEqual({ cleared: true });
+  expect(same.calls).toEqual([["clear", "12", 4, "drag"], ["clear", "12", 9, "drag"]]);
+  const other = fakeApi([stale({ ...flagged(), version: 9, needsYou: { ...FLAG, at: "2026-11-27T10:03:00Z" } })]);
+  expect(await clearFlag("12", { version: 4, at: FLAG.at, how: "done" }, other)).toEqual({ cleared: false, toast: "#12 has a new question" });
+  expect(other.calls).toHaveLength(1);
+  const done = fakeApi([stale({ ...flagged(), needsYou: null })]);
+  expect(await clearFlag("12", { version: 4, at: FLAG.at, how: "done" }, done)).toEqual({ cleared: true });
+});
+
+test("the ask block's Esc comes from the asker terminal's own status, not the claim's", () => {
+  // The claim's lead is blocked (the card sits in Needs you), but the asker's terminal isn't at a prompt.
+  const v = askView(flagged(), { target: HERE, blocked: true, atPrompt: false, now: NOW });
+  expect(v).toMatchObject({ dismissFirst: false, button: "Send" });
+  expect(askView(flagged(), { target: HERE, blocked: true, atPrompt: true, now: NOW }).dismissFirst).toBe(true);
+});
+
+test("sendReply presses Esc only if the terminal is still blocked when it sends", async () => {
+  const d = deps({ blocked: [false] });
+  expect(await sendReply(dismissView, "yes", d)).toEqual({ typed: true, hint: null });
+  expect(d.calls).toEqual([["send", "t3", "--", "yes"]]);
+  const b = deps({ blocked: [true, true, false] }); // blocked at send time, still blocked once, then free
+  expect(await sendReply(dismissView, "yes", b)).toMatchObject({ typed: true });
+  expect(b.calls).toEqual([["keys", "t3", "esc"], ["send", "t3", "--", "yes"]]);
+  expect(b.sleeps).toEqual([250]);
+});
+
+test("sendReply: a throw on the send step may have typed: never resendable", async () => {
+  const d = deps({ throwOn: "send" });
+  const r = await sendReply(plainView, "yes", d);
+  expect(r).toEqual({ typed: false, unsure: true, hint: "Couldn't tell whether lead-12 got the reply. It won't be typed again." });
+  const e = deps({ throwOn: "keys", blocked: [true] });
+  expect(await sendReply(dismissView, "yes", e)).toEqual({ typed: false, hint: "That terminal is gone" });
+});
+
+test("an unsure entry leaves Mark done, which clears the flag instead of saving an answer that may not have been typed", () => {
+  const i = flagged();
+  const sure = typedEntry(i, { kind: "question", session: "lead-12" }, "yes");
+  const unsure = typedEntry(i, { kind: "question", session: "lead-12" }, "yes", { unsure: true });
+  expect(markDonePlan(sure)).toBe("save");
+  expect(markDonePlan(unsure)).toBe("clear");
+  expect(markDonePlan(typedEntry(hubIssue(12), { kind: "permission", session: "lead-12" }, "x", { unsure: true }))).toBe("drop");
+  const v = askView(i, { target: HERE, blocked: false, now: NOW, typed: true, unsure: true });
+  expect(v).toMatchObject({ canReply: false, button: "Mark done", hint: "Couldn't tell whether lead-12 got the reply. It won't be typed again." });
 });

@@ -41,18 +41,20 @@ function kindOf(issue, target, blocked) {
 
 /**
  * The issue view's ask block, or null when the issue isn't in Needs you.
- * ctx: { target (askTarget), blocked (Herdr reports that terminal blocked), now, typed (a reply was typed but its save
- * failed: only Mark done is left), machine? (the asker's machine, for the hint), jumpedAt? (ms of the last Go to
+ * ctx: { target (askTarget), blocked (the issue sits in Needs you for a blocked agent: a permission-only card),
+ * atPrompt (Herdr reports the target terminal itself blocked: only then is Esc pressed first; defaults to blocked),
+ * now, typed (a reply was typed but its save failed: only Mark done is left), unsure (the send step threw: it may have
+ * been typed), machine? (the asker's machine, for the hint), jumpedAt? (ms of the last Go to
  * terminal: Done comes first), offline? (the hub is unreachable: no reply and no Done; the terminal still works) }.
  */
-export function askView(issue, { target, blocked = false, now = Date.now(), typed = false, machine = null, jumpedAt = null, offline = false }) {
+export function askView(issue, { target, blocked = false, atPrompt = blocked, now = Date.now(), typed = false, unsure = false, machine = null, jumpedAt = null, offline = false }) {
   const kind = kindOf(issue, target, blocked);
   if (!kind) return null;
   const questions = openQuestions(issue), newest = questions.at(-1) ?? null;
   const session = target?.name ?? issue.claim?.worker ?? "the agent";
   const reachable = !!target?.here && !!target?.exists;
   const canReply = kind !== "gone" && reachable && !typed && !offline;
-  const dismissFirst = canReply && !!blocked;
+  const dismissFirst = canReply && !!atPrompt;
   const flag = issue.needsYou;
   const label = kind === "gone" ? "agent gone" : kind === "permission" ? "waiting for permission" : `${session} asks`;
   const head = kind === "gone" ? "Agent gone" : kind === "permission" ? "Waiting for permission" : `${session} asks`;
@@ -61,6 +63,7 @@ export function askView(issue, { target, blocked = false, now = Date.now(), type
   const text = kind === "permission" ? `${session} stopped at a permission prompt. Allow it in its terminal, or say here what to do instead.` : String(newest?.body ?? "");
   let hint = null;
   if (offline) hint = "Can't reach the hub";
+  else if (typed && unsure) hint = `Couldn't tell whether ${session} got the reply. It won't be typed again.`;
   else if (typed) hint = `Typed into ${session}, but the hub didn't save the answer. It won't be typed again.`;
   else if (kind === "gone") hint = null;
   else if (!reachable) hint = `${session} runs on ${machine ?? target?.host ?? "another machine"}, not on this Mac. Answer in that terminal, then mark it done.`;
@@ -119,7 +122,8 @@ export async function sendReply(view, text, { exec, isBlocked, sleep, now }) {
     try { const r = await exec(a); return r && typeof r.code === "number" && r.code !== 0 ? "failed" : "ok"; } catch { return "gone"; }
   };
   const fail = (r) => ({ typed: false, hint: r === "gone" ? "That terminal is gone" : `Couldn't type into ${session}. Your reply is kept.` });
-  if (view.dismissFirst) {
+  // Esc only into a terminal that is at a prompt right now: one that isn't would take it as "stop".
+  if (view.dismissFirst && isBlocked()) {
     const r = await run(escArgs(view.terminal));
     if (r !== "ok") return fail(r);
     const t0 = now();
@@ -130,7 +134,10 @@ export async function sendReply(view, text, { exec, isBlocked, sleep, now }) {
     }
   }
   const r = await run(args);
-  return r === "ok" ? { typed: true, hint: null } : fail(r);
+  if (r === "ok") return { typed: true, hint: null };
+  // A throw here can come after hc typed: it is never sent again (Mark done only).
+  if (r === "gone") return { typed: false, unsure: true, hint: `Couldn't tell whether ${session} got the reply. It won't be typed again.` };
+  return fail(r);
 }
 
 /** What is saved once the reply was typed: the answer to a question, or a local note on a permission-only card. */
@@ -145,4 +152,67 @@ export function answerRetry(before, current) {
   if (!current?.needsYou) return { action: "toast", title: `${id} was answered elsewhere` };
   if (before?.needsYou?.at !== current.needsYou.at) return { action: "toast", title: `${id} has a new question` };
   return { action: "retry", version: current.version };
+}
+
+// ------------------------------------------------------------------ after the reply: save it, or clear the flag
+
+const isStale = (e) => e?.status === 409 && e.current != null;
+
+/** What a typed reply keeps until it is saved: the issue's version and flag at that moment (so it answers that
+ *  question only), and whether it surely went in (unsure: the send step threw). */
+export function typedEntry(issue, view, text, { unsure = false } = {}) {
+  return { post: replyPost(view, text), text: paragraph(text), session: view.session, version: issue.version, at: issue.needsYou?.at ?? null, before: issue, unsure };
+}
+
+/** The entry still belongs to the issue's flag: the same question set (or still none, on a permission-only card). */
+export function typedValid(entry, current) {
+  return !!current && (current.needsYou?.at ?? null) === entry.at;
+}
+
+/** When a stale entry is dropped: "#n has a new question" if another flag took its place, else nothing to say. */
+export function typedDropTitle(entry, current) {
+  return current?.needsYou && current.needsYou.at !== entry.at ? `${issueId(current)} has a new question` : null;
+}
+
+/**
+ * Saves a typed entry through api ({ answer, note }): the answer with the version captured when it was typed, so a
+ * newer question gets a 409; then answerRetry retries once only for the same question. → { saved, toast? }; other
+ * errors throw (the entry stays: Mark done).
+ */
+export async function saveTyped(id, entry, api) {
+  if (entry.post.route === "note") { await api.note(id, entry.post.text); return { saved: true }; }
+  try { await api.answer(id, entry.post.text, entry.version); return { saved: true }; }
+  catch (e) {
+    if (!isStale(e)) throw e;
+    const a = answerRetry(entry.before, e.current);
+    if (a.action !== "retry") return { saved: true, toast: a.title }; // nothing left to save for this reply
+    await api.answer(id, entry.post.text, a.version);
+    return { saved: true };
+  }
+}
+
+/** A 409 on clear: retry only for the flag the person acted on (`at`); a cleared one is done; a new one toasts. */
+export function clearRetry(at, current) {
+  if (!current?.needsYou) return { action: "done" };
+  if (current.needsYou.at !== at) return { action: "toast", title: `${issueId(current)} has a new question` };
+  return { action: "retry", version: current.version };
+}
+
+/** Done or a drag out of Needs you: POST clear with the version and flag captured when the person acted. → { cleared, toast? } */
+export async function clearFlag(id, { version, at, how }, api) {
+  try { await api.clear(id, version, how); return { cleared: true }; }
+  catch (e) {
+    if (!isStale(e)) throw e;
+    const r = clearRetry(at, e.current);
+    if (r.action === "done") return { cleared: true };
+    if (r.action === "toast") return { cleared: false, toast: r.title };
+    await api.clear(id, r.version, how);
+    return { cleared: true };
+  }
+}
+
+/** Mark done on a typed entry: save it; but one that may not have been typed clears the flag (an answer) or is dropped (a note). */
+export function markDonePlan(entry) {
+  if (!entry.unsure) return "save";
+  return entry.post.route === "answer" ? "clear" : "drop";
 }

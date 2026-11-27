@@ -17,7 +17,7 @@ import { filterBarHeight, bannerView, headerView, screenFor, rowView, sectionVie
 import { cycleStrip as cycleText, issueId, clock, githubLink, webLink } from "./lib/format.js";
 import { timelineItems } from "./lib/timeline.js";
 import { NEEDS_YOU, ARCHIVE, needsByStatus, inNeedsYou, columnOf, beginCardDrag, moveCardDrag, endCardDrag } from "./lib/placement.js";
-import { askTarget, askView, askCard, openQuestions } from "./lib/asks.js";
+import { askTarget, askView, askCard, openQuestions, typedValid, typedDropTitle } from "./lib/asks.js";
 import { issueUrl } from "./lib/issue-page.js";
 import { statusColor } from "./lib/tokens.js";
 import { SAMPLE_ISSUES, SAMPLE_META, SAMPLE_SYNC, SAMPLE_TIMELINE, SAMPLE_LOCAL, SAMPLE_AGENTS, SAMPLE_TERMINALS } from "./lib/sample.js";
@@ -97,6 +97,7 @@ class Pane extends View {
     this.askBusy = new Map(); // issue id → { sending, phase, choice } while a reply goes, or { hint, error } after one failed
     this.typed = new Map(); // issue id → { post, text, session, before }: typed into the terminal, not yet saved. Never typed again.
     this.jumped = new Map(); // issue id → when Go to terminal was used (the hint asks "Answered there?")
+    this.saving = new Set(); // issue ids with a save or a clear in flight: a second Mark done or d waits for it
     if (checking()) { this.loadSample(); return; }
     cx.timer.every(60_000, (cx) => { this.model.tick(); this.washComment = null; this.now = Date.now(); cx.notify(); });
     cx.timer.every(10_000, (cx) => this.loadConfig(cx)); // a local file; follows `hgs login` to another hub
@@ -205,7 +206,16 @@ class Pane extends View {
   }
 
   onEvent(e) {
-    this.model.applyEvent(e);
+    const { changedIds } = this.model.applyEvent(e);
+    // A typed reply waiting for Mark done belongs to its flag: once that flag is cleared or replaced, drop it.
+    for (const id of changedIds ?? []) {
+      const t = this.typed?.get(id), cur = this.model.issue(id);
+      if (!t || typedValid(t, cur)) continue;
+      this.typed.delete(id);
+      this.askBusy.delete(id);
+      const title = typedDropTitle(t, cur);
+      if (title) this.toast(title, `Your earlier reply to ${t.session} won't be saved.`, "info", id);
+    }
     this.lastEventAt = Date.now();
     if (e.type.startsWith("issue.") || e.type.startsWith("comment.")) this.copyAt = Date.now();
   }
@@ -673,7 +683,10 @@ class Pane extends View {
       if (!asks.has(i.id)) {
         const target = askTarget(i.needsYou ?? i.claim, askLive);
         const at = target.here && target.exists ? all.find((a) => a.address === target.terminal) : null;
-        asks.set(i.id, { target, blocked: blocked.has(i.id) || at?.status === "blocked" });
+        // atPrompt: the target terminal itself is blocked (only then is Esc pressed). blocked: the issue is in Needs you
+        // for a blocked agent (the claim's lead, from blockedIds), which may be another terminal than the asker's.
+        const atPrompt = at?.status === "blocked";
+        asks.set(i.id, { target, blocked: blocked.has(i.id) || atPrompt, atPrompt });
       }
       return asks.get(i.id);
     };
@@ -790,7 +803,7 @@ class Pane extends View {
     this.cardDrag = null;
     const r = endCardDrag(d, key);
     if (d.live) this.dragEndedAt = Date.now();
-    if (r.clear) this.askClear(r.clear, r.version, "drag", cx);
+    if (r.clear) this.askClear(r.clear, { version: r.version, at: r.at, how: "drag" }, cx);
     cx.notify();
   }
   /** A card's click right after a drag (its release) must not open the card. */
@@ -919,7 +932,10 @@ class Pane extends View {
   askViewOf(i) {
     if (!i) return null;
     const a = this.runsNow().askOf(i);
-    return askView(i, { ...a, now: Date.now(), typed: this.typed.has(i.id), jumpedAt: this.jumped.get(i.id) ?? null, offline: this.connection !== "live" && !checking() });
+    const t = this.typed.get(i.id);
+    if (t && !typedValid(t, i)) this.typed.delete(i.id); // its flag went away or was replaced: that reply is done with
+    const kept = this.typed.get(i.id);
+    return askView(i, { ...a, now: Date.now(), typed: !!kept, unsure: !!kept?.unsure, jumpedAt: this.jumped.get(i.id) ?? null, offline: this.connection !== "live" && !checking() });
   }
 
   issueHeader(id, L) {

@@ -86,7 +86,7 @@ export const DRAG_SLOP = 4;
 /** A press on a card: a drag starts only on a flagged Needs you card (a permission-only one has no flag to clear). */
 export function beginCardDrag(issue, fromKey, x, y) {
   if (fromKey !== NEEDS_YOU || !issue?.needsYou) return null;
-  return { id: issue.id, version: issue.version, from: fromKey, x0: x, y0: y, live: false, over: fromKey };
+  return { id: issue.id, version: issue.version, at: issue.needsYou.at, from: fromKey, x0: x, y0: y, live: false, over: fromKey };
 }
 
 /** The pointer moved (over: the column under it, if known): DRAG_SLOP px makes the drag live. */
@@ -96,10 +96,10 @@ export function moveCardDrag(d, x, y, over = null) {
   return { ...d, live, over: over ?? d.over };
 }
 
-/** The release over column `over`: { clear: id, version } out of Needs you, { cancel } back inside, { click } when it
+/** The release over column `over`: { clear: id, version, at (the flag it was pressed on) } out of Needs you, { cancel } back inside, { click } when it
  *  never moved, {} with no drag. */
 export function endCardDrag(d, over) {
   if (!d) return {};
   if (!d.live) return { click: true };
-  return dropAction(d.from, over ?? d.over) === "clear" ? { clear: d.id, version: d.version } : { cancel: true };
+  return dropAction(d.from, over ?? d.over) === "clear" ? { clear: d.id, version: d.version, at: d.at } : { cancel: true };
 }

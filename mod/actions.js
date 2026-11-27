@@ -3,8 +3,8 @@
 // so nothing here writes GitHub. Mixed into the Pane class in main.js; the decisions are in ./lib.
 import { openOverlay, notify, exec, run, focused, panes, spaces, terminals, agents } from "herdr";
 import { rowMenuSpec, openAction, afterRender } from "./lib/nav.js";
-import { optionReply, sendReply, replyPost, answerRetry, replyArgs } from "./lib/asks.js";
-import { StaleError, UnreachableError } from "./lib/api.js";
+import { optionReply, sendReply, replyArgs, typedEntry, typedValid, saveTyped, clearFlag, markDonePlan } from "./lib/asks.js";
+import { UnreachableError } from "./lib/api.js";
 import { issueUrl } from "./lib/issue-page.js";
 import { issueId, githubLink } from "./lib/format.js";
 import { startAllowed, startCandidates, isCheckoutOf, launchArgs, startSubtitle, parseLaunch, chipAction, outputTail } from "./lib/runs.js";
@@ -149,7 +149,8 @@ export const actions = {
 
   /**
    * The Reply sequence, from a click or a key and never render (afterRender): type it into the terminal (pressing Esc
-   * first at a permission prompt), then save it. Once typed it is never typed again: a failed save leaves "Mark done".
+   * first while the asker's own terminal is at a permission prompt), then save it. Once typed — or possibly typed —
+   * it is never typed again: it waits in `typed` for Mark done. askBusy is always cleared (finally).
    */
   reply(id, text, choice, cx) {
     afterRender(cx, async (cx) => {
@@ -158,44 +159,42 @@ export const actions = {
       if (!i || !view?.canReply || this.askBusy.get(id)?.sending || this.typed.has(id) || !replyArgs(view.terminal, text)) return;
       this.askBusy.set(id, { sending: true, phase: view.dismissFirst ? "dismissing" : "typing", choice });
       cx.notify();
-      const r = await sendReply(view, text, { exec: (a) => exec("hc", a), isBlocked: () => this.terminalBlocked(view.terminal), sleep: (ms) => cx.sleep(ms), now: Date.now });
-      if (!r.typed) {
-        if (r.hint) this.askBusy.set(id, { hint: r.hint, error: true }); else this.askBusy.delete(id);
-        return;
+      let failHint = null;
+      try {
+        const r = await sendReply(view, text, { exec: (a) => exec("hc", a), isBlocked: () => this.terminalBlocked(view.terminal), sleep: (ms) => cx.sleep(ms), now: Date.now });
+        if (!r.typed && !r.unsure) { failHint = r.hint; return; }
+        this.typed.set(id, typedEntry(i, view, text, { unsure: !!r.unsure }));
+        if (!choice) { this.nav.clearDraft(id, "reply"); if (this.replyFor === id) this.replyInput.set_value(""); }
+      } finally {
+        if (failHint) this.askBusy.set(id, { hint: failHint, error: true }); else this.askBusy.delete(id);
       }
-      this.typed.set(id, { post: replyPost(view, text), text, session: view.session, before: i });
-      if (!choice) { this.nav.clearDraft(id, "reply"); if (this.replyFor === id) this.replyInput.set_value(""); }
-      await this.saveTyped(id, cx);
+      if (!this.typed.get(id)?.unsure) await this.saveTypedNow(id, cx);
     });
   },
 
-  /** Saves a typed reply: the answer (it clears the flag), or on a permission-only card a local note. A 409 retries
-   *  once when the same question is still open; otherwise a toast. A failure keeps it typed: only Mark done is left. */
-  async saveTyped(id, cx) {
+  /** Saves a typed reply (lib/asks.js saveTyped: the captured version; a 409 retries only for the same question).
+   *  One save at a time per issue; a failure keeps it typed (Mark done). */
+  async saveTypedNow(id, cx) {
     const t = this.typed.get(id);
-    if (!t || !this.api) return;
+    if (!t || !this.api || this.saving.has(id)) return;
+    if (!typedValid(t, this.model.issue(id))) { this.typed.delete(id); return; }
+    this.saving.add(id);
     this.askBusy.set(id, { sending: true, phase: "saving", choice: null });
     cx.notify();
     try {
-      if (t.post.route === "note") await this.api.note(id, t.post.text);
-      else {
-        try { await this.api.answer(id, t.post.text, this.model.issue(id)?.version ?? t.before.version); }
-        catch (e) {
-          if (!(e instanceof StaleError)) throw e;
-          const a = answerRetry(t.before, e.current);
-          if (a.action === "retry") await this.api.answer(id, t.post.text, a.version);
-          else this.toast(a.title, `Your reply was typed into ${t.session}.`, "info", id);
-        }
-      }
+      const r = await saveTyped(id, t, this.api);
+      if (r.toast) this.toast(r.toast, `Your reply was typed into ${t.session}.`, "info", id);
       this.typed.delete(id);
-      this.askBusy.delete(id);
       this.jumped.delete(id);
       if (this.replyFocused) this.handle.focus(); // the box goes with the flag: give the keys back to the pane
     } catch (e) {
-      this.askBusy.delete(id); // still typed: the block shows "didn't save" and Mark done
+      // still typed: the block shows "didn't save" and Mark done
       if (e instanceof UnreachableError) this.toast("Can't reach the hub", `Typed into ${t.session}, but the answer wasn't saved.`, "error", id);
+    } finally {
+      this.saving.delete(id);
+      this.askBusy.delete(id);
+      cx.notify();
     }
-    cx.notify();
   },
 
   /** Go to terminal (t): focus the asker's terminal. It throws when the terminal is gone. */
@@ -218,26 +217,36 @@ export const actions = {
     });
   },
 
-  /** Done (d), Dismiss on Agent gone, or Mark done after a typed reply that wasn't saved (that retries only the save). */
+  /** Done (d), Dismiss on Agent gone, or Mark done after a typed reply (lib/asks.js markDonePlan: retry the save; one
+   *  that may not have been typed clears the flag instead). The flag acted on is captured now. */
   askDone(id, cx) {
     const i = this.model.issue(id);
-    if (!i) return;
-    if (this.typed.has(id)) { afterRender(cx, (cx) => this.saveTyped(id, cx)); return; }
+    if (!i || this.saving.has(id)) return;
+    const t = this.typed.get(id);
+    if (t && typedValid(t, i)) {
+      const plan = markDonePlan(t);
+      if (plan === "save") { afterRender(cx, (cx) => this.saveTypedNow(id, cx)); return; }
+      this.typed.delete(id);
+      if (plan === "drop") return;
+    } else if (t) this.typed.delete(id);
     if (!i.needsYou || this.connection !== "live") return;
-    this.askClear(id, i.version, "done", cx);
+    this.askClear(id, { version: i.version, at: i.needsYou.at, how: "done" }, cx);
   },
 
-  /** POST /issues/:id/clear (Done or a drag out of Needs you); a 409 retries once if the flag is still set. */
-  askClear(id, version, how, cx) {
+  /** POST /issues/:id/clear (Done or a drag out of Needs you) for the flag `at` the person acted on: a 409 retries only
+   *  for that flag; a new one toasts (lib/asks.js clearFlag). */
+  askClear(id, { version, at, how }, cx) {
+    if (this.saving.has(id)) return;
+    this.saving.add(id);
     afterRender(cx, async () => {
-      if (!this.api) return;
-      try { await this.api.clear(id, version, how); }
-      catch (e) {
-        if (e instanceof StaleError && e.current?.needsYou) { try { await this.api.clear(id, e.current.version, how); return; } catch (e2) { e = e2; } }
-        if (e instanceof StaleError) return; // already cleared elsewhere
+      try {
+        if (!this.api) return;
+        const r = await clearFlag(id, { version, at, how }, this.api);
+        if (r.toast) this.toast(r.toast, "The flag you acted on was already cleared; this one is still waiting.", "info", id);
+        this.jumped.delete(id);
+      } catch (e) {
         this.toast(`Couldn't clear the flag on #${this.model.issue(id)?.number ?? id}`, e instanceof UnreachableError ? "Can't reach the hub." : e.message, "error", id);
-      }
-      this.jumped.delete(id);
+      } finally { this.saving.delete(id); }
     });
   },
 

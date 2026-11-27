@@ -106,8 +106,8 @@ test("a card drag: 4 px makes it live; releasing outside Needs you clears, insid
   expect(moveCardDrag(d0, 12, 11, "Needs you").live).toBe(false);
   const d1 = moveCardDrag(d0, 10, 15, "Ready");
   expect(d1).toMatchObject({ live: true, over: "Ready" });
-  expect(endCardDrag(d1, "Ready")).toEqual({ clear: "12", version: 4 });
-  expect(endCardDrag(d1, "Archive")).toEqual({ clear: "12", version: 4 });
+  expect(endCardDrag(d1, "Ready")).toEqual({ clear: "12", version: 4, at: "2026-11-27T09:00:00Z" }); // the flag it was pressed on
+  expect(endCardDrag(d1, "Archive")).toEqual({ clear: "12", version: 4, at: "2026-11-27T09:00:00Z" });
   expect(endCardDrag(d1, "Needs you")).toEqual({ cancel: true });
   expect(endCardDrag(d0, "Needs you")).toEqual({ click: true });
   expect(endCardDrag(null, "Ready")).toEqual({});
