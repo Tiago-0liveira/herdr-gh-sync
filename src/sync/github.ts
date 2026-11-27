@@ -1,6 +1,6 @@
-import type { GhComment, GhIssue, GhPr, ProjectFieldDef, RepoLabel } from "../shared/types.ts";
+import type { GhComment, GhIssue, GhPr, ListedIssue, ProjectFieldDef, RepoLabel } from "../shared/types.ts";
 
-export type { GhComment, GhIssue, ProjectFieldDef };
+export type { GhComment, GhIssue, ListedIssue, ProjectFieldDef };
 
 export interface RateLimit { remaining: number; limit: number; resetAt: string }
 /** `assignees` is null when the response didn't carry them (then the issue counts as in scope). */
@@ -21,6 +21,8 @@ export interface GitHubClient {
   repoMeta(): Promise<RepoMeta>;
   listItems(opts: { query?: string; after?: string | null }): Promise<{ items: ItemRef[]; endCursor: string | null }>;
   searchIssues(sinceIso: string, after?: string | null): Promise<{ items: SearchHit[]; endCursor: string | null }>;
+  /** One page (100) of an issue search (`assignedQuery`), each hit with its Status on the hub's Project. */
+  searchAssigned(query: string, after?: string | null): Promise<{ items: ListedIssue[]; endCursor: string | null }>;
   issueDetails(nodeIds: string[]): Promise<GhIssue[]>;
   /** Re-reads PRs by node id (chunks of 50); unknown ids are left out. */
   pullStatus(ids: string[]): Promise<GhPr[]>;

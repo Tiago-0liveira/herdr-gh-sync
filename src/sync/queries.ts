@@ -70,6 +70,12 @@ export const Q = {
   Search: `query Search($query: String!, $after: String) { ${RATE}
   search(type: ISSUE, first: 50, after: $after, query: $query) { pageInfo { hasNextPage endCursor }
     nodes { ... on Issue { id number updatedAt ${ASSIGNEES} } } } }`,
+  /** The hub's whole list: one search for open (or recently closed) issues assigned to the hub user, with the Project Status. */
+  Assigned: `query Assigned($query: String!, $after: String) { ${RATE}
+  search(type: ISSUE, first: 100, after: $after, query: $query) { pageInfo { hasNextPage endCursor }
+    nodes { ... on Issue { id number updatedAt closedAt state repository { nameWithOwner }
+      projectItems(first: 10, includeArchived: true) { nodes { project { id }
+        fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } } } } } } } }`,
   Details: `query Details($ids: [ID!]!) { ${RATE} nodes(ids: $ids) { ... on Issue { ...HubIssue } } }
 ${ISSUE_FRAGMENT}`,
   PullStatus: `query PullStatus($ids: [ID!]!) { ${RATE} nodes(ids: $ids) { ... on PullRequest { ${PR_FIELDS} } } }`,

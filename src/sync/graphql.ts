@@ -1,5 +1,5 @@
 import type { GitHubClient, ItemRef, RateLimit, RepoMeta, SearchHit } from "./github.ts";
-import type { FieldMap, FieldName, GhComment, GhIssue, GhPr, Link, PrChecks, ProjectFieldDef } from "../shared/types.ts";
+import type { FieldMap, FieldName, GhComment, GhIssue, GhPr, Link, ListedIssue, PrChecks, ProjectFieldDef } from "../shared/types.ts";
 import { PROJECT_FIELDS } from "../shared/types.ts";
 import { GitHubError } from "../shared/errors.ts";
 import { Q, operationName } from "./queries.ts";
@@ -114,6 +114,12 @@ export class GraphQLGitHub implements GitHubClient {
     return { items: conn.nodes.filter((n: any) => n?.id).map((n: any) => ({ nodeId: n.id, assignees: logins(n.assignees) })), endCursor: conn.pageInfo.hasNextPage ? conn.pageInfo.endCursor : null };
   }
 
+  async searchAssigned(query: string, after?: string | null): Promise<{ items: ListedIssue[]; endCursor: string | null }> {
+    const d = await this.gql(Q.Assigned, { query, after: after ?? null });
+    const conn = d.search;
+    return { items: conn.nodes.filter((n: any) => n?.id).map((n: any) => parseListed(n, this.o.projectId)), endCursor: conn.pageInfo.hasNextPage ? conn.pageInfo.endCursor : null };
+  }
+
   async issueDetails(nodeIds: string[]): Promise<GhIssue[]> {
     const out: GhIssue[] = [];
     for (let i = 0; i < nodeIds.length; i += DETAILS_PAGE) {
@@ -167,6 +173,15 @@ export class GraphQLGitHub implements GitHubClient {
       links, prs,
     };
   }
+}
+
+/** One Assigned search node → ListedIssue. Status and onProject come from the item on `projectId` only. */
+export function parseListed(n: any, projectId: string): ListedIssue {
+  const item = (n.projectItems?.nodes ?? []).find((it: any) => it?.project?.id === projectId);
+  return {
+    nodeId: n.id, number: n.number, updatedAt: n.updatedAt, closedAt: n.closedAt ?? null,
+    state: n.state, status: item?.fieldValueByName?.name ?? null, onProject: !!item, repo: n.repository?.nameWithOwner ?? "",
+  };
 }
 
 const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);

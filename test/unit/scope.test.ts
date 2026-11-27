@@ -37,3 +37,26 @@ test("checkScope refuses a hub config without repo or project", () => {
   expect(() => checkScope({ repo: "acme/production-repo", repoId: SANDBOX.repoId, projectId: SANDBOX.projectId })).toThrow(ScopeError);
   expect(checkScope(SANDBOX)).toEqual(SANDBOX);
 });
+
+test("search refuses another repo", async () => {
+  const fake = new FakeGitHub();
+  const inner = Object.create(fake) as FakeGitHub;
+  let calls = 0;
+  inner.searchAssigned = async (q, a) => { calls++; return fake.searchAssigned(q, a); };
+  const gh = new ScopedGitHub(inner, SANDBOX, { log: () => {} });
+  await expect(gh.searchAssigned("repo:other/repo is:issue is:open assignee:x")).rejects.toThrow(ScopeError);
+  expect(calls).toBe(0);
+});
+
+test("search drops another repo's items", async () => {
+  const fake = new FakeGitHub();
+  const inner = Object.create(fake) as FakeGitHub;
+  const item = (n: number, repo: string) => ({ nodeId: `I_${n}`, number: n, updatedAt: "2026-11-20T10:00:00Z", closedAt: null, state: "OPEN" as const, status: null, onProject: true, repo });
+  inner.searchAssigned = async () => ({ items: [item(1, SANDBOX.repo), item(2, "other/repo")], endCursor: null });
+  const logs: any[] = [];
+  const gh = new ScopedGitHub(inner, SANDBOX, { log: (l) => logs.push(l) });
+  const out = await gh.searchAssigned(`repo:${SANDBOX.repo} is:issue is:open assignee:x`);
+  expect(out.items.map((i) => i.nodeId)).toEqual(["I_1"]);
+  expect(logs).toHaveLength(1);
+  expect(logs[0].level).toBe("warn");
+});

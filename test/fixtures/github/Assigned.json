@@ -1,0 +1,66 @@
+{
+ "request": {
+  "operationName": "Assigned",
+  "variables": {
+   "query": "repo:Tiago-0liveira/herdr-gh-sync-sandbox is:issue is:open assignee:Tiago-0liveira",
+   "after": null
+  }
+ },
+ "response": {
+  "data": {
+   "rateLimit": {
+    "cost": 1,
+    "remaining": 4990,
+    "limit": 5000,
+    "resetAt": "2026-11-27T13:00:00Z"
+   },
+   "search": {
+    "pageInfo": {
+     "hasNextPage": true,
+     "endCursor": "c1"
+    },
+    "nodes": [
+     {
+      "id": "I_kwDOV0Snes8AAAABgs-XCg",
+      "number": 3,
+      "updatedAt": "2026-11-19T09:02:00Z",
+      "closedAt": null,
+      "state": "OPEN",
+      "repository": { "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox" },
+      "projectItems": {
+       "nodes": [
+        { "project": { "id": "PVT_kwHOAMdnz84BsVcV" }, "fieldValueByName": { "name": "In progress" } }
+       ]
+      }
+     },
+     {
+      "id": "I_kwDOV0Snes8AAAABgs-nig",
+      "number": 9,
+      "updatedAt": "2026-11-19T09:08:00Z",
+      "closedAt": null,
+      "state": "OPEN",
+      "repository": { "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox" },
+      "projectItems": {
+       "nodes": [
+        { "project": { "id": "PVT_other" }, "fieldValueByName": { "name": "Todo" } }
+       ]
+      }
+     },
+     {
+      "id": "I_kwDOV0Snes8AAAABgs_UCQ",
+      "number": 26,
+      "updatedAt": "2026-11-20T10:00:00Z",
+      "closedAt": "2026-11-20T10:00:00Z",
+      "state": "CLOSED",
+      "repository": { "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox" },
+      "projectItems": {
+       "nodes": [
+        { "project": { "id": "PVT_kwHOAMdnz84BsVcV" }, "fieldValueByName": { "name": "Done" } }
+       ]
+      }
+     }
+    ]
+   }
+  }
+ }
+}

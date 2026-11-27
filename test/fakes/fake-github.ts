@@ -1,7 +1,7 @@
 import seed from "../fixtures/github/sandbox-seed.json";
 import repoMetaFx from "../fixtures/github/RepoMeta.json";
 import type { GitHubClient, ItemRef, RateLimit, RepoMeta } from "../../src/sync/github.ts";
-import type { FieldMap, FieldName, GhComment, GhIssue, GhPr, Json, Link, ProjectFieldDef, RepoLabel } from "../../src/shared/types.ts";
+import type { FieldMap, FieldName, GhComment, GhIssue, GhPr, Json, Link, ListedIssue, ProjectFieldDef, RepoLabel } from "../../src/shared/types.ts";
 import { ISSUE_FIELDS, PROJECT_FIELDS } from "../../src/shared/types.ts";
 import { GitHubError } from "../../src/shared/errors.ts";
 import { FakeClock } from "./clock.ts";
@@ -22,6 +22,8 @@ export class FakeGitHub implements GitHubClient {
   readonly projectId: string = seed.projectId;
   viewer: string = seed.viewer;
   private issues = new Map<string, GhIssue>();
+  /** When each CLOSED issue closed (GhIssue has no closedAt): node id → ISO. */
+  private closedAt = new Map<string, string>();
   private links: Link[] = [];
   private fields: ProjectFieldDef[] = clone(seed.fields as ProjectFieldDef[]);
   private assignable: string[] = [...seed.assignable];
@@ -48,6 +50,7 @@ export class FakeGitHub implements GitHubClient {
       for (const l of i.links) if (!this.links.some((x) => linkEq(x, canon(l)))) this.links.push(canon(l));
       i.links = [];
       this.issues.set(i.nodeId, i);
+      if (i.state === "CLOSED") this.closedAt.set(i.nodeId, (raw as GhIssue & { closedAt?: string }).closedAt ?? i.updatedAt);
     }
   }
 
@@ -75,6 +78,32 @@ export class FakeGitHub implements GitHubClient {
     const i = this.raw(number);
     this.applyPatch(i, patch);
     this.touch(i);
+    if (patch.state === "CLOSED" && !this.closedAt.has(i.nodeId)) this.closedAt.set(i.nodeId, i.updatedAt);
+    if (patch.state === "OPEN") this.closedAt.delete(i.nodeId);
+  }
+  /** Someone moves the issue's card on the Project board: GitHub doesn't bump the issue's updatedAt for that. */
+  setStatusOnGitHub(number: number, status: string | null) {
+    const i = this.raw(number);
+    if (status === null) delete i.projectFields.Status; else i.projectFields.Status = status;
+  }
+  closeOnGitHub(number: number) {
+    const i = this.raw(number);
+    i.state = "CLOSED"; i.stateReason = "COMPLETED";
+    this.touch(i);
+    this.closedAt.set(i.nodeId, i.updatedAt);
+  }
+  assignOnGitHub(number: number, logins: string[]) {
+    const i = this.raw(number);
+    i.assignees = [...logins].sort();
+    this.touch(i);
+  }
+  /** Bulk seed (for paging): `n` open issues on the Project, numbered after the last one. */
+  addIssues(n: number, over: Partial<GhIssue> = {}) {
+    for (let k = 0; k < n; k++) {
+      const i = this.raw(this.createOnGitHub("someone", `bulk ${k}`, "").number);
+      Object.assign(i, clone(over));
+      if (i.state === "CLOSED") this.closedAt.set(i.nodeId, i.updatedAt);
+    }
   }
   commentOnGitHub(number: number, author: string, body: string): GhComment {
     const i = this.raw(number);
@@ -193,6 +222,25 @@ export class FakeGitHub implements GitHubClient {
     const all = [...this.issues.values()].filter((i) => Date.parse(i.updatedAt) >= Date.parse(sinceIso)).sort((a, b) => a.number - b.number);
     const start = after ? Number(after) : 0;
     return { items: all.slice(start, start + 50).map((i) => ({ nodeId: i.nodeId, assignees: [...i.assignees] })), endCursor: start + 50 < all.length ? String(start + 50) : null };
+  }
+
+  /** Understands what `assignedQuery` builds: `repo:<repo> is:issue is:open|is:closed assignee:<login> [closed:>=<iso>]`. */
+  async searchAssigned(query: string, after?: string | null): Promise<{ items: ListedIssue[]; endCursor: string | null }> {
+    if (!query.startsWith(`repo:${this.repo} `)) throw new Error(`fake GitHub only knows ${this.repo}: ${query}`);
+    await this.call("searchAssigned", { query, after: after ?? null }, 1);
+    const state = /\bis:(open|closed)\b/.exec(query)?.[1]?.toUpperCase();
+    const login = /\bassignee:(\S+)/.exec(query)?.[1];
+    const since = /\bclosed:>=(\S+)/.exec(query)?.[1];
+    const all = [...this.issues.values()].filter((i) => (!state || i.state === state) && (!login || i.assignees.includes(login))
+      && (!since || (i.state === "CLOSED" && Date.parse(this.closedAt.get(i.nodeId) ?? i.updatedAt) >= Date.parse(since))))
+      .sort((a, b) => a.number - b.number);
+    const start = after ? Number(after) : 0;
+    const items = all.slice(start, start + 100).map((i): ListedIssue => ({
+      nodeId: i.nodeId, number: i.number, updatedAt: i.updatedAt,
+      closedAt: i.state === "CLOSED" ? this.closedAt.get(i.nodeId) ?? i.updatedAt : null,
+      state: i.state, status: i.itemId ? (i.projectFields.Status as string | undefined) ?? null : null, onProject: !!i.itemId, repo: i.repo,
+    }));
+    return { items, endCursor: start + 100 < all.length ? String(start + 100) : null };
   }
 
   async issueDetails(nodeIds: string[]): Promise<GhIssue[]> {

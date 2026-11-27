@@ -2,6 +2,8 @@ import { test, expect } from "bun:test";
 import { FakeGitHub } from "../fakes/fake-github.ts";
 import { FakeClock } from "../fakes/clock.ts";
 import { GitHubError } from "../../src/shared/errors.ts";
+import { assignedQuery } from "../../src/sync/plan.ts";
+import { HUB_LOGIN } from "../integration/cycle-helpers.ts";
 
 test("seeded fake has 32 issues and 5 closed", async () => {
   const gh = new FakeGitHub();
@@ -53,4 +55,43 @@ test("details page comments past 100", async () => {
   const more = await gh.moreComments(d!.nodeId, d!.commentsEndCursor!);
   expect(more.comments).toHaveLength(30);
   expect(more.endCursor).toBeNull();
+});
+
+test("assigned search: open and closed", async () => {
+  const gh = new FakeGitHub();
+  const open = await gh.searchAssigned(assignedQuery(gh.repo, HUB_LOGIN, { state: "open" }));
+  expect(open.items).toHaveLength(9);
+  expect(open.items.every((i) => i.state === "OPEN")).toBe(true);
+  expect((await gh.searchAssigned(assignedQuery(gh.repo, HUB_LOGIN, { state: "closed", since: "2000-01-01T00:00:00Z" }))).items).toHaveLength(1);
+  expect((await gh.searchAssigned(assignedQuery(gh.repo, HUB_LOGIN, { state: "closed", since: "2099-01-01T00:00:00Z" }))).items).toHaveLength(0);
+});
+
+test("assigned search pages at 100, 1 point a page", async () => {
+  const gh = new FakeGitHub();
+  gh.addIssues(130, { assignees: [HUB_LOGIN] });
+  const q = assignedQuery(gh.repo, HUB_LOGIN, { state: "open" });
+  const before = gh.pointsUsed();
+  const p1 = await gh.searchAssigned(q);
+  expect(p1.items).toHaveLength(100);
+  expect(p1.endCursor).not.toBeNull();
+  const p2 = await gh.searchAssigned(q, p1.endCursor);
+  expect(p2.items).toHaveLength(39);
+  expect(p2.endCursor).toBeNull();
+  expect(gh.pointsUsed()).toBe(before + 2);
+});
+
+test("a Status change on GitHub shows in the next search without bumping updatedAt", async () => {
+  const gh = new FakeGitHub();
+  const q = assignedQuery(gh.repo, HUB_LOGIN, { state: "open" });
+  gh.assignOnGitHub(3, [HUB_LOGIN]); // the seed leaves #3 unassigned
+  const before = (await gh.searchAssigned(q)).items.find((i) => i.number === 3)!;
+  gh.setStatusOnGitHub(3, "Done");
+  const after = (await gh.searchAssigned(q)).items.find((i) => i.number === 3)!;
+  expect(after.status).toBe("Done");
+  expect(after.updatedAt).toBe(before.updatedAt);
+});
+
+test("assigned search checks the repo", async () => {
+  const gh = new FakeGitHub();
+  await expect(gh.searchAssigned("repo:other/repo is:issue is:open assignee:x")).rejects.toThrow();
 });

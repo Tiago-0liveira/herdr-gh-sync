@@ -219,3 +219,19 @@ test("Items and Search select and parse each issue's assignees (missing → null
   ] } }).searchIssues("2026-11-24T00:00:00Z");
   expect(search.items).toEqual([{ nodeId: "I_1", assignees: ["a", "b"] }, { nodeId: "I_2", assignees: null }]);
 });
+
+test("assigned page parses", async () => {
+  const { gh } = client();
+  const page = await gh.searchAssigned("repo:Tiago-0liveira/herdr-gh-sync-sandbox is:issue is:open assignee:Tiago-0liveira");
+  const by = (n: number) => page.items.find((i) => i.number === n)!;
+  expect(by(3)).toMatchObject({ state: "OPEN", status: "In progress", onProject: true, closedAt: null });
+  expect(by(9)).toMatchObject({ status: null, onProject: false });
+  expect(by(26)).toMatchObject({ state: "CLOSED", closedAt: "2026-11-20T10:00:00Z", status: "Done" });
+  expect(page.endCursor).toBe("c1");
+  for (const i of page.items) expect(i.repo).toBe("Tiago-0liveira/herdr-gh-sync-sandbox");
+});
+
+test("the Assigned document pages at 100 and reads the Status by name", () => {
+  expect(Q.Assigned).toContain("first: 100");
+  expect(Q.Assigned).toContain('fieldValueByName(name: "Status")');
+});

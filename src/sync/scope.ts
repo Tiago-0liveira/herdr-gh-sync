@@ -34,6 +34,15 @@ export class ScopedGitHub implements GitHubClient {
   repoMeta() { return this.inner.repoMeta(); }
   listItems(o: { query?: string; after?: string | null }) { return this.inner.listItems(o); }
   searchIssues(since: string, after?: string | null) { return this.inner.searchIssues(since, after); }
+  async searchAssigned(query: string, after?: string | null) {
+    if (!query.startsWith(`repo:${this.scope.repo} `)) throw new ScopeError(`refusing a search outside ${this.scope.repo}: ${query}`);
+    const out = await this.inner.searchAssigned(query, after);
+    return { ...out, items: out.items.filter((i) => {
+      if (i.repo === this.scope.repo) return true;
+      this.log({ level: "warn", msg: "dropped issue from another repo", repo: i.repo, nodeId: i.nodeId });
+      return false;
+    }) };
+  }
   async issueDetails(ids: string[]): Promise<GhIssue[]> {
     const out = await this.inner.issueDetails(ids);
     return out.filter((i) => {
