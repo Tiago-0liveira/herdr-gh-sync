@@ -105,7 +105,7 @@ test("afterRender runs the work out of the render phase, so it can notify, then 
 });
 
 import * as navLib from "../../mod/lib/nav.js";
-import { boardRows, moveSelection, headerKey } from "../../mod/lib/nav.js";
+import { boardRows, moveSelection, headerKey, shownRows } from "../../mod/lib/nav.js";
 
 const secs = [
   { status: "Backlog", count: 2, issues: [{ id: "1" }, { id: "2" }] },
@@ -226,4 +226,16 @@ test("the row menu is read-only: open, open beside, copy link and github.com; St
   // A started (claimed) issue has no Start; nothing in the menu edits GitHub.
   const claimed = hubIssue(12, { fields: { Status: "Ready", Worker: "mbp/claude-1" }, claim: { worker: "mbp/claude-1", owner: "tiago", since: "2026-11-19T12:00:00Z", host: null, terminal: null } });
   expect(values(rowMenuSpec(claimed, "o/r", { subtitle: "x" }))).toEqual([["open", "openBeside", "copyLink", "github"]]);
+});
+
+test("shownRows: with Archive unfolded and 12 archived, only the 10 shown are navigable; show more raises it", () => {
+  const archive = { status: "Archive", count: 12, issues: Array.from({ length: 12 }, (_, k) => ({ id: `a${k + 1}` })) };
+  const secs2 = [{ status: "Needs you", count: 0, issues: [] }, { status: "Ready", count: 1, issues: [{ id: "1" }] }, archive];
+  const ids = (rows) => rows.filter((r) => r.kind === "issue").map((r) => r.key);
+  const rows = shownRows(secs2, new Set());
+  expect(ids(rows)).toEqual(["1", ...Array.from({ length: 10 }, (_, k) => `a${k + 1}`)]);
+  expect(moveSelection(rows, "a10", "down")).toBe("a10"); // #11 isn't drawn, so j can't reach it
+  expect(moveSelection(rows, "a1", "last")).toBe("a10");
+  expect(ids(shownRows(secs2, new Set(), 20))).toHaveLength(13);
+  expect(ids(shownRows(secs2, new Set(["Archive"])))).toEqual(["1"]);
 });

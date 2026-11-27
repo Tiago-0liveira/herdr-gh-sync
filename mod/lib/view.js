@@ -6,6 +6,7 @@ import { settingsModel } from "./settings.js";
 import { agentStack, stackTooltip } from "./issue-agents.js";
 import { ago, clock, dayMonth, issueId, pausedBanner, short } from "./format.js";
 import { NEEDS_YOU, ARCHIVE, DONE } from "./placement.js";
+import { ARCHIVE_PAGE } from "./nav.js";
 
 /** Rough text width at a size: wide (CJK, emoji) characters count double. */
 export function textW(s, px = 11) {
@@ -197,8 +198,7 @@ export function screenFor({ connection, hasSnapshot, view }) {
   return view.kind === "issue" ? "issue" : "board";
 }
 
-/** Archive shows this many at a time. */
-export const ARCHIVE_PAGE = 10;
+export { ARCHIVE_PAGE }; // one value, from nav.js shownRows
 
 /**
  * A board column (pane-design v3 "Board tab"). The issues arrive sorted (model.sections). Needs you folds itself at

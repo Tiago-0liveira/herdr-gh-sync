@@ -85,6 +85,15 @@ export function boardRows(sections, folds, { limits = {} } = {}) {
   return rows;
 }
 
+/** Archive shows this many at a time (view.js columnView and the panel both use it). */
+export const ARCHIVE_PAGE = 10;
+
+/** The rows the board draws, in the panel and in column mode alike: Archive limited to the `archiveShown` it shows,
+ *  so j/k and ↵ never reach a card that isn't drawn. */
+export function shownRows(sections, folds, archiveShown = ARCHIVE_PAGE) {
+  return boardRows(sections, folds, { limits: { Archive: archiveShown } });
+}
+
 /** The next selection (an issue id, or a header key after ←) for down / up / first / last / left. */
 export function moveSelection(rows, sel, action) {
   const issues = rows.filter((r) => r.kind === "issue");

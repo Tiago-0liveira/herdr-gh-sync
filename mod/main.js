@@ -8,7 +8,7 @@ import { WebSocket } from "websocket";
 import { createApi, parseConfig, AuthError, UnreachableError, configAction } from "./lib/api.js";
 import { createLive, wsUrl } from "./lib/live.js";
 import { createModel } from "./lib/model.js";
-import { createNav, createPicks, afterRender, boardRows, moveSelection, copyRole, commandAction, rowMenuSpec } from "./lib/nav.js";
+import { createNav, createPicks, afterRender, shownRows, moveSelection, copyRole, commandAction, rowMenuSpec } from "./lib/nav.js";
 import { keyAction } from "./lib/keys.js";
 import { startAllowed, blockedIds, runView, reviewChips, parseLaunch, startingText, runsShared, runsValue, publishNeeded, RUNS_HEARTBEAT_MS, reviewsPending, reviewRows, exitCodesToRead, exitCodeOf, settingsSaves, canStart, reviewTerms, RUNS_KEY, DEFAULT_CLAIM_NAME, DEFAULT_START_PROMPT, DEFAULT_REVIEW_PROMPT } from "./lib/runs.js";
 import { matchAgent, agentTooltip, myAgentsView } from "./lib/agents.js";
@@ -683,7 +683,7 @@ class Pane extends View {
     const sections = this.sectionsNow(runs);
     const folds = this.boardFolds(), cc = this.columnCtx(sections, runs);
     const sel = this.nav.board.selection;
-    this.rows = boardRows(sections, folds, { limits: { [ARCHIVE]: this.archiveShown ?? ARCHIVE_PAGE } });
+    this.rows = shownRows(sections, folds, this.archiveShown ?? ARCHIVE_PAGE);
     const me = this.model.me;
     const svs = new Map(sections.map((x) => [x.key, sectionView(x, { folded: folds.has(x.key), inNeeds: cc.inNeeds.get(x.key) ?? 0 })]));
     return this.rows.map((r) => {
@@ -717,7 +717,7 @@ class Pane extends View {
   /** The column board at M (the panel's board breakpoint and the Board tab): folded columns take 96 px. */
   columnsEl(s, M, o) {
     const sections = this.sectionsNow();
-    this.rows = boardRows(sections, this.boardFolds()); // j/k walk the sorted columns
+    this.rows = shownRows(sections, this.boardFolds(), this.archiveShown ?? ARCHIVE_PAGE); // j/k walk the cards as drawn
     const cols = this.columnItems(sections), folded = cols.filter((c) => c.cv.folded).length;
     const cw = columnWidth(M.w, cols.length - folded, { min: M.detail ? 200 : 220, folded });
     return columns(s, cols, {
