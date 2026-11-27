@@ -1,7 +1,7 @@
 import seed from "../fixtures/github/sandbox-seed.json";
 import repoMetaFx from "../fixtures/github/RepoMeta.json";
-import type { GitHubClient, ItemRef, RateLimit, RepoMeta } from "../../src/sync/github.ts";
-import type { FieldMap, FieldName, GhComment, GhIssue, GhPr, Json, Link, ListedIssue, ProjectFieldDef, RepoLabel } from "../../src/shared/types.ts";
+import type { GitHubClient, RateLimit, RepoMeta } from "../../src/sync/github.ts";
+import type { FieldMap, FieldName, GhComment, GhIssue, Json, Link, ListedIssue, ProjectFieldDef, RepoLabel } from "../../src/shared/types.ts";
 import { ISSUE_FIELDS, PROJECT_FIELDS } from "../../src/shared/types.ts";
 import { GitHubError } from "../../src/shared/errors.ts";
 import { FakeClock } from "./clock.ts";
@@ -9,7 +9,9 @@ import { FakeClock } from "./clock.ts";
 type FailKind = "network" | "permanent" | "rate";
 const clone = <T>(x: T): T => structuredClone(x);
 const linkEq = (a: Link, b: Link) => a.kind === b.kind && a.from === b.from && a.to === b.to;
-const canon = (l: Link): Link => (l.kind === "relates_to" && l.from > l.to ? { kind: l.kind, from: l.to, to: l.from } : { ...l });
+const canon = (l: Link): Link => (l.kind === "relates_to" && l.from > l.to ? { kind: l.kind, from: l.to, to: l.from } : { kind: l.kind, from: l.from, to: l.to });
+/** What the fake holds per issue: a details snapshot plus its Project item (Status lives on the item). */
+type Raw = Omit<GhIssue, "closedAt"> & { itemId: string | null; projectFields: Record<string, Json> };
 
 /**
  * An in-memory GitHub modelled on the sandbox, read through the GitHubClient seam only. Counts points like the
@@ -21,8 +23,8 @@ export class FakeGitHub implements GitHubClient {
   readonly repoId: string = seed.repoId;
   readonly projectId: string = seed.projectId;
   viewer: string = seed.viewer;
-  private issues = new Map<string, GhIssue>();
-  /** When each CLOSED issue closed (GhIssue has no closedAt): node id → ISO. */
+  private issues = new Map<string, Raw>();
+  /** When each CLOSED issue closed: node id → ISO. */
   private closedAt = new Map<string, string>();
   private links: Link[] = [];
   private fields: ProjectFieldDef[] = clone(seed.fields as ProjectFieldDef[]);
@@ -32,7 +34,6 @@ export class FakeGitHub implements GitHubClient {
     const r = (repoMetaFx.response.data.repository.labels.nodes as { name: string; color: string; description: string | null }[]).find((l) => l.name === name);
     return { name, color: r?.color ?? "ededed", description: r?.description ?? null };
   });
-  private milestones: string[] = [...seed.milestones];
   private nextCommentId = 8_000_000_000;
   private nextItem = 1;
   private points = 0;
@@ -45,12 +46,12 @@ export class FakeGitHub implements GitHubClient {
   constructor(opts: { clock?: { now(): Date }; empty?: boolean } = {}) {
     this.clock = opts.clock ?? new FakeClock();
     if (opts.empty) return;
-    for (const raw of seed.issues as unknown as GhIssue[]) {
+    for (const raw of seed.issues as unknown as Raw[]) {
       const i = clone(raw);
       for (const l of i.links) if (!this.links.some((x) => linkEq(x, canon(l)))) this.links.push(canon(l));
       i.links = [];
       this.issues.set(i.nodeId, i);
-      if (i.state === "CLOSED") this.closedAt.set(i.nodeId, (raw as GhIssue & { closedAt?: string }).closedAt ?? i.updatedAt);
+      if (i.state === "CLOSED") this.closedAt.set(i.nodeId, (raw as Raw & { closedAt?: string }).closedAt ?? i.updatedAt);
     }
   }
 
@@ -65,12 +66,12 @@ export class FakeGitHub implements GitHubClient {
     if (!i) throw new Error(`no issue #${number}`);
     return this.snapshot(i);
   }
-  private raw(number: number): GhIssue {
+  private raw(number: number): Raw {
     const i = [...this.issues.values()].find((x) => x.number === number);
     if (!i) throw new Error(`no issue #${number}`);
     return i;
   }
-  private touch(i: GhIssue) { i.updatedAt = this.stamp(); }
+  private touch(i: Raw) { i.updatedAt = this.stamp(); }
   private stamp() { return this.clock.now().toISOString().replace(/\.\d{3}Z$/, "Z"); }
 
   /** A person edits the issue on github.com. */
@@ -98,7 +99,7 @@ export class FakeGitHub implements GitHubClient {
     this.touch(i);
   }
   /** Bulk seed (for paging): `n` open issues on the Project, numbered after the last one. */
-  addIssues(n: number, over: Partial<GhIssue> = {}) {
+  addIssues(n: number, over: Partial<Omit<GhIssue, "closedAt">> = {}) {
     for (let k = 0; k < n; k++) {
       const i = this.raw(this.createOnGitHub("someone", `bulk ${k}`, "").number);
       Object.assign(i, clone(over));
@@ -137,19 +138,13 @@ export class FakeGitHub implements GitHubClient {
   createOnGitHub(author: string, title: string, body: string, onProject = true): GhIssue {
     const number = Math.max(0, ...[...this.issues.values()].map((i) => i.number)) + 1;
     const t = this.stamp();
-    const i: GhIssue = {
-      nodeId: `I_gh${number}`, number, repo: this.repo, title, body, state: "OPEN", stateReason: null, duplicateOf: null,
-      author, createdAt: t, updatedAt: t, labels: [], assignees: [], milestone: null, issueType: null,
-      itemId: onProject ? `PVTI_gh${this.nextItem++}` : null, itemArchived: false, projectFields: {}, comments: [], commentsEndCursor: null, links: [], prs: [],
+    const i: Raw = {
+      nodeId: `I_gh${number}`, number, repo: this.repo, title, body, state: "OPEN", stateReason: null,
+      author, createdAt: t, updatedAt: t, labels: [], assignees: [],
+      itemId: onProject ? `PVTI_gh${this.nextItem++}` : null, projectFields: {}, comments: [], commentsEndCursor: null, links: [],
     };
     this.issues.set(i.nodeId, i);
     return this.snapshot(i);
-  }
-  /** A PR linked to an issue changes on GitHub (a review, a check). Replaces or adds by number; the issue's updatedAt stays. */
-  setPrOnGitHub(issueNumber: number, pr: GhPr) {
-    const i = this.raw(issueNumber);
-    const at = i.prs.findIndex((p) => p.number === pr.number);
-    if (at >= 0) i.prs[at] = clone(pr); else i.prs.push(clone(pr));
   }
   readdToProjectOnGitHub(number: number) { const i = this.raw(number); i.itemId = `PVTI_re${this.nextItem++}`; this.touch(i); }
   setOptions(field: string, names: string[]) {
@@ -172,23 +167,36 @@ export class FakeGitHub implements GitHubClient {
     this.points += cost;
     this.remaining -= cost;
   }
-  private byNode(nodeId: string): GhIssue {
+  private byNode(nodeId: string): Raw {
     const i = this.issues.get(nodeId);
     if (!i) throw new GitHubError(`NOT_FOUND: issue ${nodeId}`, true);
     return i;
   }
-  private snapshot(i: GhIssue): GhIssue {
-    const s = clone(i);
-    s.links = this.links.filter((l) => l.from === i.nodeId || l.to === i.nodeId).map(clone);
-    return s;
+  /** A details read: no Project item, links with the numbers of their ends. */
+  private snapshot(i: Raw): GhIssue {
+    const { itemId: _item, projectFields: _pf, ...rest } = clone(i);
+    const num = (node: string) => this.issues.get(node)?.number;
+    const links = this.links.filter((l) => l.from === i.nodeId || l.to === i.nodeId).map((l) => {
+      const out: Link = { ...l };
+      const f = num(l.from), t = num(l.to);
+      if (f !== undefined) out.fromNumber = f;
+      if (t !== undefined) out.toNumber = t;
+      return out;
+    });
+    return { ...rest, closedAt: i.state === "CLOSED" ? this.closedAt.get(i.nodeId) ?? i.updatedAt : null, links };
   }
-  private applyPatch(i: GhIssue, patch: FieldMap) {
+  /** The Status of an issue's item on the Project (null when unset or off the Project). */
+  statusOf(number: number): string | null {
+    const i = this.raw(number);
+    return i.itemId ? (i.projectFields.Status as string | undefined) ?? null : null;
+  }
+  private applyPatch(i: Raw, patch: FieldMap) {
     for (const [k, v] of Object.entries(patch) as [FieldName, Json][]) {
       if ((PROJECT_FIELDS as readonly string[]).includes(k)) {
         if (v === null || v === "") delete i.projectFields[k]; else i.projectFields[k] = v;
       } else if ((ISSUE_FIELDS as readonly string[]).includes(k)) {
         (i as any)[k] = v;
-        if (k === "state" && v === "OPEN") { i.stateReason = null; i.duplicateOf = null; }
+        if (k === "state" && v === "OPEN") i.stateReason = null;
       }
     }
   }
@@ -204,24 +212,7 @@ export class FakeGitHub implements GitHubClient {
   async assignableUsers() { await this.call("assignableUsers", null, 1); return [...this.assignable]; }
   async repoMeta(): Promise<RepoMeta> {
     await this.call("repoMeta", null, 1);
-    return { labels: clone(this.labels), milestones: [...this.milestones], project: clone(seed.project) };
-  }
-
-  async listItems(opts: { query?: string; after?: string | null }) {
-    await this.call("listItems", opts as Json, 1);
-    const since = /updated:>=(\d{4}-\d{2}-\d{2})/.exec(opts.query ?? "")?.[1];
-    const all: ItemRef[] = [...this.issues.values()].filter((i) => i.itemId && (!since || i.updatedAt.slice(0, 10) >= since))
-      .sort((a, b) => a.number - b.number).map((i) => ({ itemId: i.itemId!, issueNodeId: i.nodeId, updatedAt: i.updatedAt, assignees: [...i.assignees] }));
-    const start = opts.after ? Number(opts.after) : 0;
-    const page = all.slice(start, start + 100);
-    return { items: page, endCursor: start + 100 < all.length ? String(start + 100) : null };
-  }
-
-  async searchIssues(sinceIso: string, after?: string | null) {
-    await this.call("searchIssues", { sinceIso, after: after ?? null }, 1);
-    const all = [...this.issues.values()].filter((i) => Date.parse(i.updatedAt) >= Date.parse(sinceIso)).sort((a, b) => a.number - b.number);
-    const start = after ? Number(after) : 0;
-    return { items: all.slice(start, start + 50).map((i) => ({ nodeId: i.nodeId, assignees: [...i.assignees] })), endCursor: start + 50 < all.length ? String(start + 50) : null };
+    return { labels: clone(this.labels), project: clone(seed.project) };
   }
 
   /** Understands what `assignedQuery` builds: `repo:<repo> is:issue is:open|is:closed assignee:<login> [closed:>=<iso>]`. */
@@ -253,15 +244,6 @@ export class FakeGitHub implements GitHubClient {
       s.commentsEndCursor = s.comments.length > 100 ? "100" : null;
       s.comments = s.comments.slice(0, 100);
       out.push(s);
-    }
-    return out;
-  }
-
-  async pullStatus(ids: string[]): Promise<GhPr[]> {
-    await this.call("pullStatus", ids, Math.max(1, Math.ceil(ids.length / 50)));
-    const out: GhPr[] = [];
-    for (const id of ids) {
-      for (const i of this.issues.values()) { const p = i.prs.find((x) => x.id === id); if (p) { out.push(clone(p)); break; } }
     }
     return out;
   }

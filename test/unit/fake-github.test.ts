@@ -14,26 +14,31 @@ test("seeded fake has 32 issues and 5 closed", async () => {
   expect(all.reduce((n, i) => n + i.comments.length, 0)).toBe(14);
 });
 
-test("editOnGitHub bumps updatedAt so listItems and searchIssues return it", async () => {
+test("editOnGitHub bumps updatedAt; the search row carries the new updatedAt and Status", async () => {
   const clock = new FakeClock("2026-11-21T12:00:00Z");
   const gh = new FakeGitHub({ clock });
-  expect((await gh.listItems({ query: "updated:>=2026-11-20" })).items).toHaveLength(0);
-  expect((await gh.searchIssues("2026-11-21T11:00:00Z")).items).toHaveLength(0);
-  gh.editOnGitHub(8, { title: "Renamed", Status: "Done" });
-  const items = (await gh.listItems({ query: "updated:>=2026-11-20" })).items;
-  expect(items.map((i) => i.issueNodeId)).toEqual([gh.issue(8).nodeId]);
-  expect((await gh.searchIssues("2026-11-21T11:00:00Z")).items.map((i) => i.nodeId)).toEqual([gh.issue(8).nodeId]);
-  const [d] = await gh.issueDetails([gh.issue(8).nodeId]);
+  const n = gh.allIssues().find((i) => i.state === "OPEN" && i.assignees.includes(HUB_LOGIN))!.number;
+  gh.editOnGitHub(n, { title: "Renamed", Status: "Done" });
+  const row = (await gh.searchAssigned(assignedQuery(gh.repo, HUB_LOGIN, { state: "open" }))).items.find((i) => i.number === n)!;
+  expect(row.updatedAt).toBe("2026-11-21T12:00:00Z");
+  expect(row.status).toBe("Done");
+  const [d] = await gh.issueDetails([gh.issue(n).nodeId]);
   expect(d!.title).toBe("Renamed");
-  expect(d!.projectFields.Status).toBe("Done");
+  expect(d).not.toHaveProperty("projectFields");
 });
 
-test("points follow the cost model: scans 1, details 1 per 10 issues", async () => {
+test("details links carry the numbers of their ends", async () => {
   const gh = new FakeGitHub();
-  await gh.listItems({});
-  await gh.searchIssues("2026-01-01T00:00:00Z");
+  const [d] = await gh.issueDetails([gh.issue(1).nodeId]);
+  expect(d!.links.length).toBeGreaterThan(0);
+  for (const l of d!.links) { expect(typeof l.fromNumber).toBe("number"); expect(typeof l.toNumber).toBe("number"); }
+});
+
+test("points follow the cost model: search 1 a page, details 1 per 10 issues", async () => {
+  const gh = new FakeGitHub();
+  await gh.searchAssigned(assignedQuery(gh.repo, HUB_LOGIN, { state: "open" }));
   await gh.issueDetails(gh.allIssues().slice(0, 11).map((i) => i.nodeId));
-  expect(gh.pointsUsed()).toBe(1 + 1 + 2);
+  expect(gh.pointsUsed()).toBe(1 + 2);
 });
 
 test("failNext and unreachable throw GitHubErrors of the right kind", async () => {
@@ -43,7 +48,7 @@ test("failNext and unreachable throw GitHubErrors of the right kind", async () =
   expect(e1).toBeInstanceOf(GitHubError); expect(e1.permanent).toBe(true);
   expect(await gh.issueDetails([gh.issue(1).nodeId])).toHaveLength(1);
   gh.unreachable = true;
-  const e2 = await gh.listItems({}).catch((e) => e);
+  const e2 = await gh.searchAssigned(assignedQuery(gh.repo, HUB_LOGIN, { state: "open" })).catch((e) => e);
   expect(e2.permanent).toBe(false);
 });
 

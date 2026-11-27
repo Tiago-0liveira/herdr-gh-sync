@@ -1,35 +1,29 @@
 import { Store } from "../../src/store/store.ts";
 import { EventHub } from "../../src/hub/events.ts";
 import { runCycle } from "../../src/sync/cycle.ts";
+import { initHub } from "../../src/sync/init.ts";
 import { FakeGitHub } from "../fakes/fake-github.ts";
 import { FakeClock } from "../fakes/clock.ts";
 import type { HubEvent } from "../../src/shared/types.ts";
 
 export const HUB_LOGIN = "Tiago-0liveira";
 
-/** A store holding everything the seeded fake has, as init would leave it (items seen), and a runner. */
+/** A store as `initHub` leaves it on the seeded fake (calls cleared), and a runner that advances 5 minutes first. */
 export async function setupCycle(opts: { start?: string } = {}) {
   const clock = new FakeClock(opts.start ?? "2026-11-19T12:00:00Z");
   const fake = new FakeGitHub({ clock });
   const store = new Store(":memory:", { now: () => clock.now() });
-  store.meta.set("hubLogin", HUB_LOGIN);
-  store.meta.set("repo", fake.repo);
-  store.meta.set("labels", JSON.stringify((await fake.repoMeta()).labels));
+  await initHub({ store, gh: fake, repo: fake.repo });
   fake.calls = [];
-  for (const i of fake.allIssues()) {
-    store.upsertFromGitHub(i, { asBase: true });
-    store.setSeen(String(i.number), i.updatedAt);
-  }
-  store.meta.set("lastItemsPull", clock.now().toISOString());
-  store.meta.set("lastSearchPull", clock.now().toISOString());
   const events = new EventHub();
   const got: HubEvent[] = [];
   events.subscribe((e) => got.push(e));
   const logs: Record<string, unknown>[] = [];
-  const pointsBefore = fake.pointsUsed();
   const run = async () => {
     clock.advance(300_000);
-    return runCycle({ store, gh: fake, events, clock, hubLogin: HUB_LOGIN, log: (l) => logs.push(l) });
+    return runCycle({ store, gh: fake, events, clock, hubLogin: HUB_LOGIN, repo: fake.repo, log: (l) => logs.push(l) });
   };
-  return { clock, fake, store, events, got, logs, run, pointsBefore };
+  /** Numbers of the hub login's open assigned issues on the fake, lowest first. */
+  const mine = () => fake.allIssues().filter((i) => i.state === "OPEN" && i.assignees.includes(HUB_LOGIN)).map((i) => i.number).sort((a, b) => a - b);
+  return { clock, fake, store, events, got, logs, run, mine };
 }

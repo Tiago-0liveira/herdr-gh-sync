@@ -43,14 +43,14 @@ function need(v: string | undefined, what: string): string {
 function issueLine(i: HubIssue): string {
   const id = i.number ? `#${i.number}` : i.id;
   const st = String(i.fields.Status ?? "-");
-  const worker = i.claim?.worker ?? i.fields.Worker;
+  const worker = i.claim?.worker;
   const extra = [i.fields.state === "CLOSED" ? "closed" : "", worker ? `[${worker}]` : ""].filter(Boolean).join(" ");
   return `${id.padEnd(6)} ${st.padEnd(12)} ${i.fields.title}${extra ? "  " + extra : ""}`;
 }
 function issueText(i: HubIssue): string {
   const f = i.fields;
   const lines = [`${i.number ? `#${i.number}` : i.id} ${f.title}`, `${f.state}${f.stateReason ? ` (${f.stateReason})` : ""} · ${f.Status ?? "-"} · v${i.version}`];
-  for (const k of ["Priority", "Size", "Estimate", "Iteration", "Start date", "Target date", "Worker", "labels", "assignees", "milestone"] as const) {
+  for (const k of ["labels", "assignees"] as const) {
     const v = f[k];
     if (v !== null && v !== undefined && !(Array.isArray(v) && !v.length)) lines.push(`${k}: ${Array.isArray(v) ? v.join(", ") : v}`);
   }

@@ -1,303 +1,314 @@
 import { test, expect } from "bun:test";
 import { setupCycle, HUB_LOGIN } from "./cycle-helpers.ts";
-import type { GhPr } from "../../src/shared/types.ts";
 
-test("GitHub wins a field", async () => {
+type T = Awaited<ReturnType<typeof setupCycle>>;
+const DAY = 86_400_000;
+const ops = (t: T) => t.fake.calls.map((c) => c.op);
+const detailCalls = (t: T) => t.fake.calls.filter((c) => c.op === "issueDetails");
+const eventsFor = (t: T, type: string, n: number) => t.got.filter((e) => e.type === type && (e.data as any).issue.number === n);
+const node = (t: T, n: number) => t.fake.issue(n).nodeId;
+const iso = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
+
+test("C1 quiet cycle: two searches, 2 points, nothing pulled, no events", async () => {
   const t = await setupCycle();
-  const v = t.store.getIssue("8")!.version;
-  t.fake.editOnGitHub(8, { title: "New" });
-  await t.run();
-  expect(t.store.getIssue("8")!.fields.title).toBe("New");
-  expect(t.store.getIssue("8")!.version).toBe(v + 1);
+  const r = await t.run();
+  expect(ops(t)).toEqual(["rateLimit", "searchAssigned", "searchAssigned"]);
+  expect(r).toMatchObject({ pulled: 0, gone: 0, expired: 0, points: 2 });
+  expect(t.got).toEqual([]);
 });
+
+test("C2 a Status change without updatedAt lands without a details read", async () => {
+  const t = await setupCycle();
+  const n = t.mine()[0]!;
+  expect(t.store.getIssue(String(n))!.fields.Status).not.toBe("In review");
+  t.fake.setStatusOnGitHub(n, "In review");
+  await t.run();
+  const i = t.store.getIssue(String(n))!;
+  expect(i.fields.Status).toBe("In review");
+  expect(i.statusChangedAt).toBe(t.clock.now().toISOString());
+  expect(ops(t)).not.toContain("issueDetails");
+  expect(eventsFor(t, "issue.updated", n)).toHaveLength(1);
+});
+
+test("C3 a title edit details that one issue", async () => {
+  const t = await setupCycle();
+  const n = t.mine()[0]!;
+  const v = t.store.getIssue(String(n))!.version;
+  t.fake.editOnGitHub(n, { title: "T2" });
+  await t.run();
+  expect(detailCalls(t).map((c) => c.args)).toEqual([[node(t, n)]]);
+  expect(t.store.getIssue(String(n))!.fields.title).toBe("T2");
+  expect(t.store.getIssue(String(n))!.version).toBe(v + 1);
+});
+
+test("C4 a new assigned issue is created", async () => {
+  const t = await setupCycle();
+  const m = t.fake.createOnGitHub("someone", "Fresh", "made on github.com").number;
+  t.fake.assignOnGitHub(m, [HUB_LOGIN]);
+  await t.run();
+  expect(eventsFor(t, "issue.created", m)).toHaveLength(1);
+  expect(detailCalls(t).map((c) => c.args)).toEqual([[node(t, m)]]);
+  expect(t.store.getIssue(String(m))!.fields.title).toBe("Fresh");
+});
+
+test("C5 an unassigned issue leaves the scope; a claimed one stays", async () => {
+  const t = await setupCycle();
+  const [n, k] = t.mine() as [number, number];
+  t.store.claim(String(k), { worker: "mbp/claude-1", owner: "tiago", since: "2026-11-19T12:00:00Z", host: null, terminal: null });
+  t.fake.assignOnGitHub(n, ["alex"]);
+  t.fake.assignOnGitHub(k, ["alex"]);
+  const r = await t.run();
+  expect(t.store.getIssue(String(n))!.gone).toBe("left the scope");
+  expect(t.store.listIssues().map((i) => i.number)).not.toContain(n);
+  expect(eventsFor(t, "issue.updated", n).some((e) => (e.data as any).issue.gone === "left the scope")).toBe(true);
+  expect(t.store.getIssue(String(k))!.gone).toBeUndefined();
+  expect(t.store.listIssues().map((i) => i.number)).toContain(k);
+  expect(r.gone).toBe(1);
+});
+
+test("C6 closed on GitHub: CLOSED, closedAt set, still listed", async () => {
+  const t = await setupCycle();
+  const n = t.mine()[0]!;
+  t.fake.closeOnGitHub(n);
+  await t.run();
+  const i = t.store.getIssue(String(n))!;
+  expect(i.fields.state).toBe("CLOSED");
+  expect(i.closedAt).not.toBeNull();
+  expect(t.store.listIssues().map((x) => x.number)).toContain(n);
+});
+
+test("C7 a closed issue ages out after 30 days", async () => {
+  const t = await setupCycle();
+  // The seed's one closed assigned issue would age out too: reopen it so only n does.
+  const old = t.fake.allIssues().find((i) => i.state === "CLOSED" && i.assignees.includes(HUB_LOGIN))!.number;
+  t.fake.editOnGitHub(old, { state: "OPEN" });
+  const n = t.mine().find((x) => x !== old)!;
+  t.fake.closeOnGitHub(n);
+  await t.run();
+  expect(t.store.getIssue(String(old))!.fields.state).toBe("OPEN");
+  t.clock.advance(31 * DAY);
+  t.got.length = 0;
+  const r = await t.run();
+  expect(t.store.getIssue(String(n))).toBeNull();
+  const gone = t.got.filter((e) => e.type === "issue.updated" && (e.data as any).issue.gone === "older than 30 days");
+  expect(gone.map((e) => (e.data as any).issue.number)).toEqual([n]);
+  expect(r.expired).toBe(1);
+});
+
+test("C8 an unknown Status re-reads the options once", async () => {
+  const t = await setupCycle();
+  const n = t.mine()[0]!;
+  t.fake.setOptions("Status", ["Backlog", "Ready", "In progress", "In review", "Done", "Shipped"]);
+  t.fake.setStatusOnGitHub(n, "Shipped");
+  await t.run();
+  expect(ops(t).filter((o) => o === "projectFields")).toHaveLength(1);
+  const defs = JSON.parse(t.store.meta.get("fieldDefs")!) as { name: string; options: { name: string }[] }[];
+  expect(defs.find((f) => f.name === "Status")!.options.map((o) => o.name)).toContain("Shipped");
+  expect(t.store.getIssue(String(n))!.fields.Status).toBe("Shipped");
+});
+
+test("C9 a Status still unknown after the re-read is kept, without throwing", async () => {
+  const t = await setupCycle();
+  const n = t.mine()[0]!;
+  t.fake.setStatusOnGitHub(n, "Ghost");
+  const r = await t.run();
+  expect(r.paused).toBeUndefined();
+  expect(ops(t).filter((o) => o === "projectFields")).toHaveLength(1);
+  expect(t.store.getIssue(String(n))!.fields.Status).toBe("Ghost");
+});
+
+test("C10 hub down for days: the closed search reaches back to the last cycle minus 10 minutes", async () => {
+  const t = await setupCycle();
+  const n = t.mine()[0]!;
+  const now = t.clock.now().getTime() + 300_000; // the run advances 5 minutes
+  t.store.meta.set("lastCycleAt", new Date(now - 2 * DAY).toISOString());
+  t.clock.advance(-DAY);
+  t.fake.closeOnGitHub(n);
+  t.clock.advance(DAY);
+  await t.run();
+  const closedQ = t.fake.calls.filter((c) => c.op === "searchAssigned").map((c) => (c.args as any).query as string).find((q) => q.includes("is:closed"))!;
+  expect(closedQ).toContain(`closed:>=${iso(now - 2 * DAY - 600_000)}`);
+  expect(t.store.getIssue(String(n))!.fields.state).toBe("CLOSED");
+});
+
+test("C11 the open search is paged", async () => {
+  const t = await setupCycle();
+  t.fake.addIssues(130, { assignees: [HUB_LOGIN] });
+  const r = await t.run();
+  const open = t.fake.calls.filter((c) => c.op === "searchAssigned" && ((c.args as any).query as string).includes("is:open"));
+  expect(open).toHaveLength(2);
+  expect(t.store.listIssues()).toHaveLength(140);
+  expect(r.gone).toBe(0);
+});
+
+test("C12 a comment on GitHub is published once", async () => {
+  const t = await setupCycle();
+  const n = t.mine()[0]!;
+  t.fake.commentOnGitHub(n, "alex", "hi");
+  await t.run();
+  expect(eventsFor(t, "comment.created", n)).toHaveLength(1);
+  expect(t.store.getIssue(String(n))!.comments.at(-1)).toMatchObject({ author: "alex", body: "hi" });
+});
+
+test("C13 reassigned back: no longer gone", async () => {
+  const t = await setupCycle();
+  const n = t.mine()[0]!;
+  t.fake.assignOnGitHub(n, ["alex"]);
+  await t.run();
+  expect(t.store.getIssue(String(n))!.gone).toBe("left the scope");
+  t.got.length = 0;
+  t.fake.assignOnGitHub(n, [HUB_LOGIN]);
+  await t.run();
+  expect(t.store.getIssue(String(n))!.gone).toBeUndefined();
+  expect(eventsFor(t, "issue.updated", n)).toHaveLength(1);
+});
+
+test("C14 not on the Project: Status null", async () => {
+  const t = await setupCycle();
+  const n = t.mine()[0]!;
+  t.fake.removeFromProjectOnGitHub(n);
+  await t.run();
+  expect(t.store.getIssue(String(n))!.fields.Status).toBeNull();
+});
+
+test("C15 unreachable: paused, nothing applied, lastCycleAt kept", async () => {
+  const t = await setupCycle();
+  const n = t.mine()[0]!;
+  t.fake.editOnGitHub(n, { title: "while away" });
+  t.fake.setStatusOnGitHub(n, "Done");
+  const before = JSON.stringify(t.store.listIssues());
+  const last = t.store.meta.get("lastCycleAt");
+  t.fake.failNext("searchAssigned", "network");
+  const r = await t.run();
+  expect(r.paused).toBe("unreachable");
+  expect(JSON.stringify(t.store.listIssues())).toBe(before);
+  expect(t.store.meta.get("lastCycleAt")).toBe(last);
+  expect(t.got).toEqual([]);
+});
+
+test("C17 a removed sub-issue disappears from both ends", async () => {
+  const t = await setupCycle();
+  const linked = (a: string, b: string) => t.fake.allLinks().some((l) => (l.from === a && l.to === b) || (l.from === b && l.to === a));
+  const [n, c] = (() => { const m = t.mine(); for (const a of m) for (const b of m) if (a !== b && !linked(node(t, a), node(t, b))) return [a, b]; throw new Error("no pair"); })();
+  const link = { kind: "parent" as const, from: node(t, n), to: node(t, c) };
+  const has = (id: number) => t.store.getIssue(String(id))!.links.some((l) => l.kind === "parent" && l.from === link.from && l.to === link.to);
+  t.fake.linkOnGitHub(link);
+  await t.run();
+  expect(has(n)).toBe(true);
+  expect(has(c)).toBe(true);
+  t.fake.linkOnGitHub(link, true);
+  await t.run();
+  expect(has(n)).toBe(false);
+  expect(has(c)).toBe(false);
+  expect((t.store.db.query("SELECT COUNT(*) AS k FROM link_base").get() as { k: number }).k).toBe(0);
+});
+
+test("C18 a link to an issue outside the scope is kept, with its number, and not fetched", async () => {
+  const t = await setupCycle();
+  const n = t.mine()[0]!;
+  const x = t.fake.allIssues().find((i) => i.state === "OPEN" && !i.assignees.includes(HUB_LOGIN))!.number;
+  t.fake.assignOnGitHub(x, ["alex"]);
+  t.fake.linkOnGitHub({ kind: "blocked_by", from: node(t, n), to: node(t, x) });
+  await t.run();
+  expect(t.store.getIssue(String(n))!.links).toContainEqual(expect.objectContaining({ kind: "blocked_by", from: node(t, n), to: node(t, x), toNumber: x }));
+  expect(t.store.getIssue(String(x))).toBeNull();
+  expect(detailCalls(t).flatMap((c) => c.args as string[])).not.toContain(node(t, x));
+});
+
+// ---------------------------------------------------------------- kept behavior
 
 test("a cycle makes only read calls", async () => {
   const t = await setupCycle();
-  t.fake.editOnGitHub(8, { title: "T" });
-  t.fake.commentOnGitHub(8, "someone", "hello");
+  const n = t.mine()[0]!;
+  t.fake.editOnGitHub(n, { title: "T" });
+  t.fake.commentOnGitHub(n, "someone", "hello");
   await t.run();
-  const reads = ["rateLimit", "listItems", "searchIssues", "issueDetails", "pullStatus", "moreComments", "repoMeta", "projectFields"];
-  expect(t.fake.calls.length).toBeGreaterThan(0);
-  for (const c of t.fake.calls) expect(reads).toContain(c.op);
+  for (const c of t.fake.calls) expect(["rateLimit", "searchAssigned", "issueDetails", "moreComments", "repoMeta", "projectFields"]).toContain(c.op);
 });
 
-test("a field changed only on GitHub flows into the hub and is broadcast", async () => {
+test("a pulled change is broadcast with by null", async () => {
   const t = await setupCycle();
-  t.fake.editOnGitHub(8, { title: "From GitHub", Size: "XL" });
+  const n = t.mine()[0]!;
+  t.fake.editOnGitHub(n, { title: "From GitHub" });
   const r = await t.run();
   expect(r.pulled).toBe(1);
-  expect(t.store.getIssue("8")!.fields.title).toBe("From GitHub");
-  expect(t.store.getIssue("8")!.fields.Size).toBe("XL");
-  const ev = t.got.find((e) => e.type === "issue.updated")!;
+  const ev = eventsFor(t, "issue.updated", n)[0]!;
   expect((ev.data as any).by).toBeNull();
   expect((ev.data as any).issue.fields.title).toBe("From GitHub");
 });
 
-test("a new issue added to the Project on GitHub is imported", async () => {
+test("GitHub unreachable: paused, then the next reachable cycle pulls what changed", async () => {
   const t = await setupCycle();
-  t.fake.createOnGitHub("someone", "Fresh", "made on github.com");
-  await t.run();
-  const i = t.store.getIssue("33")!;
-  expect(i.fields.title).toBe("Fresh");
-  expect(t.got.some((e) => e.type === "issue.created")).toBe(true);
-});
-
-test("GitHub unreachable: the cycle reports paused, then the next reachable cycle pulls what changed", async () => {
-  const t = await setupCycle();
+  const n = t.mine()[0]!;
   t.fake.unreachable = true;
   const r = await t.run();
   expect(r.paused).toBe("unreachable");
   expect(t.store.meta.get("pausedSince")).toBe(t.clock.now().toISOString());
-  const r2 = await t.run();
-  expect(r2.paused).toBe("unreachable");
+  await t.run();
   expect(t.store.meta.get("pausedSince")).not.toBe(t.clock.now().toISOString());
   t.fake.unreachable = false;
-  t.fake.editOnGitHub(9, { title: "while away" });
+  t.fake.editOnGitHub(n, { title: "while away" });
   const r3 = await t.run();
   expect(r3.paused).toBeUndefined();
   expect(t.store.meta.get("pausedSince")).toBeNull();
-  expect(t.store.getIssue("9")!.fields.title).toBe("while away");
+  expect(t.store.getIssue(String(n))!.fields.title).toBe("while away");
 });
 
-test("budget under 10%: cycle pauses and reads nothing past the rate limit", async () => {
+test("budget under 10%: the cycle pauses and reads nothing past the rate limit", async () => {
   const t = await setupCycle();
   t.fake.setRemaining(499);
   const r = await t.run();
   expect(r.paused).toBe("budget");
-  expect(t.fake.calls.map((c) => c.op)).toEqual(["rateLimit"]);
+  expect(ops(t)).toEqual(["rateLimit"]);
   expect(t.store.meta.get("pausedReason")).toBe("budget");
-});
-
-test("closing on GitHub does not change Status", async () => {
-  const t = await setupCycle();
-  t.fake.editOnGitHub(8, { state: "CLOSED", stateReason: "COMPLETED" });
-  await t.run();
-  const i = t.store.getIssue("8")!;
-  expect(i.fields.state).toBe("CLOSED");
-  expect(i.fields.Status).toBe("Ready");
-});
-
-test("search window overlaps the last pull by 10 minutes", async () => {
-  const t = await setupCycle({ start: "2026-11-18T23:00:00Z" });
-  t.store.meta.set("lastItemsPull", "2026-11-19T00:05:00Z");
-  t.store.meta.set("lastSearchPull", "2026-11-19T00:05:00Z");
-  await t.run();
-  expect(t.fake.calls.find((c) => c.op === "listItems")!.args).toEqual({ query: "updated:>=2026-11-18", after: null });
-  expect(t.fake.calls.find((c) => c.op === "searchIssues")!.args).toEqual({ sinceIso: "2026-11-18T23:55:00Z", after: null });
-  const started = t.clock.now().toISOString();
-  expect(t.store.meta.get("lastSearchPull")).toBe(started);
-});
-
-test("an incremental cycle with 3 changed issues costs at most 5 points", async () => {
-  const t = await setupCycle();
-  t.fake.editOnGitHub(3, { title: "a" });
-  t.fake.editOnGitHub(4, { Priority: "P0" });
-  t.fake.commentOnGitHub(5, "someone", "hi");
-  const r = await t.run();
-  expect(r.pulled).toBe(3);
-  expect(r.points).toBeLessThanOrEqual(5);
-  expect(t.fake.calls.filter((c) => c.op === "issueDetails").map((c) => (c.args as string[]).length)).toEqual([3]);
-});
-
-test("links become GitHub's set on each details read", async () => {
-  const t = await setupCycle();
-  const n = (k: number) => t.fake.issue(k).nodeId;
-  // seeded: #11 and #12 are blocked by #10
-  t.fake.linkOnGitHub({ kind: "blocked_by", from: n(12), to: n(10) }, true); // GitHub removes 12←10
-  t.fake.linkOnGitHub({ kind: "relates_to", from: n(16), to: n(17) });       // GitHub adds 16~17
-  await t.run();
-  const key = (l: { kind: string; from: string; to: string }) => `${l.kind}:${l.from}>${l.to}`;
-  const hub = new Set(t.store.listIssues().flatMap((i) => i.links).map(key));
-  expect([...hub].sort()).toEqual([...new Set(t.fake.allLinks().map(key))].sort());
-  expect(hub.has(`blocked_by:${n(12)}>${n(10)}`)).toBe(false);
-  expect(hub.has(`blocked_by:${n(11)}>${n(10)}`)).toBe(true);
-  expect(t.logs.some((l) => l.field === "links")).toBe(true);
 });
 
 test("a comment edited on GitHub updates the hub copy", async () => {
   const t = await setupCycle();
-  const gc = t.fake.issue(1).comments[0]!;
-  const raw = (t.fake as any).issues.get(t.fake.issue(1).nodeId);
-  raw.comments[0].body = "edited on github";
-  t.fake.editOnGitHub(1, {});
+  const n = t.mine().find((k) => t.fake.issue(k).comments.length > 0)!;
+  const gc = t.fake.issue(n).comments[0]!;
+  (t.fake as any).issues.get(node(t, n)).comments[0].body = "edited on github";
+  t.fake.editOnGitHub(n, {});
   await t.run();
-  expect(t.store.getIssue("1")!.comments.find((c) => c.ghId === gc.id)!.body).toBe("edited on github");
-  expect(t.got.some((e) => e.type === "comment.updated")).toBe(true);
+  expect(t.store.getIssue(String(n))!.comments.find((c) => c.ghId === gc.id)!.body).toBe("edited on github");
+  expect(eventsFor(t, "comment.updated", n)).toHaveLength(1);
 });
 
 test("each pulled change writes one JSON log line", async () => {
   const t = await setupCycle();
-  t.fake.editOnGitHub(9, { title: "pulled" });
+  const n = t.mine()[0]!;
+  t.fake.editOnGitHub(n, { title: "pulled" });
   await t.run();
-  const changes = t.logs.filter((l) => l.dir === "push" || l.dir === "pull");
-  expect(changes.map((l) => [l.dir, l.issue, l.field])).toEqual([["pull", "9", "title"]]);
+  expect(t.logs.filter((l) => l.dir === "pull").map((l) => [l.issue, l.field])).toEqual([[String(n), "title"]]);
   for (const l of t.logs) expect(() => JSON.stringify(l)).not.toThrow();
-});
-
-test("a comment from GitHub is kept as it is, hub prefix and markers included", async () => {
-  const t = await setupCycle();
-  const body = `**@${HUB_LOGIN} via hub (mbp/claude-1):** from before\n\n<!-- hub:c9 -->`;
-  t.fake.commentOnGitHub(8, HUB_LOGIN, body);
-  await t.run();
-  expect(t.store.getIssue("8")!.comments.at(-1)).toMatchObject({ author: HUB_LOGIN, body });
 });
 
 test("a pulled issue with a label the hub doesn't know refreshes the labels once", async () => {
   const t = await setupCycle();
+  const [a, b] = t.mine() as [number, number];
   t.fake.createLabelOnGitHub("area:ui", "c5def5", "The pane");
-  t.fake.editOnGitHub(8, { labels: ["area:ui"] });
+  t.fake.editOnGitHub(a, { labels: ["area:ui"] });
   await t.run();
-  expect(t.fake.calls.filter((c) => c.op === "repoMeta")).toHaveLength(1);
+  expect(ops(t).filter((o) => o === "repoMeta")).toHaveLength(1);
   const labels = JSON.parse(t.store.meta.get("labels")!) as { name: string; color: string; description: string | null }[];
   expect(labels.find((l) => l.name === "area:ui")).toEqual({ name: "area:ui", color: "c5def5", description: "The pane" });
   t.fake.calls = [];
-  t.fake.editOnGitHub(9, { labels: ["area:ui"] });
+  t.fake.editOnGitHub(b, { labels: ["area:ui"] });
   await t.run();
-  expect(t.fake.calls.filter((c) => c.op === "repoMeta")).toHaveLength(0);
+  expect(ops(t).filter((o) => o === "repoMeta")).toHaveLength(0);
 });
-test("a label the repo read never lists (past the first 100) refreshes the labels once, not every cycle", async () => {
+
+test("a label the repo read never lists refreshes the labels once, not every cycle", async () => {
   const t = await setupCycle();
+  const n = t.mine()[0]!;
   t.fake.createLabelOnGitHub("zz-101st", "c5def5", null);
   const orig = t.fake.repoMeta.bind(t.fake);
   t.fake.repoMeta = async () => { const m = await orig(); return { ...m, labels: m.labels.filter((l) => l.name !== "zz-101st") }; };
-  t.fake.editOnGitHub(8, { labels: ["zz-101st"] });
+  t.fake.editOnGitHub(n, { labels: ["zz-101st"] });
   await t.run();
-  expect(t.fake.calls.filter((c) => c.op === "repoMeta")).toHaveLength(1);
+  expect(ops(t).filter((o) => o === "repoMeta")).toHaveLength(1);
   t.fake.calls = [];
-  t.fake.editOnGitHub(8, { title: "Touched again" });
+  t.fake.editOnGitHub(n, { title: "Touched again" });
   await t.run();
-  expect(t.fake.calls.filter((c) => c.op === "repoMeta")).toHaveLength(0);
-});
-test("a pulled issue with only known labels does not refresh the labels", async () => {
-  const t = await setupCycle();
-  t.fake.editOnGitHub(8, { labels: ["bug"] });
-  await t.run();
-  expect(t.fake.calls.filter((c) => c.op === "repoMeta")).toHaveLength(0);
-});
-test("labels saved without colors (before v2) are refreshed by the next cycle that pulls", async () => {
-  const t = await setupCycle();
-  t.store.meta.set("labels", JSON.stringify(["bug", "epic"]));
-  t.fake.editOnGitHub(8, { title: "x" });
-  await t.run();
-  expect(t.fake.calls.filter((c) => c.op === "repoMeta")).toHaveLength(1);
-  expect(JSON.parse(t.store.meta.get("labels")!)[0]).toHaveProperty("color");
-});
-test("labels saved without colors are refreshed once even by a cycle that pulled nothing", async () => {
-  const t = await setupCycle();
-  t.store.meta.set("labels", JSON.stringify(["bug", "epic"]));
-  await t.run();
-  expect(t.fake.calls.filter((c) => c.op === "repoMeta")).toHaveLength(1);
-  expect(JSON.parse(t.store.meta.get("labels")!)[0]).toHaveProperty("color");
-  t.fake.calls = [];
-  await t.run();
-  expect(t.fake.calls.filter((c) => c.op === "repoMeta")).toHaveLength(0);
-});
-
-// ---------------------------------------------------------------- pr status refresh
-
-const PR: GhPr = { id: "PR_1", number: 57, url: "u", title: "t", state: "OPEN", draft: false, review: null, reviewsOnHead: 0, deciders: [], decidedOnHead: false, headOid: "a", headAt: null, checks: null, failedChecks: [], branch: "8-x" };
-const statusCalls = (t: Awaited<ReturnType<typeof setupCycle>>) => t.fake.calls.filter((c) => c.op === "pullStatus");
-/** The search window overlaps the last pull by 10 minutes, so a just-edited issue is detailed once more; this runs that cycle. */
-const drain = async (t: Awaited<ReturnType<typeof setupCycle>>) => { t.clock.advance(20 * 60_000); await t.run(); };
-const updatedFor = (t: Awaited<ReturnType<typeof setupCycle>>, id: string) => t.got.filter((e) => e.type === "issue.updated" && (e.data as any).issue.id === id);
-
-test("pr status refresh: a review on GitHub reaches the hub without the issue changing", async () => {
-  const t = await setupCycle();
-  t.fake.setPrOnGitHub(8, { ...PR }); t.fake.editOnGitHub(8, { title: "Touched" });
-  await t.run(); // the issue pull brings the PR in
-  expect(t.store.getIssue("8")!.prs[0]).toMatchObject({ id: "PR_1", state: "OPEN" });
-  await drain(t);
-  t.got.length = 0; t.fake.calls = [];
-  t.fake.setPrOnGitHub(8, { ...PR, review: "APPROVED", reviewsOnHead: 1, deciders: ["alex"], decidedOnHead: true });
-  await t.run();
-  expect(statusCalls(t)).toHaveLength(1);
-  expect(statusCalls(t)[0]!.args).toEqual(["PR_1"]);
-  expect(t.store.getIssue("8")!.prs[0]).toMatchObject({ review: "APPROVED", reviewsOnHead: 1 });
-  expect(updatedFor(t, "8")).toHaveLength(1);
-  expect(t.logs).toContainEqual({ dir: "pull", issue: "8", field: "prs" });
-  t.got.length = 0; t.fake.calls = [];
-  await t.run(); // nothing changed: one call, no event
-  expect(statusCalls(t)).toHaveLength(1);
-  expect(updatedFor(t, "8")).toHaveLength(0);
-});
-
-test("pr status refresh: merged PRs are read once more and then left alone; no open PR means no call", async () => {
-  const t = await setupCycle();
-  await t.run(); expect(statusCalls(t)).toHaveLength(0);
-  t.fake.setPrOnGitHub(8, { ...PR }); t.fake.editOnGitHub(8, { title: "Touched" }); await t.run(); await drain(t);
-  t.fake.setPrOnGitHub(8, { ...PR, state: "MERGED" }); t.fake.calls = []; await t.run();
-  expect(statusCalls(t)).toHaveLength(1);
-  expect(t.store.getIssue("8")!.prs[0]!.state).toBe("MERGED");
-  t.fake.calls = []; await t.run();
-  expect(statusCalls(t)).toHaveLength(0);
-});
-
-test("pr status refresh: a transient failure pauses the cycle like the other pull errors", async () => {
-  const t = await setupCycle();
-  t.fake.setPrOnGitHub(8, { ...PR }); t.fake.editOnGitHub(8, { title: "Touched" }); await t.run(); await drain(t);
-  t.fake.failNext("pullStatus", "network");
-  const r = await t.run();
-  expect(r.paused).toBe("unreachable");
-});
-
-test("pr status refresh: a PR change seen by the issue pull itself is published", async () => {
-  const t = await setupCycle();
-  t.fake.setPrOnGitHub(8, { ...PR }); t.fake.editOnGitHub(8, { title: "Touched" }); await t.run();
-  t.got.length = 0;
-  t.fake.setPrOnGitHub(8, { ...PR, checks: { passed: 1, failed: 1, running: 0, total: 2 } });
-  await t.run(); // 8 is still in the search window, so it is detailed, not refreshed
-  expect(statusCalls(t)).toHaveLength(0);
-  expect(t.store.getIssue("8")!.prs[0]!.checks).toEqual({ passed: 1, failed: 1, running: 0, total: 2 });
-  expect(updatedFor(t, "8")).toHaveLength(1);
-});
-
-test("pr status refresh: a new issue's open PR, just read by its details, is not re-read the same cycle", async () => {
-  const t = await setupCycle();
-  const gi = t.fake.createOnGitHub("Tiago-0liveira", "New with a PR", "");
-  t.fake.setPrOnGitHub(gi.number, { ...PR });
-  t.fake.calls = [];
-  await t.run();
-  expect(t.store.getIssue(String(gi.number))!.prs[0]).toMatchObject({ id: "PR_1", state: "OPEN" });
-  expect(statusCalls(t)).toHaveLength(0);
-});
-test("pr status refresh: an open PR saved before ids existed is re-read once, then left to the refresh", async () => {
-  const t = await setupCycle();
-  t.fake.setPrOnGitHub(8, { ...PR, review: "APPROVED", reviewsOnHead: 1 });
-  t.store.setPrs("8", [{ number: 57, url: "u", title: "t", state: "OPEN" }]); // an old row: no id, no review fields
-  t.fake.calls = [];
-  await t.run();
-  const detailed = () => t.fake.calls.filter((c) => c.op === "issueDetails").flatMap((c) => c.args as string[]);
-  expect(detailed()).toContain(t.store.getIssue("8")!.nodeId!);
-  expect(t.store.getIssue("8")!.prs[0]).toMatchObject({ id: "PR_1", review: "APPROVED", reviewsOnHead: 1 });
-  t.fake.calls = [];
-  await t.run();
-  expect(detailed()).not.toContain(t.store.getIssue("8")!.nodeId!);
-  expect(statusCalls(t)).toHaveLength(1);
-});
-
-test("pr status refresh: an id-less PR's issue that details never return (transferred out) is not asked for again", async () => {
-  const t = await setupCycle();
-  t.store.setPrs("8", [{ number: 57, url: "u", title: "t", state: "OPEN" }]);
-  const node = t.store.getIssue("8")!.nodeId!, orig = t.fake.issueDetails.bind(t.fake);
-  t.fake.issueDetails = async (ids) => (await orig(ids)).filter((s) => s.nodeId !== node);
-  const detailed = () => t.fake.calls.filter((c) => c.op === "issueDetails").flatMap((c) => c.args as string[]);
-  t.fake.calls = []; await t.run();
-  expect(detailed()).toContain(node);
-  t.fake.calls = []; await t.run();
-  expect(detailed()).not.toContain(node);
-});
-test("pr status refresh: a permanent error is logged and the cycle carries on; a refreshed issue counts as pulled", async () => {
-  const t = await setupCycle();
-  t.fake.setPrOnGitHub(8, { ...PR }); t.fake.editOnGitHub(8, { title: "Touched" }); await t.run(); await drain(t);
-  t.fake.failNext("pullStatus", "permanent");
-  const r = await t.run();
-  expect(r.paused).toBeUndefined();
-  expect(t.store.meta.get("lastSearchPull")).toBe(r.startedAt); // the cycle finished its pull
-  expect(t.logs.some((l) => l.msg === "pr refresh failed" && l.permanent === true)).toBe(true);
-  t.fake.setPrOnGitHub(8, { ...PR, review: "APPROVED", reviewsOnHead: 1 });
-  await drain(t);
-  t.fake.setPrOnGitHub(8, { ...PR, review: "CHANGES_REQUESTED", reviewsOnHead: 2 });
-  const r2 = await t.run();
-  expect(statusCalls(t).length).toBeGreaterThan(0);
-  expect(r2.pulled).toBe(1);
+  expect(ops(t).filter((o) => o === "repoMeta")).toHaveLength(0);
 });

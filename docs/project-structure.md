@@ -109,7 +109,7 @@ Arrows mean "may import". Anything not listed may not.
 | --- | --- |
 | `src/shared` | nothing (only TypeScript types from `bun`) |
 | `src/sync` pure rules | `src/shared` |
-| `src/store` | `src/shared`, the `src/sync` pure rules (`fields.ts`, `needs.ts`), `bun:sqlite` |
+| `src/store` | `src/shared`, the `src/sync` pure rules (`fields.ts`, `needs.ts`, `plan.ts`), `bun:sqlite` |
 | `src/sync/graphql.ts`, `scope.ts` | `src/shared`, `src/sync/github.ts`, `fetch` |
 | `src/sync/cycle.ts`, `init.ts` | `src/shared`, pure rules, `src/store`, `github.ts` (interface only), `src/hub/events.ts` |
 | `src/hub` | everything in `src/` except `src/cli` |

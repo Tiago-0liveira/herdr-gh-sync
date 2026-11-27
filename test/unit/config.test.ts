@@ -22,7 +22,7 @@ test("loadHubConfig fills defaults", () => {
   writeFileSync(p, JSON.stringify({ repo: "Tiago-0liveira/herdr-gh-sync-sandbox", repoId: "R_kgDOV0Sneg", projectId: "PVT_kwHOAMdnz84BsVcV" }));
   expect(loadHubConfig(p, "/home/x")).toEqual({
     repo: "Tiago-0liveira/herdr-gh-sync-sandbox", repoId: "R_kgDOV0Sneg", projectId: "PVT_kwHOAMdnz84BsVcV",
-    port: 7417, dbPath: "/home/x/.local/share/herdr-gh-sync/hub.sqlite", intervalMs: 300000, assignees: "me", steps: null,
+    port: 7417, dbPath: "/home/x/.local/share/herdr-gh-sync/hub.sqlite", intervalMs: 300000, steps: null, ignoredKeys: [],
   });
 });
 
@@ -33,19 +33,26 @@ test("loadHubConfig refuses to start when repo or project is missing", () => {
   expect(() => loadHubConfig(join(d, "missing.json"), "/home/x")).toThrow(ValidationError);
 });
 
-test("loadHubConfig reads assignees and steps and refuses malformed ones", () => {
+test("loadHubConfig reads steps and refuses malformed ones", () => {
   const d = tmp(), p = join(d, "hub.json");
   const base = { repo: "a/b", repoId: "R", projectId: "P" };
   const load = (extra: object) => { writeFileSync(p, JSON.stringify({ ...base, ...extra })); return loadHubConfig(p, "/home/x"); };
-  expect(load({ assignees: ["Tiago-0liveira"] }).assignees).toEqual(["Tiago-0liveira"]);
-  expect(load({ assignees: "all" }).assignees).toBe("all");
-  expect(() => load({ assignees: [] })).toThrow(/"all"/);
-  const none = load({});
-  expect(none.assignees).toBe("me"); expect(none.steps).toBeNull();
+  expect(load({}).steps).toBeNull();
   expect(load({ steps: [{ id: "plan", label: "Plan" }] }).steps).toEqual([{ id: "plan", label: "Plan" }]);
-  expect(() => load({ assignees: "x" })).toThrow(ValidationError);
   expect(() => load({ steps: [{ id: "Bad Id", label: "x" }] })).toThrow(ValidationError);
   expect(() => load({ steps: [{ id: "ok", label: "" }] })).toThrow(ValidationError);
+});
+
+test("assignees is ignored", () => {
+  const d = tmp(), p = join(d, "hub.json");
+  const base = { repo: "a/b", repoId: "R", projectId: "P" };
+  const load = (extra: object) => { writeFileSync(p, JSON.stringify({ ...base, ...extra })); return loadHubConfig(p, "/home/x"); };
+  for (const assignees of [["x"], "all", []]) {
+    const c = load({ assignees });
+    expect(c.ignoredKeys).toEqual(["assignees"]);
+    expect(c).not.toHaveProperty("assignees");
+  }
+  expect(load({}).ignoredKeys).toEqual([]);
 });
 
 test("config paths honour HGS_CONFIG and HGS_HUB_CONFIG", () => {

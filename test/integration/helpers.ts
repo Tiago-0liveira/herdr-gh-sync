@@ -4,7 +4,7 @@ import { EventHub } from "../../src/hub/events.ts";
 import { createApi, type SyncControl } from "../../src/hub/api.ts";
 import { StoreOptions } from "../../src/hub/options.ts";
 import type { CycleReport, ProjectFieldDef, SyncStatus } from "../../src/shared/types.ts";
-import { ghIssue, REPO } from "../fakes/factory.ts";
+import { putIssue, REPO } from "../fakes/factory.ts";
 
 export const FIELD_DEFS: ProjectFieldDef[] = [
   { id: "F_status", name: "Status", dataType: "SINGLE_SELECT", options: [
@@ -31,17 +31,16 @@ export function makeHub(opts: { sync?: Partial<SyncControl> } = {}) {
     { name: "bug", color: "d73a4a", description: "Something isn't working" },
     { name: "enhancement", color: "a2eeef", description: "New feature or request" },
   ]));
-  store.meta.set("milestones", JSON.stringify(["v0.1", "v0.2"]));
-  store.upsertFromGitHub(ghIssue(7, { projectFields: { Status: "Backlog" } }), { asBase: true });
-  store.upsertFromGitHub(ghIssue(12, { labels: ["bug"], projectFields: { Status: "Ready" } }), { asBase: true });
-  store.upsertFromGitHub(ghIssue(13, { labels: ["chore"], projectFields: { Status: "Ready" } }), { asBase: true });
+  putIssue(store, 7, { status: "Backlog" });
+  putIssue(store, 12, { labels: ["bug"], status: "Ready" });
+  putIssue(store, 13, { labels: ["chore"], status: "Ready" });
   const auth = new Auth(store);
   const events = new EventHub();
   /** One entry per runNow call: its first argument, which must be undefined (it takes none). */
   const ran: unknown[] = [];
   const sync: SyncControl = {
     status: () => idleStatus(),
-    runNow: async (...args: unknown[]) => { ran.push(args[0]); return { startedAt: "", finishedAt: "", pulled: 0, points: 0 } as CycleReport; },
+    runNow: async (...args: unknown[]) => { ran.push(args[0]); return { startedAt: "", finishedAt: "", pulled: 0, gone: 0, expired: 0, points: 0 } as CycleReport; },
     ...opts.sync,
   };
   const handle = createApi({ store, auth, events, sync, options: new StoreOptions(store) });

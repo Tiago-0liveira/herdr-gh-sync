@@ -27,6 +27,7 @@ function config(): { cfg: HubConfig; ghTokenPath: string } {
   const paths = configPaths(process.env, homedir());
   const cfg = loadHubConfig(paths.hub, homedir());
   checkScope(cfg); // refuses anything but the sandbox before any file or network is touched
+  if (cfg.ignoredKeys.includes("assignees")) log({ level: "warn", msg: "hub.json: assignees is ignored; the hub reads the issues assigned to its own login" });
   return { cfg, ghTokenPath: paths.ghToken };
 }
 
@@ -34,7 +35,6 @@ function openStore(cfg: HubConfig): Store {
   if (cfg.dbPath !== ":memory:") mkdirSync(dirname(cfg.dbPath), { recursive: true });
   const store = new Store(cfg.dbPath);
   store.meta.set("repo", cfg.repo);
-  store.meta.set("assignees", cfg.assignees === "all" ? null : cfg.assignees === "me" ? "me" : JSON.stringify(cfg.assignees));
   if (cfg.steps) store.meta.set("steps", JSON.stringify(cfg.steps)); else store.meta.set("steps", null);
   return store;
 }
@@ -69,7 +69,7 @@ async function main(argv: string[]): Promise<number> {
     const before = await gh.rateLimit();
     log({ msg: "rateLimit before", remaining: before.remaining });
     const r = await initHub({ store, gh, repo: cfg.repo });
-    log({ msg: "init", ...r, scope: store.scopeLabel(), points: gh.pointsUsed() });
+    log({ msg: "init", ...r, login: store.meta.get("hubLogin"), points: gh.pointsUsed() });
     return 0;
   }
   if (cmd === "sync" && sub === "run") {
@@ -78,7 +78,7 @@ async function main(argv: string[]): Promise<number> {
     const store = openStore(cfg);
     const gh = github(cfg, ghTokenPath);
     const hubLogin = store.meta.get("hubLogin") ?? (await gh.viewerLogin());
-    const loop = new SyncLoop({ store, gh, events: new EventHub(), clock: realClock, hubLogin, intervalMs: cfg.intervalMs, log });
+    const loop = new SyncLoop({ store, gh, events: new EventHub(), clock: realClock, hubLogin, repo: cfg.repo, intervalMs: cfg.intervalMs, log });
     const r = await loop.runNow();
     console.log(JSON.stringify(r, null, rest.includes("--json") ? undefined : 2));
     return 0;
@@ -91,9 +91,9 @@ async function main(argv: string[]): Promise<number> {
     const events = new EventHub(1000, Number(store.meta.get("lastSeq") ?? 0));
     events.subscribe((e) => store.meta.set("lastSeq", String(e.seq)));
     const backupDir = cfg.dbPath === ":memory:" ? undefined : join(dirname(cfg.dbPath), "backups");
-    const loop = new SyncLoop({ store, gh, events, clock: realClock, hubLogin: store.meta.get("hubLogin")!, intervalMs: cfg.intervalMs, log, backupDir });
+    const loop = new SyncLoop({ store, gh, events, clock: realClock, hubLogin: store.meta.get("hubLogin")!, repo: cfg.repo, intervalMs: cfg.intervalMs, log, backupDir });
     const server = startServer({ store, auth: new Auth(store), events, sync: loop, options: new StoreOptions(store), port: cfg.port });
-    log({ msg: "serving", url: server.url, repo: cfg.repo, scope: store.scopeLabel(), intervalMs: cfg.intervalMs });
+    log({ msg: "serving", url: server.url, repo: cfg.repo, login: store.meta.get("hubLogin"), intervalMs: cfg.intervalMs });
     loop.start();
     const stop = async () => { loop.stop(); await server.stop(); store.close(); process.exit(0); };
     process.on("SIGINT", stop);

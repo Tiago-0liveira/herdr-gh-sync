@@ -30,7 +30,7 @@ if (!store.meta.get("hubLogin")) await initHub({ store, gh, repo: gh.repo });
 
 const events = new EventHub();
 const auth = new Auth(store);
-const loop = new SyncLoop({ store, gh, events, clock: realClock, hubLogin: store.meta.get("hubLogin")!, intervalMs: INTERVAL_MS, log });
+const loop = new SyncLoop({ store, gh, events, clock: realClock, hubLogin: store.meta.get("hubLogin")!, repo: gh.repo, intervalMs: INTERVAL_MS, log });
 const server = startServer({ store, auth, events, sync: loop, options: new StoreOptions(store), port });
 const tokensFile = join(dir, "tokens.json");
 const { admin, alex } = existsSync(tokensFile)
@@ -51,11 +51,11 @@ if (editEvery > 0) {
   const tick = async () => {
     for (;;) {
       await Bun.sleep(editEvery * 1000);
-      const open = gh.allIssues().filter((i) => i.state === "OPEN" && i.itemId);
+      const open = gh.allIssues().filter((i) => i.state === "OPEN" && gh.statusOf(i.number) !== null);
       if (!open.length) continue;
       const i = pick(open);
-      const Status = pick(statuses.filter((s) => s !== i.projectFields.Status));
-      gh.editOnGitHub(i.number, { Status });
+      const Status = pick(statuses.filter((s) => s !== gh.statusOf(i.number)));
+      gh.setStatusOnGitHub(i.number, Status);
       log({ msg: "edited on fake GitHub", issue: i.number, Status });
     }
   };

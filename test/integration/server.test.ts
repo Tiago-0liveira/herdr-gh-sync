@@ -14,7 +14,7 @@ afterEach(async () => { while (stops.length) await stops.pop()!(); });
 
 async function loopFor(opts: { backupDir?: string; start?: string } = {}) {
   const t = await setupCycle(opts.start ? { start: opts.start } : {});
-  const loop = new SyncLoop({ store: t.store, gh: t.fake, events: t.events, clock: t.clock, hubLogin: HUB_LOGIN, intervalMs: 300_000, log: (l) => t.logs.push(l), backupDir: opts.backupDir });
+  const loop = new SyncLoop({ store: t.store, gh: t.fake, events: t.events, clock: t.clock, hubLogin: HUB_LOGIN, repo: t.fake.repo, intervalMs: 300_000, log: (l) => t.logs.push(l), backupDir: opts.backupDir });
   return { ...t, loop };
 }
 
@@ -81,7 +81,7 @@ test("paused state shows 'GitHub reads paused since <time>' in GET /sync", async
 
 test("GET /sync carries last cycle, next cycle and budget, and no queue or errors", async () => {
   const t = await loopFor();
-  t.fake.editOnGitHub(8, { title: "pulled" });
+  t.fake.editOnGitHub(t.mine()[0]!, { title: "pulled" });
   await t.loop.runNow();
   const st = t.loop.status();
   expect(st.lastCycle).toEqual({ startedAt: expect.any(String), finishedAt: expect.any(String), durationMs: expect.any(Number), points: expect.any(Number), pulled: 1 });

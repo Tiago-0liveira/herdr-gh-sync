@@ -89,7 +89,7 @@ export function nightlyDue(now: Date, lastReconcileIso: string | null): boolean 
 }
 
 export interface LoopDeps {
-  store: Store; gh: GitHubClient; events: EventHub; clock: Clock; hubLogin: string; intervalMs: number;
+  store: Store; gh: GitHubClient; events: EventHub; clock: Clock; hubLogin: string; repo: string; intervalMs: number;
   log?: (l: Record<string, unknown>) => void;
   /** Where nightly copies of the store go; none means no backups (tests, :memory:). */
   backupDir?: string;
@@ -138,8 +138,8 @@ export class SyncLoop implements SyncControl {
   }
 
   private cycle() {
-    const { store, gh, events, clock, hubLogin } = this.d;
-    return runCycle({ store, gh, events, clock, hubLogin, log: this.log });
+    const { store, gh, events, clock, hubLogin, repo } = this.d;
+    return runCycle({ store, gh, events, clock, hubLogin, repo, log: this.log });
   }
 
   runNow(): Promise<CycleReport> { return this.exclusive(() => this.cycle()); }

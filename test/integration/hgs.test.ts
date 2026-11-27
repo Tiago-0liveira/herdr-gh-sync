@@ -9,17 +9,22 @@ import { StoreOptions } from "../../src/hub/options.ts";
 import { startServer, type RunningServer } from "../../src/hub/server.ts";
 import { initHub } from "../../src/sync/init.ts";
 import { FakeGitHub } from "../fakes/fake-github.ts";
+import { FakeClock } from "../fakes/clock.ts";
 import { idleStatus } from "./helpers.ts";
 
 const ROOT = join(import.meta.dir, "../..");
 let server: RunningServer, store: Store, tokens: Record<string, string>, dir: string;
 
 beforeAll(async () => {
-  store = new Store(":memory:");
-  await initHub({ store, gh: new FakeGitHub() });
+  const clock = new FakeClock("2026-11-19T12:00:00Z");
+  store = new Store(":memory:", { now: () => clock.now() });
+  const gh = new FakeGitHub({ clock });
+  // The hub imports its own login's issues: assign the whole seed to it so the store holds all 32.
+  for (const i of gh.allIssues()) gh.assignOnGitHub(i.number, [...new Set([...i.assignees, "Tiago-0liveira"])]);
+  await initHub({ store, gh, repo: gh.repo });
   const auth = new Auth(store);
   tokens = { tiago: auth.issue("tiago", "admin"), mbp: auth.issue("mbp", "write", "tiago"), viewer: auth.issue("viewer", "read") };
-  const sync = { status: () => idleStatus(), runNow: async () => ({ startedAt: "", finishedAt: "", pulled: 3, points: 2 }) };
+  const sync = { status: () => idleStatus(), runNow: async () => ({ startedAt: "", finishedAt: "", pulled: 3, gone: 0, expired: 0, points: 2 }) };
   server = startServer({ store, auth, events: new EventHub(), sync, options: new StoreOptions(store), port: 0 });
   dir = mkdtempSync(join(tmpdir(), "hgs-cli-"));
 });

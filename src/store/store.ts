@@ -1,12 +1,13 @@
 import { Database } from "bun:sqlite";
 import { migrate } from "./schema.ts";
 import type {
-  Claim, FieldMap, FieldName, GhComment, GhIssue, GhPr, HubComment, HubIssue, IssueId, Json, Link, Progress, Role, Step, TimelineEvent,
+  Claim, FieldMap, FieldName, GhComment, GhIssue, HubComment, HubIssue, IssueId, Json, Link, ListedIssue, Progress, Role, Step, TimelineEvent,
 } from "../shared/types.ts";
-import { ALL_FIELDS } from "../shared/types.ts";
+import { ALL_FIELDS, isFieldName } from "../shared/types.ts";
 import { DEFAULT_STEPS } from "../shared/agent-runs.ts";
 import { NotFoundError } from "../shared/errors.ts";
-import { canonLink, ghFieldMap, normalize, sameValue } from "../sync/fields.ts";
+import { canonLink, ghFieldMap, linkKey, normalize, sameValue } from "../sync/fields.ts";
+import { statusSince, type HeldRef } from "../sync/plan.ts";
 
 const j = (v: Json | undefined) => JSON.stringify(v ?? null);
 const p = (s: string | null): Json => (s == null ? null : (JSON.parse(s) as Json));
@@ -18,8 +19,8 @@ export interface CommentSyncResult { created: HubComment[]; updated: HubComment[
 interface IssueRow {
   id: string; node_id: string | null; number: number | null; repo: string | null; version: number; author: string;
   created_at: string; updated_at: string; status_changed_at: string | null; matched_at: string | null;
-  claim: string | null; prs: string; gone: string | null; gh_updated_at: string | null;
-  progress: string | null;
+  claim: string | null; gone: string | null; gh_updated_at: string | null;
+  progress: string | null; closed_at: string | null;
 }
 interface CommentRow {
   id: number; issue: string; gh_id: number | null; node_id: string | null; author: string;
@@ -68,13 +69,6 @@ export class Store {
   }
   resolveId(id: IssueId): IssueId | null { return this.row(id)?.id ?? null; }
   isGone(id: IssueId): string | null { return this.row(id)?.gone ?? null; }
-  /** The Project item timestamp last seen by an items scan; an unchanged one needs no details. */
-  seenAt(id: IssueId): string | null {
-    return (this.db.query("SELECT ts FROM seen WHERE issue = ?").get(this.row(id)?.id ?? id) as { ts: string } | null)?.ts ?? null;
-  }
-  setSeen(id: IssueId, ts: string) {
-    this.db.query("INSERT INTO seen (issue, ts) VALUES (?, ?) ON CONFLICT(issue) DO UPDATE SET ts = excluded.ts").run(this.mustRow(id).id, ts);
-  }
 
   getIssue(id: IssueId): HubIssue | null {
     const r = this.row(id);
@@ -86,13 +80,12 @@ export class Store {
     const q = f.q?.toLowerCase();
     const want = f.label === undefined ? [] : Array.isArray(f.label) ? f.label : [f.label];
     return rows.map((r) => this.build(r)).filter((i) => {
-      if (!this.visible(i)) return false;
       const fl = i.fields;
       const assignees = (fl.assignees as string[]) ?? [], labels = (fl.labels as string[]) ?? [];
       if (f.status && fl.Status !== f.status) return false;
       if (f.assignee === "none" ? assignees.length > 0 : f.assignee && !assignees.includes(f.assignee)) return false;
       if (want.includes("none") ? labels.length > 0 : !want.every((l) => labels.includes(l))) return false;
-      const worker = i.claim?.worker ?? (fl.Worker as string | null) ?? null;
+      const worker = i.claim?.worker ?? null;
       if (f.worker === "any" ? !worker : f.worker && worker !== f.worker) return false;
       if (q && !`${fl.title ?? ""}\n${fl.body ?? ""}`.toLowerCase().includes(q)) return false;
       return true;
@@ -104,17 +97,16 @@ export class Store {
   private fieldsOf(id: IssueId): FieldMap {
     const m: FieldMap = {};
     for (const f of ALL_FIELDS) m[f] = null;
-    for (const r of this.db.query("SELECT field, value FROM fields WHERE issue = ?").all(id) as { field: FieldName; value: string }[]) m[r.field] = p(r.value);
+    for (const r of this.db.query("SELECT field, value FROM fields WHERE issue = ?").all(id) as { field: string; value: string }[]) if (isFieldName(r.field)) m[r.field] = p(r.value);
     return m;
   }
   fields(id: IssueId): FieldMap { return this.fieldsOf(this.mustRow(id).id); }
 
   private build(r: IssueRow): HubIssue {
-    const item = this.db.query("SELECT item_id FROM items WHERE issue = ?").get(r.id) as { item_id: string | null } | null;
     return {
-      id: r.id, nodeId: r.node_id, number: r.number, itemId: item?.item_id ?? null, version: r.version,
+      id: r.id, nodeId: r.node_id, number: r.number, version: r.version,
       fields: this.fieldsOf(r.id), comments: this.commentsOf(r.id), links: r.node_id ? this.linksTouching(r.node_id) : [],
-      prs: JSON.parse(r.prs) as GhPr[], author: r.author, createdAt: r.created_at, updatedAt: r.updated_at,
+      author: r.author, createdAt: r.created_at, updatedAt: r.updated_at, closedAt: r.closed_at,
       statusChangedAt: r.status_changed_at, claim: r.claim ? (JSON.parse(r.claim) as Claim) : null,
       progress: r.progress ? (JSON.parse(r.progress) as Progress) : null,
       ...(r.gone ? { gone: r.gone } : {}),
@@ -123,58 +115,103 @@ export class Store {
 
   // ---------------------------------------------------------------- GitHub → store
 
-  /** Inserts or refreshes an issue from GitHub. New issues, and any issue with asBase, take GitHub's fields, links and comments. */
-  upsertFromGitHub(gh: GhIssue, opts: { asBase: boolean }): HubIssue {
+  /**
+   * One transaction: inserts or refreshes an issue from its details read and its search row (Status). GitHub wins
+   * every field, link and comment. `changed`: a field, the links, closedAt or gone moved (comments are in `comments`).
+   */
+  upsertFromGitHub(gh: GhIssue, row: ListedIssue): { issue: HubIssue; created: boolean; changed: boolean; comments: CommentSyncResult } {
     return this.tx(() => {
       const now = this.iso();
+      const m = ghFieldMap(gh, row.status);
+      const closedAt = gh.state === "CLOSED" ? (gh.closedAt ?? row.closedAt) : null;
       let r = this.db.query("SELECT * FROM issues WHERE node_id = ?").get(gh.nodeId) as IssueRow | null;
-      const isNew = !r;
+      const created = !r;
+      let changed = false;
       if (!r) {
         const id = String(gh.number);
-        this.db.query(`INSERT INTO issues (id, node_id, number, repo, author, created_at, updated_at, status_changed_at, matched_at, gh_updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, gh.nodeId, gh.number, gh.repo, gh.author, gh.createdAt, gh.updatedAt, gh.createdAt, now, gh.updatedAt);
+        const since = statusSince({ isNew: true, before: null, after: row.status, createdAt: gh.createdAt, closedAt, now });
+        this.db.query(`INSERT INTO issues (id, node_id, number, repo, author, created_at, updated_at, status_changed_at, matched_at, gh_updated_at, closed_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, gh.nodeId, gh.number, gh.repo, gh.author, gh.createdAt, gh.updatedAt, since, now, gh.updatedAt, closedAt);
         r = this.mustRow(id);
+        for (const f of ALL_FIELDS) this.putField(r.id, f, m[f] ?? null);
       } else {
-        this.db.query("UPDATE issues SET number = ?, repo = ?, author = ?, gh_updated_at = ?, gone = NULL WHERE id = ?")
-          .run(gh.number, gh.repo, gh.author, gh.updatedAt, r.id);
+        changed = this.applyFields(r.id, m);
+        if (r.closed_at !== closedAt) changed = true;
+        if (r.gone) { changed = true; this.addHistory(r.id, "gone", r.gone, null, null, "github"); }
+        this.db.query("UPDATE issues SET number = ?, repo = ?, author = ?, gh_updated_at = ?, closed_at = ?, gone = NULL WHERE id = ?")
+          .run(gh.number, gh.repo, gh.author, gh.updatedAt, closedAt, r.id);
       }
-      this.db.query("UPDATE issues SET prs = ? WHERE id = ?").run(JSON.stringify(gh.prs), r.id);
-      if (gh.itemId) this.setItem(r.id, gh.itemId, gh.itemArchived);
-      if (isNew || opts.asBase) {
-        const m = ghFieldMap(gh);
-        for (const f of ALL_FIELDS) { this.putField(r.id, f, m[f] ?? null); this.setBase(r.id, f, m[f] ?? null); }
-        const links = gh.links.map(canonLink);
+      const links = gh.links.map(canonLink);
+      if (linksSig(links) !== linksSig(this.linksTouching(gh.nodeId))) {
         this.putLinks(gh.nodeId, links);
-        this.syncComments(r.id, gh.comments, { complete: !gh.commentsEndCursor && gh.comments.length < 100 });
-        this.db.query("UPDATE issues SET matched_at = ?, updated_at = ? WHERE id = ?").run(now, gh.updatedAt, r.id);
+        if (!created) changed = true;
       }
-      return this.getIssue(r.id)!;
+      const comments = this.syncComments(r.id, gh.comments, { complete: !gh.commentsEndCursor && gh.comments.length < 100 });
+      if (changed) this.db.query("UPDATE issues SET version = version + 1, updated_at = ? WHERE id = ?").run(now, r.id);
+      return { issue: this.getIssue(r.id)!, created, changed: created || changed, comments };
     });
   }
 
-  setItem(id: IssueId, itemId: string | null, archived = false) {
-    this.db.query("INSERT INTO items (issue, item_id, archived) VALUES (?, ?, ?) ON CONFLICT(issue) DO UPDATE SET item_id = excluded.item_id, archived = excluded.archived")
-      .run(id, itemId, archived ? 1 : 0);
+  /** A search row for an issue the hub holds and didn't detail: Status, state and closedAt, and it is back (gone cleared). Null for an unknown node. */
+  applyListed(row: ListedIssue): { issue: HubIssue; changed: boolean } | null {
+    return this.tx(() => {
+      const r = this.db.query("SELECT * FROM issues WHERE node_id = ?").get(row.nodeId) as IssueRow | null;
+      if (!r) return null;
+      let changed = this.applyFields(r.id, { Status: row.status, state: row.state });
+      const closedAt = row.state === "CLOSED" ? row.closedAt : null;
+      if (r.closed_at !== closedAt) { changed = true; this.db.query("UPDATE issues SET closed_at = ? WHERE id = ?").run(closedAt, r.id); }
+      if (r.gone) { changed = true; this.addHistory(r.id, "gone", r.gone, null, null, "github"); this.db.query("UPDATE issues SET gone = NULL WHERE id = ?").run(r.id); }
+      if (changed) this.db.query("UPDATE issues SET version = version + 1, updated_at = ? WHERE id = ?").run(this.iso(), r.id);
+      return { issue: this.getIssue(r.id)!, changed };
+    });
+  }
+
+  /** Writes GitHub's values with github history; Status moves statusChangedAt. True when one changed. */
+  private applyFields(id: IssueId, fields: FieldMap): boolean {
+    const now = this.iso();
+    const cur = this.fieldsOf(id);
+    let changed = false;
+    for (const [k, v] of Object.entries(fields) as [FieldName, Json][]) {
+      const nv = normalize(k, v);
+      if (sameValue(k, cur[k], nv)) continue;
+      changed = true;
+      this.putField(id, k, nv);
+      this.addHistory(id, k, cur[k] ?? null, nv, null, "github");
+      if (k === "Status") {
+        const since = statusSince({ isNew: false, before: (cur.Status as string | null) ?? null, after: (nv as string | null), createdAt: "", closedAt: null, now });
+        if (since) this.db.query("UPDATE issues SET status_changed_at = ? WHERE id = ?").run(since, id);
+      }
+    }
+    return changed;
   }
 
   /** GitHub's values: they become the hub's value and bump the version when one changed. */
   applyPull(id: IssueId, fields: FieldMap): HubIssue {
     return this.tx(() => {
       const r = this.mustRow(id);
-      const now = this.iso();
-      const cur = this.fieldsOf(r.id);
-      let changed = false;
-      for (const [k, v] of Object.entries(fields) as [FieldName, Json][]) {
-        const nv = normalize(k, v);
-        this.setBase(r.id, k, nv);
-        if (sameValue(k, cur[k], nv)) continue;
-        changed = true;
-        this.putField(r.id, k, nv);
-        this.addHistory(r.id, k, cur[k] ?? null, nv, null, "github");
-        if (k === "Status") this.db.query("UPDATE issues SET status_changed_at = ? WHERE id = ?").run(now, r.id);
-      }
-      if (changed) this.db.query("UPDATE issues SET version = version + 1, updated_at = ? WHERE id = ?").run(now, r.id);
+      if (this.applyFields(r.id, fields)) this.db.query("UPDATE issues SET version = version + 1, updated_at = ? WHERE id = ?").run(this.iso(), r.id);
       return this.getIssue(r.id)!;
+    });
+  }
+
+  /** What the cycle rules (plan.ts) need about every held issue, by number. */
+  heldRefs(): HeldRef[] {
+    const rows = this.db.query(`SELECT i.id, i.node_id, i.claim, i.gone, i.gh_updated_at, i.closed_at, f.value AS state FROM issues i
+      LEFT JOIN fields f ON f.issue = i.id AND f.field = 'state' WHERE i.node_id IS NOT NULL ORDER BY i.number, i.id`).all() as
+      { id: string; node_id: string; claim: string | null; gone: string | null; gh_updated_at: string | null; closed_at: string | null; state: string | null }[];
+    return rows.map((r) => ({
+      id: r.id, nodeId: r.node_id, state: (p(r.state) === "CLOSED" ? "CLOSED" : "OPEN") as HeldRef["state"], closedAt: r.closed_at,
+      ghUpdatedAt: r.gh_updated_at, claimed: r.claim !== null, gone: r.gone !== null,
+    }));
+  }
+
+  /** Deletes an issue for good: its row, fields, comments, history and every link touching its node. */
+  purge(id: IssueId) {
+    this.tx(() => {
+      const r = this.mustRow(id);
+      for (const t of ["fields", "comments", "history", "base", "items", "seen"]) this.db.query(`DELETE FROM ${t} WHERE issue = ?`).run(r.id);
+      if (r.node_id) this.db.query("DELETE FROM links WHERE src = ? OR dst = ?").run(r.node_id, r.node_id);
+      this.db.query("DELETE FROM issues WHERE id = ?").run(r.id);
     });
   }
 
@@ -224,37 +261,6 @@ export class Store {
     const raw = this.meta.get("steps");
     return raw ? (JSON.parse(raw) as Step[]) : DEFAULT_STEPS;
   }
-  /**
-   * The assignee logins the hub reads, or null for the whole board. Meta "me" is the hub's own login; while that
-   * isn't known yet the scope is empty (nothing), never everything.
-   */
-  scope(): string[] | null {
-    const raw = this.meta.get("assignees");
-    if (!raw) return null;
-    if (raw === "me") { const me = this.meta.get("hubLogin"); return me ? [me] : []; }
-    return JSON.parse(raw) as string[];
-  }
-  /** Words for logs and the gone reason: "Tiago-0liveira", "a, b" or "the whole board". */
-  scopeLabel(): string { const sc = this.scope(); return sc ? sc.join(", ") || "nobody (hub login unknown)" : "the whole board"; }
-  /**
-   * Whether a listed issue earns a details read: assigned in the scope, assignees unknown (never miss one), or
-   * held and visible, so an unassign or the end of a claim still reaches the hub.
-   */
-  worthReading(nodeId: string, assignees: string[] | null): boolean {
-    if (assignees === null || this.inScope(assignees)) return true;
-    const held = this.findByNode(nodeId);
-    return !!held && this.visible(held);
-  }
-  inScope(assignees: string[]): boolean {
-    const sc = this.scope();
-    return sc === null || assignees.some((a) => sc.includes(a));
-  }
-  visible(i: HubIssue): boolean { return this.inScope((i.fields.assignees as string[]) ?? []) || i.claim != null; }
-  /** Out of scope means hidden, not gone: the presented copy says so, the stored column stays untouched. */
-  view(i: HubIssue): HubIssue {
-    return !this.visible(i) && !i.gone ? { ...i, gone: "not assigned to " + this.scopeLabel() } : i;
-  }
-
   claim(id: IssueId, c: Claim | null) {
     const r = this.mustRow(id);
     this.db.query("UPDATE issues SET claim = ? WHERE id = ?").run(c ? JSON.stringify(c) : null, r.id);
@@ -274,32 +280,32 @@ export class Store {
   // ---------------------------------------------------------------- links
 
   private linksTouching(node: string): Link[] {
-    return (this.db.query("SELECT kind, src, dst FROM links WHERE src = ? OR dst = ? ORDER BY kind, src, dst").all(node, node) as { kind: Link["kind"]; src: string; dst: string }[])
-      .map((r) => ({ kind: r.kind, from: r.src, to: r.dst }));
+    return (this.db.query("SELECT kind, src, dst, src_number, dst_number FROM links WHERE src = ? OR dst = ? ORDER BY kind, src, dst").all(node, node) as
+      { kind: Link["kind"]; src: string; dst: string; src_number: number | null; dst_number: number | null }[])
+      .map((r) => {
+        const l: Link = { kind: r.kind, from: r.src, to: r.dst };
+        if (r.src_number !== null) l.fromNumber = r.src_number;
+        if (r.dst_number !== null) l.toNumber = r.dst_number;
+        return l;
+      });
   }
 
   getLinks(id: IssueId): Link[] {
     const r = this.mustRow(id);
     return r.node_id ? this.linksTouching(r.node_id) : [];
   }
-  /** GitHub's link set for a node, as the last details read gave it. */
+  /** GitHub's link set for a node, as the last details read gave it: replaces every stored link touching it. */
   putLinks(node: string, links: Link[]) {
     this.db.query("DELETE FROM links WHERE src = ? OR dst = ?").run(node, node);
-    for (const l of links.map(canonLink)) this.db.query("INSERT OR IGNORE INTO links (kind, src, dst) VALUES (?, ?, ?)").run(l.kind, l.from, l.to);
+    for (const l of links.map(canonLink)) {
+      this.db.query("INSERT OR IGNORE INTO links (kind, src, dst, src_number, dst_number) VALUES (?, ?, ?, ?, ?)").run(l.kind, l.from, l.to, l.fromNumber ?? null, l.toNumber ?? null);
+    }
   }
 
-  // ---------------------------------------------------------------- base, history
+  // ---------------------------------------------------------------- fields, history
 
   private putField(id: IssueId, f: FieldName, v: Json) {
     this.db.query("INSERT INTO fields (issue, field, value) VALUES (?, ?, ?) ON CONFLICT(issue, field) DO UPDATE SET value = excluded.value").run(id, f, j(v));
-  }
-  base(id: IssueId, field: FieldName): Json {
-    const r = this.db.query("SELECT value FROM base WHERE issue = ? AND field = ?").get(this.row(id)?.id ?? id, field) as { value: string } | null;
-    return r ? p(r.value) : null;
-  }
-  setBase(id: IssueId, field: FieldName, value: Json) {
-    this.db.query("INSERT INTO base (issue, field, value) VALUES (?, ?, ?) ON CONFLICT(issue, field) DO UPDATE SET value = excluded.value")
-      .run(this.row(id)?.id ?? id, field, j(normalize(field, value)));
   }
 
   private addHistory(issue: IssueId, field: string, old: Json, nv: Json, user: string | null, source: "hub" | "github") {
@@ -317,7 +323,7 @@ export class Store {
     return this.history(r.id).map((h) => ({ at: h.at, by: h.source === "hub" ? h.user : null, source: h.source, field: h.field, from: h.old, to: h.new }));
   }
 
-  // ---------------------------------------------------------------- leaving the board
+  // ---------------------------------------------------------------- leaving the scope
 
   markGone(id: IssueId, reason: string) {
     this.tx(() => {
@@ -325,37 +331,6 @@ export class Store {
       this.db.query("UPDATE issues SET gone = ? WHERE id = ?").run(reason, r.id);
       this.addHistory(r.id, "gone", null, reason, null, "github");
     });
-  }
-
-  /** Live issues with at least one open PR that carries a node id (the ones the cycle re-reads). */
-  openPrs(): { issue: IssueId; prs: GhPr[] }[] {
-    const rows = this.db.query("SELECT id, prs FROM issues WHERE gone IS NULL").all() as { id: string; prs: string }[];
-    const out: { issue: IssueId; prs: GhPr[] }[] = [];
-    for (const r of rows) {
-      const prs = JSON.parse(r.prs) as GhPr[];
-      if (prs.some((x) => x.state === "OPEN" && x.id) && this.visible(this.build(this.mustRow(r.id)))) out.push({ issue: r.id, prs });
-    }
-    return out.sort((a, b) => byIdStr(a.issue, b.issue));
-  }
-  /** Node ids of live issues holding an open PR saved without a node id (before 23 Nov): the cycle details them once
-   *  so the PRs get their ids and the review and check fields; after that the open-PR refresh keeps them current. */
-  prsWithoutIds(): string[] {
-    const rows = this.db.query("SELECT id, node_id, prs FROM issues WHERE gone IS NULL AND node_id IS NOT NULL").all() as { id: string; node_id: string; prs: string }[];
-    const missed = new Set(this.prsWithoutIdsMissed());
-    return rows.filter((r) => !missed.has(r.node_id) && (JSON.parse(r.prs) as GhPr[]).some((x) => x.state === "OPEN" && !x.id)).sort((a, b) => byIdStr(a.id, b.id)).map((r) => r.node_id);
-  }
-  /** Asked for by prsWithoutIds but not returned by the details (transferred out, another repo): not asked for again. */
-  missedPrsWithoutIds(nodes: string[]) {
-    if (nodes.length) this.meta.set("prsWithoutIdsMissed", JSON.stringify([...new Set([...this.prsWithoutIdsMissed(), ...nodes])]));
-  }
-  private prsWithoutIdsMissed(): string[] { return JSON.parse(this.meta.get("prsWithoutIdsMissed") ?? "[]") as string[]; }
-  /** Stores an issue's PRs; true when the stored JSON changed. */
-  setPrs(id: IssueId, prs: GhPr[]): boolean {
-    const r = this.mustRow(id);
-    const next = JSON.stringify(prs);
-    if (r.prs === next) return false;
-    this.db.query("UPDATE issues SET prs = ? WHERE id = ?").run(next, r.id);
-    return true;
   }
 
   // ---------------------------------------------------------------- users (tokens)
@@ -387,4 +362,7 @@ function byId(a: HubIssue, b: HubIssue): number {
   const na = a.number ?? Number.MAX_SAFE_INTEGER, nb = b.number ?? Number.MAX_SAFE_INTEGER;
   return na - nb || a.id.localeCompare(b.id, undefined, { numeric: true });
 }
-function byIdStr(a: string, b: string): number { return a.localeCompare(b, undefined, { numeric: true }); }
+/** A link set's identity, numbers included, for telling whether a details read changed it. */
+function linksSig(ls: Link[]): string {
+  return ls.map((l) => `${linkKey(l)}#${l.fromNumber ?? ""}>${l.toNumber ?? ""}`).sort().join("|");
+}

@@ -21,7 +21,7 @@ describe.skipIf(!LIVE)("live acceptance (sandbox, read-only)", () => {
   const clock = { now: () => new Date(), sleep: (ms: number) => Bun.sleep(ms) };
   const logs: Record<string, unknown>[] = [];
   const cycle = async () => {
-    const r = await runCycle({ store, gh, events, clock, hubLogin, log: (l) => logs.push(l) });
+    const r = await runCycle({ store, gh, events, clock, hubLogin, repo: SANDBOX.repo, log: (l) => logs.push(l) });
     if (raw.pointsUsed() > MAX_POINTS) throw new Error(`point budget exceeded: ${raw.pointsUsed()}`);
     return r;
   };
@@ -43,16 +43,17 @@ describe.skipIf(!LIVE)("live acceptance (sandbox, read-only)", () => {
     store?.close();
   });
 
-  test("init counts: 32 issues / 14 comments / 27 links", async () => {
+  test("init imports the open assigned issues plus those closed in 30 days", async () => {
     const r = await initHub({ store, gh, repo: SANDBOX.repo });
-    expect(r).toEqual({ issues: 32, comments: 14, links: 27 });
+    expect(r.issues).toBeGreaterThan(0);
+    expect(store.listIssues()).toHaveLength(r.issues);
   }, 60_000);
 
   test("a quiet cycle ≤ 3 points", async () => {
     await cycle();
     const p0 = raw.pointsUsed();
     const r = await cycle();
-    expect(r.pulled).toBe(0);
+    expect(r).toMatchObject({ pulled: 0, gone: 0, expired: 0 });
     expect(raw.pointsUsed() - p0).toBeLessThanOrEqual(3);
   }, 60_000);
 });

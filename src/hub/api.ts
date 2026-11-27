@@ -11,12 +11,10 @@ export interface SyncControl {
   runNow(): Promise<CycleReport>;
 }
 export interface FieldOptions {
-  options(field: FieldName): string[] | null;
   assignable(): string[];
   fieldDefs(): ProjectFieldDef[];
   labels(): string[];
   labelInfo(): RepoLabel[];
-  milestones(): string[];
   repo(): string;
   project(): { title: string; number: number; url: string };
 }
@@ -32,7 +30,7 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 const ok = (body: unknown) => json(200, body);
 
 function publishIssue(d: ApiDeps, type: EventType, issue: HubIssue, by: string) {
-  d.events.publish(type, { issue: d.store.view(issue) as unknown as Json, by });
+  d.events.publish(type, { issue: issue as unknown as Json, by });
 }
 
 function mustIssue(d: ApiDeps, id: string): HubIssue {
@@ -45,7 +43,7 @@ const TABLE: Route[] = [
   { method: "GET", path: "/meta", role: "read", handler: (d, c) => ok({
     me: { ...c.me, needsYou: [] }, repo: d.options.repo(), project: d.options.project(),
     fields: d.options.fieldDefs().map((f) => ({ name: f.name, dataType: f.dataType, options: f.options.map((o) => ({ name: o.name, color: o.color })) })),
-    assignable: d.options.assignable(), labels: d.options.labels(), milestones: d.options.milestones(),
+    assignable: d.options.assignable(), labels: d.options.labels(),
     labelColors: Object.fromEntries(d.options.labelInfo().map((l) => [l.name, l.color])),
     steps: d.store.steps(),
   }) },
@@ -58,7 +56,7 @@ const TABLE: Route[] = [
   } },
   { method: "GET", path: "/issues/:id", role: "read", handler: (d, c) => {
     const i = mustIssue(d, c.params.id!);
-    return ok({ ...d.store.view(i), timeline: d.store.timeline(i.id) });
+    return ok({ ...i, timeline: d.store.timeline(i.id) });
   } },
   { method: "POST", path: "/issues/:id/start", role: "write", handler: (d, c) => {
     const cur = mustIssue(d, c.params.id!);

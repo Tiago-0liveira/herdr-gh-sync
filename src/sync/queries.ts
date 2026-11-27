@@ -2,46 +2,21 @@
 // recorded fixtures are keyed by (test/fixtures/github/<OperationName>.json).
 
 const RATE = "rateLimit { cost remaining limit resetAt }";
-/** On the two list reads, so the hub can skip the details of issues outside its assignee scope (GitHub allows 10). */
-const ASSIGNEES = "assignees(first: 20) { nodes { login } }";
-
-/** What the hub reads per linked PR: state, draft, review and checks (checked against GitHub on 23 Nov). */
-export const PR_FIELDS = `id number url title author { login } state isDraft reviewDecision headRefName headRefOid
-    reviews(last: 30) { nodes { state submittedAt author { login } commit { oid } } }
-    commits(last: 1) { nodes { commit { oid committedDate statusCheckRollup { contexts(first: 50) { totalCount nodes { __typename ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } } } }`;
-
+/** The details read: the issue, its comments (pages past 100 via MoreComments) and its native links, read-only.
+ *  Each link end carries its number so an end outside the hub's scope can render as #n. Status comes from Assigned. */
 export const ISSUE_FRAGMENT = `
 fragment HubIssue on Issue {
-  id number title body state stateReason(enableDuplicate: true) createdAt updatedAt
+  id number title body state stateReason(enableDuplicate: true) createdAt updatedAt closedAt
   repository { nameWithOwner }
   author { login }
-  duplicateOf { id }
   labels(first: 50) { nodes { name } }
   assignees(first: 20) { nodes { login } }
-  milestone { title }
-  issueType { name }
-  parent { id }
-  subIssues(first: 50) { nodes { id } }
-  blockedBy(first: 50) { nodes { id } }
-  blocking(first: 50) { nodes { id } }
-  relatesTo(first: 50) { nodes { id } }
-  closedByPullRequestsReferences(first: 10, includeClosedPrs: true) { nodes { ${PR_FIELDS} } }
+  parent { id number }
+  subIssues(first: 50) { nodes { id number } }
+  blockedBy(first: 50) { nodes { id number } }
+  blocking(first: 50) { nodes { id number } }
+  relatesTo(first: 50) { nodes { id number } }
   comments(first: 100) { pageInfo { hasNextPage endCursor } nodes { databaseId id author { login } body createdAt updatedAt } }
-  projectItems(first: 10, includeArchived: true) {
-    nodes {
-      id isArchived project { id }
-      fieldValues(first: 30) {
-        nodes {
-          __typename
-          ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2FieldCommon { name } } }
-          ... on ProjectV2ItemFieldTextValue { text field { ... on ProjectV2FieldCommon { name } } }
-          ... on ProjectV2ItemFieldNumberValue { number field { ... on ProjectV2FieldCommon { name } } }
-          ... on ProjectV2ItemFieldDateValue { date field { ... on ProjectV2FieldCommon { name } } }
-          ... on ProjectV2ItemFieldIterationValue { title field { ... on ProjectV2FieldCommon { name } } }
-        }
-      }
-    }
-  }
 }`;
 
 export const Q = {
@@ -58,18 +33,10 @@ export const Q = {
   RepoMeta: `query RepoMeta($owner: String!, $name: String!, $project: ID!) { ${RATE}
   repository(owner: $owner, name: $name) {
     labels(first: 100) { nodes { id name color description } }
-    milestones(first: 50, states: [OPEN, CLOSED]) { nodes { id title } }
   }
   node(id: $project) { ... on ProjectV2 { title number url } } }`,
   AssignableUsers: `query AssignableUsers($owner: String!, $name: String!) { ${RATE}
   repository(owner: $owner, name: $name) { assignableUsers(first: 100) { nodes { id login } } } }`,
-  Items: `query Items($project: ID!, $query: String, $after: String) { ${RATE}
-  node(id: $project) { ... on ProjectV2 {
-    items(first: 100, after: $after, query: $query) { pageInfo { hasNextPage endCursor }
-      nodes { id updatedAt isArchived content { __typename ... on Issue { id updatedAt ${ASSIGNEES} } } } } } } }`,
-  Search: `query Search($query: String!, $after: String) { ${RATE}
-  search(type: ISSUE, first: 50, after: $after, query: $query) { pageInfo { hasNextPage endCursor }
-    nodes { ... on Issue { id number updatedAt ${ASSIGNEES} } } } }`,
   /** The hub's whole list: one search for open (or recently closed) issues assigned to the hub user, with the Project Status. */
   Assigned: `query Assigned($query: String!, $after: String) { ${RATE}
   search(type: ISSUE, first: 100, after: $after, query: $query) { pageInfo { hasNextPage endCursor }
@@ -78,7 +45,6 @@ export const Q = {
         fieldValueByName(name: "Status") { ... on ProjectV2ItemFieldSingleSelectValue { name } } } } } } } }`,
   Details: `query Details($ids: [ID!]!) { ${RATE} nodes(ids: $ids) { ... on Issue { ...HubIssue } } }
 ${ISSUE_FRAGMENT}`,
-  PullStatus: `query PullStatus($ids: [ID!]!) { ${RATE} nodes(ids: $ids) { ... on PullRequest { ${PR_FIELDS} } } }`,
   MoreComments: `query MoreComments($id: ID!, $after: String) { ${RATE}
   node(id: $id) { ... on Issue { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
     nodes { databaseId id author { login } body createdAt updatedAt } } } } }`,

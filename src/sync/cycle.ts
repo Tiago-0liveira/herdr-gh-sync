@@ -1,30 +1,34 @@
 import type { Store } from "../store/store.ts";
 import type { EventHub } from "../hub/events.ts";
 import type { GitHubClient } from "./github.ts";
-import { itemsQuery, searchSince } from "./github.ts";
-import type { CycleReport, FieldName, GhIssue, Json, Link, SyncStatus } from "../shared/types.ts";
+import type { CycleReport, EventType, GhIssue, HubIssue, Json, ListedIssue, ProjectFieldDef, SyncStatus } from "../shared/types.ts";
 import { GitHubError } from "../shared/errors.ts";
-import { canonLink, ghFieldMap, linkKey } from "./fields.ts";
-import { labelsStale, noteUnlistedLabels, saveRepoMeta } from "./init.ts";
+import { ARCHIVE_DAYS, assignedQuery, closedSince, detailsWanted, expired, leavers, optionsStale } from "./plan.ts";
+import { detailsOf, labelsStale, noteUnlistedLabels, saveRepoMeta, searchAll } from "./init.ts";
 
 /** How many cycles GET /sync keeps in `recent`. */
 export const RECENT_CYCLES = 12;
+export const BUDGET_FLOOR = 0.1;
+export const LEFT_SCOPE = "left the scope";
+export const AGED_OUT = `older than ${ARCHIVE_DAYS} days`;
+const DAY_MS = 86_400_000;
 
 export interface Clock { now(): Date; sleep(ms: number): Promise<void> }
 export interface CycleDeps {
-  store: Store; gh: GitHubClient; events: EventHub; clock: Clock; hubLogin: string;
+  store: Store; gh: GitHubClient; events: EventHub; clock: Clock; hubLogin: string; repo: string;
   log?: (line: Record<string, unknown>) => void;
 }
 
-export const BUDGET_FLOOR = 0.1;
-
-/** One sync cycle, reads only: budget → pull → apply → broadcast. GitHub's value wins every field. */
+/**
+ * One sync cycle, reads only: budget → the two assigned searches → (options) → details of what moved → apply →
+ * leavers → expired → broadcast. GitHub wins every field. A transient error before the apply pauses with nothing applied.
+ */
 export async function runCycle(deps: CycleDeps): Promise<CycleReport> {
   const { store, gh, clock } = deps;
   const log = deps.log ?? ((l) => console.log(JSON.stringify(l)));
   const startedAt = clock.now().toISOString();
   const points0 = gh.pointsUsed();
-  const report: CycleReport = { startedAt, finishedAt: startedAt, pulled: 0, points: 0 };
+  const report: CycleReport = { startedAt, finishedAt: startedAt, pulled: 0, gone: 0, expired: 0, points: 0 };
   const finish = () => {
     report.finishedAt = clock.now().toISOString();
     report.points = gh.pointsUsed() - points0;
@@ -42,10 +46,7 @@ export async function runCycle(deps: CycleDeps): Promise<CycleReport> {
     log({ level: "warn", msg: "sync paused", reason, error });
     return finish();
   };
-  const publish = (type: "issue.updated" | "issue.created" | "comment.created" | "comment.updated" | "comment.deleted", id: string, by: string | null = null) => {
-    const issue = store.getIssue(id);
-    if (issue) deps.events.publish(type, { issue: store.view(issue) as unknown as Json, by });
-  };
+  const publish = (type: EventType, issue: HubIssue) => deps.events.publish(type, { issue: issue as unknown as Json, by: null });
 
   // 1. Budget
   try {
@@ -57,132 +58,83 @@ export async function runCycle(deps: CycleDeps): Promise<CycleReport> {
     throw e;
   }
 
-  // 2–4. Pull: items scan, search, details of the union; each snapshot is applied as it is
-  const read = new Set<string>(); // hub ids of every issue whose details came back, new ones included
+  // 2–5. Read everything before applying anything
+  let open: ListedIssue[], closed: ListedIssue[], snaps: GhIssue[];
   try {
-    const lastItems = store.meta.get("lastItemsPull");
-    const lastSearch = store.meta.get("lastSearchPull");
-    const want = new Set<string>();
-    const seen = new Map<string, string>(); // node → item timestamp
-    let after: string | null = null;
-    do {
-      const page = await gh.listItems({ query: lastItems ? itemsQuery(lastItems) : undefined, after });
-      for (const it of page.items) {
-        const known = store.findByNode(it.issueNodeId);
-        if (known && store.seenAt(known.id) === it.updatedAt && !store.isGone(known.id)) continue;
-        if (!store.worthReading(it.issueNodeId, it.assignees)) continue; // someone else's: no details read
-        want.add(it.issueNodeId);
-        seen.set(it.issueNodeId, it.updatedAt);
-      }
-      after = page.endCursor;
-    } while (after);
-    // Open PRs saved before they carried a node id are never in the refresh: detail their issues once (converges).
-    const noIds = store.prsWithoutIds();
-    for (const n of noIds) want.add(n);
-    if (lastSearch) {
-      let sAfter: string | null = null;
-      do {
-        const page = await gh.searchIssues(searchSince(lastSearch), sAfter);
-        for (const h of page.items) if (store.worthReading(h.nodeId, h.assignees)) want.add(h.nodeId);
-        sAfter = page.endCursor;
-      } while (sAfter);
+    open = await searchAll(gh, assignedQuery(deps.repo, deps.hubLogin, { state: "open" }));
+    closed = await searchAll(gh, assignedQuery(deps.repo, deps.hubLogin, { state: "closed", since: closedSince(store.meta.get("lastCycleAt"), clock.now()) }));
+    const held = new Map(store.heldRefs().map((h) => [h.nodeId, h]));
+    // After a long outage the closed search reaches past Archive's window: those issues would only be purged again.
+    const cutoff = clock.now().getTime() - ARCHIVE_DAYS * DAY_MS;
+    closed = closed.filter((r) => held.has(r.nodeId) || r.closedAt === null || Date.parse(r.closedAt) >= cutoff);
+    const listed = [...new Map([...open, ...closed].map((r) => [r.nodeId, r])).values()];
+    const defs = JSON.parse(store.meta.get("fieldDefs") ?? "[]") as ProjectFieldDef[];
+    const options = defs.find((f) => f.name === "Status")?.options.map((o) => o.name) ?? [];
+    if (optionsStale(listed.map((r) => r.status), options)) {
+      store.meta.set("fieldDefs", JSON.stringify(await gh.projectFields()));
+      log({ msg: "status options re-read" });
     }
-    const snaps = want.size ? await gh.issueDetails([...want]) : [];
-    const back = new Set(snaps.map((s) => s.nodeId));
-    store.missedPrsWithoutIds(noIds.filter((n) => !back.has(n)));
-    for (const s of snaps) {
-      while (s.commentsEndCursor) {
-        const more = await gh.moreComments(s.nodeId, s.commentsEndCursor);
-        s.comments.push(...more.comments);
-        s.commentsEndCursor = more.endCursor;
-      }
-      const id = pullOne(deps, s, publish, log, report);
-      const known = id ?? store.findByNode(s.nodeId)?.id;
-      if (known) read.add(known);
-      if (id) {
-        const ts = seen.get(s.nodeId);
-        if (ts) store.setSeen(id, ts);
-      }
-    }
+    snaps = await detailsOf(gh, detailsWanted(listed, held));
     if (labelsStale(store, snaps)) { saveRepoMeta(store, await gh.repoMeta()); noteUnlistedLabels(store, snaps); }
-    try { await refreshOpenPrs(deps, read, publish, log, report); } catch (e) {
-      // A permanent answer about the refresh (an odd node, a schema change) must not stop the sync; transient ones pause.
-      if (!(e instanceof GitHubError) || !e.permanent) throw e;
-      log({ level: "error", msg: "pr refresh failed", error: e.message, permanent: true });
-    }
-    store.meta.set("lastItemsPull", startedAt);
-    store.meta.set("lastSearchPull", startedAt);
+    open = listed.filter((r) => r.state === "OPEN");
+    closed = listed.filter((r) => r.state === "CLOSED");
   } catch (e) {
     if (e instanceof GitHubError && !e.permanent) return pause("unreachable", e.message);
     throw e;
   }
+
+  // 6. Apply each listed row: a details read is upserted (its links replace the stored set), the rest take the row.
+  const byNode = new Map(snaps.map((s) => [s.nodeId, s]));
+  for (const row of [...open, ...closed]) {
+    const s = byNode.get(row.nodeId);
+    if (s) {
+      const before = store.findByNode(s.nodeId);
+      const r = store.upsertFromGitHub(s, row);
+      const id = r.issue.id;
+      if (r.created) {
+        log({ dir: "pull", issue: id, field: "create" });
+        publish("issue.created", r.issue);
+      } else if (r.changed) {
+        for (const f of Object.keys(r.issue.fields) as (keyof HubIssue["fields"])[]) {
+          if (JSON.stringify(before?.fields[f] ?? null) !== JSON.stringify(r.issue.fields[f] ?? null)) log({ dir: "pull", issue: id, field: f, value: r.issue.fields[f] ?? null });
+        }
+        if (JSON.stringify(before?.links ?? []) !== JSON.stringify(r.issue.links)) log({ dir: "pull", issue: id, field: "links" });
+        publish("issue.updated", r.issue);
+      }
+      for (const [type, list] of [["comment.created", r.comments.created], ["comment.updated", r.comments.updated], ["comment.deleted", r.comments.deleted]] as const) {
+        for (const c of list) { log({ dir: "pull", issue: id, field: "comment", comment: c.id, op: type.slice(8) }); publish(type, r.issue); }
+      }
+      if (r.created || r.changed || r.comments.created.length || r.comments.updated.length || r.comments.deleted.length) report.pulled++;
+    } else {
+      const r = store.applyListed(row);
+      if (r?.changed) {
+        log({ dir: "pull", issue: r.issue.id, field: "listed", status: r.issue.fields.Status ?? null, state: r.issue.fields.state ?? null });
+        publish("issue.updated", r.issue);
+        report.pulled++;
+      }
+    }
+  }
+
+  // 7. Open issues that dropped out of both searches leave the scope, unless claimed.
+  const openNodes = new Set(open.map((r) => r.nodeId)), closedNodes = new Set(closed.map((r) => r.nodeId));
+  for (const id of leavers(store.heldRefs(), openNodes, closedNodes)) {
+    store.markGone(id, LEFT_SCOPE);
+    log({ dir: "pull", issue: id, field: "gone", reason: LEFT_SCOPE });
+    publish("issue.updated", store.getIssue(id)!);
+    report.gone++;
+  }
+
+  // 8. Closed issues past Archive's window: a last event, then they leave the store.
+  for (const id of expired(store.heldRefs(), clock.now())) {
+    publish("issue.updated", { ...store.getIssue(id)!, gone: AGED_OUT });
+    store.purge(id);
+    log({ dir: "pull", issue: id, field: "purge", reason: AGED_OUT });
+    report.expired++;
+  }
+
+  // 9. Marks
+  store.meta.set("lastCycleAt", startedAt);
   store.meta.set("pausedSince", null);
   store.meta.set("pausedReason", null);
   return finish();
 }
-
-// ---------------------------------------------------------------------------- pull
-
-/** Applies one snapshot to the store: GitHub wins every field, link and comment. Returns the hub id, or null when the issue is new or not ours. */
-export function pullOne(deps: Pick<CycleDeps, "store">, s: GhIssue, publish: (t: any, id: string, by?: string | null) => void, log: (l: Record<string, unknown>) => void, report: CycleReport): string | null {
-  const { store } = deps;
-  const hub = store.findByNode(s.nodeId);
-  if (!hub) {
-    if (!s.itemId) return null; // not on the board
-    if (!store.inScope(s.assignees)) return null; // assigned to someone outside the scope
-    const created = store.upsertFromGitHub(s, { asBase: true });
-    report.pulled++;
-    log({ dir: "pull", issue: created.id, field: "create" });
-    publish("issue.created", created.id);
-    return null;
-  }
-  const id = hub.id;
-  const prsBefore = JSON.stringify(hub.prs);
-  store.upsertFromGitHub(s, { asBase: false });
-  // A PR's state, review or checks can change with nothing else on the issue: that alone is worth an update.
-  let changed = JSON.stringify(s.prs) !== prsBefore;
-  if (changed) log({ dir: "pull", issue: id, field: "prs" });
-  const before = hub.fields;
-  const after = store.applyPull(id, ghFieldMap(s)).fields;
-  for (const f of Object.keys(after) as FieldName[]) {
-    if (JSON.stringify(before[f] ?? null) === JSON.stringify(after[f] ?? null)) continue;
-    log({ dir: "pull", issue: id, field: f, value: after[f] ?? null });
-    changed = true;
-  }
-  const cs = store.syncComments(id, s.comments, { complete: s.comments.length < 100 && !s.commentsEndCursor });
-  for (const c of cs.created) { log({ dir: "pull", issue: id, field: "comment", comment: c.id }); publish("comment.created", id); }
-  for (const c of cs.updated) { log({ dir: "pull", issue: id, field: "comment", comment: c.id, op: "edit" }); publish("comment.updated", id); }
-  for (const c of cs.deleted) { log({ dir: "pull", issue: id, field: "comment", comment: c.id, op: "delete" }); publish("comment.deleted", id); }
-  if (cs.created.length || cs.updated.length || cs.deleted.length) changed = true;
-  // Links: GitHub's set, as this read gave it.
-  const G = s.links.map(canonLink);
-  if (keys(G) !== keys(store.getLinks(id))) {
-    store.putLinks(s.nodeId, G);
-    changed = true;
-    log({ dir: "pull", issue: id, field: "links" });
-  }
-  if (changed) { report.pulled++; publish("issue.updated", id); }
-  return id;
-}
-
-/**
- * Reviews and checks change without touching the issue, so the incremental pull misses them: re-read every
- * open linked PR of the issues this cycle did not read details of, in one batched call, and publish only on a change.
- */
-async function refreshOpenPrs(deps: Pick<CycleDeps, "store" | "gh">, read: ReadonlySet<string>, publish: (t: "issue.updated", id: string) => void, log: (l: Record<string, unknown>) => void, report: CycleReport) {
-  const { store, gh } = deps;
-  const open = store.openPrs().filter((o) => !read.has(o.issue));
-  const ids = [...new Set(open.flatMap((o) => o.prs.filter((p) => p.state === "OPEN" && p.id).map((p) => p.id!)))];
-  if (!ids.length) return;
-  const fresh = new Map((await gh.pullStatus(ids)).filter((p) => p.id).map((p) => [p.id!, p]));
-  for (const o of open) {
-    const next = o.prs.map((p) => (p.id && fresh.has(p.id) ? fresh.get(p.id)! : p));
-    if (store.setPrs(o.issue, next)) {
-      log({ dir: "pull", issue: o.issue, field: "prs" });
-      report.pulled++;
-      publish("issue.updated", o.issue);
-    }
-  }
-}
-
-function keys(ls: Link[]) { return ls.map(canonLink).map(linkKey).sort().join("|"); }

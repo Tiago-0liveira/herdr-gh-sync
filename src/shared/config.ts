@@ -7,9 +7,10 @@ import type { LaunchConfig, Reviewer } from "./agent-runs.ts";
 import { ScopeError, ValidationError } from "./errors.ts";
 
 export interface ClientConfig { hubUrl?: string; token?: string; launch?: LaunchConfig; reviewers?: Reviewer[]; reviewPrompt?: string }
-export interface HubConfig { repo: string; repoId: string; projectId: string; port: number; dbPath: string; intervalMs: number; assignees: AssigneeScope; steps: Step[] | null }
-/** Whose issues the hub reads: "me" (the hub's own GitHub login, the default), named logins, or "all" (the whole board). */
-export type AssigneeScope = "me" | "all" | string[];
+/** ignoredKeys: keys hub.json still carries that the hub no longer reads (main.ts logs them). */
+export interface HubConfig { repo: string; repoId: string; projectId: string; port: number; dbPath: string; intervalMs: number; steps: Step[] | null; ignoredKeys: string[] }
+/** Keys an older hub.json may carry: accepted, ignored and logged. `assignees`: the hub reads its own login's issues. */
+const IGNORED_KEYS = ["assignees"];
 
 export const DEFAULT_PORT = 7417;
 export const DEFAULT_INTERVAL_MS = 300_000;
@@ -51,14 +52,6 @@ export function saveClientConfig(path: string, patch: ClientConfig): ClientConfi
 
 const STEP_ID = /^[a-z][a-z0-9-]{0,20}$/;
 
-function parseAssignees(v: unknown): AssigneeScope {
-  if (v === undefined) return "me";
-  if (v === "all") return "all";
-  if (Array.isArray(v) && !v.length) throw new ValidationError('hub.json assignees: an empty list is no longer allowed; use "all" for the whole board', { field: "assignees" });
-  if (!Array.isArray(v) || !v.every((x) => typeof x === "string" && x !== "")) throw new ValidationError('hub.json assignees must be a list of GitHub logins or "all"', { field: "assignees" });
-  return v as string[];
-}
-
 function parseSteps(v: unknown): Step[] | null {
   if (v === undefined) return null;
   if (!Array.isArray(v) || !v.length) throw new ValidationError("hub.json steps must be a non-empty list of { id, label }", { field: "steps" });
@@ -82,6 +75,6 @@ export function loadHubConfig(path: string, home: string): HubConfig {
     port: raw.port ?? DEFAULT_PORT,
     dbPath: raw.dbPath ?? join(home, ".local", "share", "herdr-gh-sync", "hub.sqlite"),
     intervalMs: raw.intervalMs ?? DEFAULT_INTERVAL_MS,
-    assignees: parseAssignees(raw.assignees), steps: parseSteps(raw.steps),
+    steps: parseSteps(raw.steps), ignoredKeys: IGNORED_KEYS.filter((k) => k in raw),
   };
 }

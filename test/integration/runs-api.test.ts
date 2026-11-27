@@ -71,5 +71,5 @@ test("a cycle after hgs step keeps the progress and makes only read calls", asyn
   c.store.setProgress(id, { step: "verify", label: "Verify", index: 8, total: 11, round: 1, at: "2026-11-19T12:00:00Z", by: "mbp/lead" }, "mbp");
   await c.run();
   expect(c.store.getIssue(id)!.progress).toMatchObject({ step: "verify", index: 8 });
-  for (const call of c.fake.calls) expect(["rateLimit", "listItems", "searchIssues", "issueDetails", "pullStatus", "moreComments", "repoMeta", "projectFields"]).toContain(call.op);
+  for (const call of c.fake.calls) expect(["rateLimit", "searchAssigned", "issueDetails", "moreComments", "repoMeta", "projectFields"]).toContain(call.op);
 });

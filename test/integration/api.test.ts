@@ -86,7 +86,8 @@ test("GET /meta returns Status options in board order with their GitHub colors, 
   expect(status.options).toEqual([{ name: "Backlog", color: "GREEN" }, { name: "Ready", color: "BLUE" }, { name: "In progress", color: "YELLOW" }, { name: "In review", color: "PURPLE" }, { name: "Done", color: "ORANGE" }]);
   expect(r.body.assignable).toEqual(["Tiago-0liveira"]);
   expect(r.body.labels).toEqual(["bug", "chore", "enhancement"]);
-  expect(r.body.milestones).toEqual(["v0.1", "v0.2"]);
+  expect(r.body).not.toHaveProperty("milestones");
+  expect(r.body.steps.map((s: any) => s.id)).toContain("verify");
 });
 test("GET /sync shape", async () => {
   const h = makeHub();

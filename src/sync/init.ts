@@ -1,19 +1,12 @@
 import type { Store } from "../store/store.ts";
 import type { GitHubClient } from "./github.ts";
-import type { GhIssue, RepoLabel } from "../shared/types.ts";
+import type { GhIssue, ListedIssue, RepoLabel } from "../shared/types.ts";
 import type { RepoMeta } from "./github.ts";
-import { linkKey } from "./fields.ts";
+import { assignedQuery, closedSince } from "./plan.ts";
 
-/** Saves the board's fields, users, labels, milestones and Project name. Reads only. */
-export async function refreshBoardMeta(store: Store, gh: GitHubClient): Promise<void> {
-  store.meta.set("fieldDefs", JSON.stringify(await gh.projectFields()));
-  store.meta.set("assignable", JSON.stringify(await gh.assignableUsers()));
-  saveRepoMeta(store, await gh.repoMeta());
-}
-
+/** Saves the repo's labels and the Project's name. */
 export function saveRepoMeta(store: Store, meta: RepoMeta) {
   store.meta.set("labels", JSON.stringify(meta.labels));
-  store.meta.set("milestones", JSON.stringify(meta.milestones));
   store.meta.set("project", JSON.stringify(meta.project));
 }
 
@@ -42,23 +35,21 @@ export function noteUnlistedLabels(store: Store, snaps: GhIssue[]) {
 }
 const unlistedLabels = (store: Store): string[] => JSON.parse(store.meta.get("labelsUnlisted") ?? "[]");
 
-/**
- * Reads every Project item page, then details (pages of 10) and comments past 100 of the items `want` accepts
- * (default: all). `seen` holds every item on the board, read or not. Writes nothing to GitHub.
- */
-export async function readAll(gh: GitHubClient, want: (nodeId: string, assignees: string[] | null) => boolean = () => true): Promise<{ snaps: GhIssue[]; seen: Map<string, string> }> {
-  const seen = new Map<string, string>();
-  const read: string[] = [];
+/** Every page of one assigned-issues search. */
+export async function searchAll(gh: GitHubClient, query: string): Promise<ListedIssue[]> {
+  const out: ListedIssue[] = [];
   let after: string | null = null;
   do {
-    const page = await gh.listItems({ after });
-    for (const it of page.items) {
-      seen.set(it.issueNodeId, it.updatedAt);
-      if (want(it.issueNodeId, it.assignees)) read.push(it.issueNodeId);
-    }
+    const page = await gh.searchAssigned(query, after);
+    out.push(...page.items);
     after = page.endCursor;
   } while (after);
-  const snaps = read.length ? await gh.issueDetails(read) : [];
+  return out;
+}
+
+/** Details of `nodeIds` (batched by the client), each with every comment page. */
+export async function detailsOf(gh: GitHubClient, nodeIds: string[]): Promise<GhIssue[]> {
+  const snaps = nodeIds.length ? await gh.issueDetails(nodeIds) : [];
   for (const s of snaps) {
     while (s.commentsEndCursor) {
       const more = await gh.moreComments(s.nodeId, s.commentsEndCursor);
@@ -66,30 +57,33 @@ export async function readAll(gh: GitHubClient, want: (nodeId: string, assignees
       s.commentsEndCursor = more.endCursor;
     }
   }
-  return { snaps, seen };
+  return snaps;
 }
 
-export async function initHub(deps: { store: Store; gh: GitHubClient; repo?: string }) {
-  const { store, gh } = deps;
+/**
+ * The first import, reads only: the board metadata, then every open issue assigned to the hub's login plus those
+ * closed in the last ARCHIVE_DAYS, each read in full. Issues met already in Done enter Done at their closedAt.
+ */
+export async function initHub(deps: { store: Store; gh: GitHubClient; repo: string }): Promise<{ issues: number; comments: number }> {
+  const { store, gh, repo } = deps;
   const startedAt = store.now().toISOString();
-  store.meta.set("hubLogin", await gh.viewerLogin());
-  await refreshBoardMeta(store, gh);
-  const { snaps, seen } = await readAll(gh, (n, a) => store.worthReading(n, a));
-  const links = new Set<string>();
-  let comments = 0, imported = 0;
+  const login = await gh.viewerLogin();
+  store.meta.set("hubLogin", login);
+  store.meta.set("fieldDefs", JSON.stringify(await gh.projectFields()));
+  store.meta.set("assignable", JSON.stringify(await gh.assignableUsers()));
+  saveRepoMeta(store, await gh.repoMeta());
+  const open = await searchAll(gh, assignedQuery(repo, login, { state: "open" }));
+  const closed = await searchAll(gh, assignedQuery(repo, login, { state: "closed", since: closedSince(null, store.now()) }));
+  const rows = new Map([...open, ...closed].map((r) => [r.nodeId, r]));
+  const snaps = await detailsOf(gh, [...rows.keys()]);
+  let comments = 0;
   store.tx(() => {
     for (const s of snaps) {
-      if (!store.inScope(s.assignees)) continue;
-      imported++;
-      if (!store.meta.get("repo")) store.meta.set("repo", deps.repo ?? s.repo);
-      const i = store.upsertFromGitHub(s, { asBase: true });
-      store.setSeen(i.id, seen.get(s.nodeId)!);
+      store.upsertFromGitHub(s, rows.get(s.nodeId)!);
       comments += s.comments.length;
-      for (const l of s.links) links.add(linkKey(l));
     }
-    if (deps.repo) store.meta.set("repo", deps.repo);
-    store.meta.set("lastItemsPull", startedAt);
-    store.meta.set("lastSearchPull", startedAt);
+    store.meta.set("repo", repo);
+    store.meta.set("lastCycleAt", startedAt);
   });
-  return { issues: imported, comments, links: links.size };
+  return { issues: snaps.length, comments };
 }

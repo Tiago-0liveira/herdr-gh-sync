@@ -5,9 +5,7 @@ test("body CRLF becomes LF", () => expect(normalize("body", "a\r\nb\r\n")).toBe(
 test("title CRLF becomes LF", () => expect(normalize("title", "x\r\ny")).toBe("x\ny"));
 test("labels compare as sorted sets", () => expect(sameValue("labels", ["b", "a"], ["a", "b"])).toBe(true));
 test("assignees compare as sorted sets", () => expect(sameValue("assignees", ["z", "y"], ["y", "z"])).toBe(true));
-test("empty string and null are the same for text project fields", () => expect(sameValue("Worker", "", null)).toBe(true));
-test("Estimate compares numerically", () => expect(sameValue("Estimate", 2, 2.0)).toBe(true));
-test("Estimate given as a numeric string equals the number", () => expect(sameValue("Estimate", "2", 2)).toBe(true));
+test("empty string and null are the same for Status", () => expect(sameValue("Status", "", null)).toBe(true));
 test("different Status values differ", () => expect(sameValue("Status", "Ready", "Done")).toBe(false));
 test("undefined-like empty labels equal null", () => expect(sameValue("labels", [], null)).toBe(true));
 
@@ -15,6 +13,10 @@ test("undefined-like empty labels equal null", () => expect(sameValue("labels", 
 test("relates_to is stored with from < to; other kinds keep their direction", () => {
   expect(canonLink({ kind: "relates_to", from: "I_b", to: "I_a" })).toEqual({ kind: "relates_to", from: "I_a", to: "I_b" });
   expect(canonLink({ kind: "blocked_by", from: "I_b", to: "I_a" })).toEqual({ kind: "blocked_by", from: "I_b", to: "I_a" });
+});
+test("canonLink swaps the numbers with the ends", () => {
+  expect(canonLink({ kind: "relates_to", from: "I_b", to: "I_a", fromNumber: 2, toNumber: 1 })).toEqual({ kind: "relates_to", from: "I_a", to: "I_b", fromNumber: 1, toNumber: 2 });
+  expect(canonLink({ kind: "parent", from: "I_a", to: "I_b", toNumber: 2 })).toEqual({ kind: "parent", from: "I_a", to: "I_b", toNumber: 2 });
 });
 test("linkKey tells kinds and directions apart", () => {
   expect(linkKey({ kind: "parent", from: "a", to: "b" })).toBe("parent:a>b");
