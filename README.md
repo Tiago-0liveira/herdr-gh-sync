@@ -18,8 +18,8 @@ Notes (questions, answers, comments) are local too. They live only in the hub an
 
 | Part | Where | What it does |
 | --- | --- | --- |
-| **Hub** | `src/hub`, `src/sync`, `src/store`, `src/shared`; started by `bin/herdr-gh-sync` | A long-running server with a REST API, live events over WebSocket and a SQLite store. A loop reads from GitHub every 5 minutes, and a full reconcile runs nightly. It never writes to GitHub. |
-| **`hgs` CLI** | `src/cli`; started by `bin/hgs` | The client for people and agents: list and show issues, ask (`ask`), add local notes (`note`), resume (`resume`), claim (`start`/`stop`), launch an agent on an issue, report progress (`step`), and start reviewers. |
+| **Hub** | `src/hub`, `src/sync`, `src/store`, `src/shared`; started by `bin/herdr-gh-sync` | A long-running server with a REST API, live events over WebSocket and a SQLite store. A loop reads from GitHub every 5 minutes, and once a night it backs up the store (nothing else). It never writes to GitHub. |
+| **`hgs` CLI** | `src/cli`; started by `bin/hgs` | The client for people and agents: list and show issues, ask (`ask`), add local notes (`note`), clear the Needs you flag after an answer given in the terminal (`resume`), claim (`start`/`stop`), launch an agent on an issue, report progress (`step`), and start reviewers. |
 | **Issues pane** | `mod/` | A Herdr app mod docked in the right panel, with a list, a board and a table, plus a read-only issue page that answers asks, local branch state and the agents running on each issue. |
 | **`hgs-pane`** | `mod-header/` | A copy of Herdr's `pane` header mod (Herdr 0.1.16), changed only on the Board tab's pane. |
 | **`hgs-agents`** | `mod-agents/` | A copy of Herdr's `agents` sidebar mod (Herdr 0.1.16), plus a 2 px progress bar for each agent's issue. |
@@ -137,9 +137,9 @@ Create `~/.config/herdr-gh-sync/hub.json`:
 
 The hub only fetches the issues assigned to the GitHub login it runs as.
 - **Open issues, plus issues closed in the last 30 days**, with title, body, labels, assignees, comments, native links (parent, sub-issues, blocked by, blocking, relates to) and the Project Status.
-- **Nothing else.** Linked PRs and the other Project fields aren't read. Other people's issues are never fetched or stored.
+- **Nothing else.** Linked PRs and the other Project fields aren't read. Other people's issues are never fetched.
 - **Links to other people's issues** show as `#number` only.
-- **Unassigned issues leave cleanly.** An issue already in your copy is read once more after it changes, so the hub learns it was unassigned and hides it. A claimed issue (`hgs start`) stays until `hgs stop`.
+- **Unassigned issues leave cleanly.** An open issue that drops out of both searches (open, and closed since the last cycle) is hidden on that cycle, with no extra read; its last copy stays in the store, hidden, in case it comes back. A claimed issue (`hgs start`) stays until `hgs stop`. Closed issues leave the store for good 30 days after they closed.
 - **With a bot token, the login is the bot's.** A bot account's own login is rarely assigned to anything.
 
 **GitHub token.** The hub takes `GH_TOKEN` from the environment, or reads `~/.config/herdr-gh-sync/gh-token` (mode 600). While testing, `scripts/run-hub.sh` sets `GH_TOKEN` from `gh auth token`, so you don't need a token file. Later a bot account's token takes over.
@@ -165,7 +165,7 @@ It logs JSON lines and runs until it gets Ctrl-C or SIGTERM. To keep it running 
 hc run --bg --no-parent --cwd ~/Projects/herdr-gh-sync --label app=herdr-gh-sync-hub -- scripts/run-hub.sh serve
 ```
 
-To run one cycle by hand: `scripts/run-hub.sh sync run --dry-run`. A cycle that would close or remove more than 20 issues holds them until you run it again with `--force`. `hgs sync status` shows the last cycle.
+To run one cycle by hand: `scripts/run-hub.sh sync run` (it prints the cycle's report; `--json` prints it on one line, and it takes no other flag). `hgs sync status` shows the last cycle.
 
 ### 6. Set up `hgs`
 
@@ -175,7 +175,7 @@ hgs login http://127.0.0.1:7417 <token from step 4>
 hgs list
 ```
 
-Run `hgs ask <id> "<text>" [--option <choice>]…` to flag an issue as waiting on you (it stores the text as a local note, and each `--option` is an answer you can pick in the pane). Run `hgs note <id> "<text>"` to add a local note and `hgs resume <id>` to resume an issue's agent. The commands `hgs new`, `edit`, `comment` and `link` are gone, because the hub no longer writes issues. Use GitHub for that.
+Run `hgs ask <id> "<text>" [--option <choice>]…` to flag an issue as waiting on you (it stores the text as a local note, and each `--option` is an answer you can pick in the pane). Run `hgs note <id> "<text>"` to add a local note. Once you've answered in the agent's terminal, `hgs resume <id>` clears the Needs you flag (on an issue that isn't flagged it prints `nothing was waiting on #<n>`). Put `--` before text that holds `--words`: `hgs ask 12 -- use --force?`. The commands `hgs new`, `edit`, `comment` and `link` are gone, because the hub no longer writes issues. Use GitHub for that.
 
 `hgs login` writes `~/.config/herdr-gh-sync/config.json` (mode 600). The pane reads the same file, so once you've logged in, the pane is logged in too. Run `hgs` with no arguments to see every command, and add `--json` for machine-readable output.
 
@@ -212,8 +212,9 @@ The pane is read-only toward GitHub: issues open on GitHub for editing. The pane
 
 The first start of this version migrates the store to schema v3.
 1. It copies the store to `backups/hub-pre-v3.sqlite` next to it.
-2. It drops unpushed work: pending changes and comments, hub-born `L-<n>` issues and conflicts.
+2. It drops unpushed work: pending changes and comments, hub-born `L-<n>` issues never pushed to GitHub, and conflicts. A hub-born issue that was pushed is kept under its GitHub number.
 3. It prints what it dropped.
+4. The first cycle after it reads each issue the searches still list in full once (about a point per 10 issues), and closed issues older than 30 days leave the store.
 
 Anything you still need from those, copy it to GitHub from the backup first.
 
@@ -231,7 +232,7 @@ Anything you still need from those, copy it to GitHub from the backup first.
 Module rules (what may import what), the file layout and every config file are in `docs/project-structure.md`. The short version:
 - Pure sync rules live in `src/sync` and do no I/O.
 - Only the two `main.ts` files read the environment or the real clock.
-- The mods import nothing from `src/`; the hub API is the contract, and `test/mod/contract.test.ts` checks it.
+- The mods import nothing from `src/`; the hub API is the contract, and `test/mod/contract.test.js` checks it.
 
 ## Files outside the repo
 

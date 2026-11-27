@@ -338,3 +338,15 @@ test("C16 a flagged issue closed on GitHub: the flag clears with an 'issue close
   expect(ev).toHaveLength(1);
   expect((ev[0]!.data as any).by).toBeNull();
 });
+
+test("more than half the held open issues leaving in one cycle logs a warning (one bad empty search); one doesn't", async () => {
+  const t = await setupCycle();
+  const mine = t.mine();
+  t.fake.assignOnGitHub(mine[0]!, ["alex"]);
+  await t.run();
+  expect(t.logs.some((l) => l.level === "warn" && l.msg === "many issues left the scope")).toBe(false);
+  for (const n of mine.slice(1)) t.fake.assignOnGitHub(n, ["alex"]);
+  const r = await t.run();
+  expect(r.gone).toBe(mine.length - 1);
+  expect(t.logs.find((l) => l.msg === "many issues left the scope")).toMatchObject({ level: "warn", left: mine.length - 1, held: mine.length - 1 });
+});

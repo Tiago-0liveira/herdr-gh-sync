@@ -228,6 +228,17 @@ test("hgs ask --option sends the choices in order; 7 options exit 1 with the hub
   expect(bad.err).toContain("at most 6 options");
 });
 
+test("hgs ask: -- ends the flags, so the text can hold --words; one option prints (1 option)", async () => {
+  const r = await hgs(["ask", "12", "--option", "yes", "--", "run", "it", "with", "--force?"], { token: tokens.mbp });
+  expect(r.code).toBe(0);
+  expect(r.out.trim()).toBe("asked on #12: waiting for the author (1 option)");
+  const i = JSON.parse((await hgs(["show", "12", "--json"])).out);
+  expect(questions(i).at(-1)!.body).toBe("run it with --force?");
+  expect(questions(i).at(-1)!.options).toEqual(["yes"]);
+  // put the two-option question back on top for the next test
+  expect((await hgs(["ask", "12", "Which", "store?", "--option", "SQLite", "--option", "Postgres"], { token: tokens.mbp })).code).toBe(0);
+});
+
 test("hgs show prints a question's options under it", async () => {
   const r = await hgs(["show", "12"]);
   expect(r.out.split("\n")).toContain("  options: SQLite · Postgres");

@@ -25,6 +25,7 @@ export function parseArgs(argv: string[]): Args {
   const a: Args = { pos: [], flags: new Map(), bools: new Set() };
   for (let i = 0; i < argv.length; i++) {
     const t = argv[i]!;
+    if (t === "--") { a.pos.push(...argv.slice(i + 1)); break; } // the rest is text (ask, note), --words and all
     if (BOOLS.has(t)) a.bools.add(t);
     else if (t.startsWith("--")) {
       const v = argv[++i];
@@ -132,7 +133,7 @@ export const COMMANDS: Record<string, (ctx: Ctx, a: Args) => Promise<number>> = 
     const text = need(a.pos.slice(2).join(" "), "<text>");
     const options = a.flags.get("--option") ?? null;
     const i = await ctx.client().ask(id, text, options, ctx.env.host, ctx.env.terminal);
-    show(ctx, i, () => `asked on ${ref(i)}: waiting for the author${options?.length ? ` (${options.length} options)` : ""}`);
+    show(ctx, i, () => `asked on ${ref(i)}: waiting for the author${options?.length ? ` (${options.length} option${options.length === 1 ? "" : "s"})` : ""}`);
     return 0;
   },
   async note(ctx, a) {
@@ -238,5 +239,6 @@ export const USAGE = `usage: hgs <command> [--json]
   review <id> --pr <n>
   step <id> <step> [--round <n>]
   events [--since <seq>]         sync status | sync run
-  user add <name> --role <role> [--owner <name>]`;
+  user add <name> --role <role> [--owner <name>]
+  -- ends the flags: what follows is text (hgs ask 12 -- use --force?)`;
 

@@ -19,7 +19,7 @@ herdr-gh-sync/
   src/
     shared/                  no I/O; imported by everything in src/
       types.ts               FieldName lists, FieldMap, HubIssue, GhIssue, Change, Link, HubEvent, Role, SyncState
-      errors.ts              StaleVersionError, ForbiddenError, ScopeError, ValidationError, NotFoundError
+      errors.ts              StaleVersionError, ForbiddenError, ScopeError, ValidationError, StateError, NotFoundError
       config.ts              client config (config.json) and hub config (hub.json): load, save (mode 600)
     store/                   SQLite only
       schema.ts              DDL + migrate(db); one schema version table
@@ -60,7 +60,7 @@ herdr-gh-sync/
       view.js                view models: what each component shows at each breakpoint
       agents.js              claim → live Herdr agent (host + terminal → agents() address)
       nav.js                 view stack, drafts, popup picks (one writer)
-      placement.js           an issue's column (Needs you, Status, Archive) and the card drop
+      placement.js           an issue's column (Needs you, Status, Archive) and the card drop (imports asks.js)
       asks.js                the Needs you card's view, the reply target, the hc send args and the 409 retry
       keys.js                key → action per view
     ui/                      render functions, one file per component in pane-design.md
@@ -81,7 +81,7 @@ herdr-gh-sync/
   test/
     unit/                    src/shared, src/sync pure rules, store, auth, config
     integration/             real Bun.serve on port 0, :memory: SQLite, FakeGitHub; hgs spawned as a process
-    mod/                     bun tests for mod/lib/*.js, plus contract.test.ts (below)
+    mod/                     bun tests for mod/lib/*.js, plus contract.test.js (below)
     mod-header/              bun tests for mod-header/lib/*.js; checks its shared keys match mod/lib/board-tab.js
     mod-agents/              bun tests for mod-agents/lib/*.js; checks its shared keys match mod/lib
     live/                    opt-in (HGS_LIVE=1) against the sandbox only
@@ -109,7 +109,7 @@ Arrows mean "may import". Anything not listed may not.
 | --- | --- |
 | `src/shared` | nothing (only TypeScript types from `bun`) |
 | `src/sync` pure rules | `src/shared` |
-| `src/store` | `src/shared`, the `src/sync` pure rules (`fields.ts`, `needs.ts`, `plan.ts`), `bun:sqlite` |
+| `src/store` | `src/shared`, the `src/sync` pure rules (`fields.ts`, `needs.ts`, `plan.ts`), `bun:sqlite`, `node:fs` (only the pre-v3 backup's file checks and rename) |
 | `src/sync/graphql.ts`, `scope.ts` | `src/shared`, `src/sync/github.ts`, `fetch` |
 | `src/sync/cycle.ts`, `init.ts` | `src/shared`, pure rules, `src/store`, `github.ts` (interface only), `src/hub/events.ts` |
 | `src/hub` | everything in `src/` except `src/cli` |
@@ -125,35 +125,11 @@ Arrows mean "may import". Anything not listed may not.
 - Time and GitHub are injected (`clock`, `GitHubClient`), so every test of the orchestration runs on `FakeClock` + `FakeGitHub` and makes no network calls.
 - Only `src/hub/main.ts` and `src/cli/main.ts` read environment variables, files outside the store, or the real clock.
 - Errors are the classes in `src/shared/errors.ts`; only `src/hub/api.ts` turns them into HTTP status codes, and only `src/cli/main.ts` turns them into exit codes.
-- The mod can't load TypeScript from `src/`, so the API is the contract. `test/mod/contract.test.ts` checks that the routes and event type names `mod/lib/api.js` and `live.js` use are the ones `src/shared/types.ts` and `src/hub/api.ts` define.
+- The mod can't load TypeScript from `src/`, so the API is the contract. `test/mod/contract.test.js` checks that the routes and event type names `mod/lib/api.js` and `live.js` use are the ones `src/shared/types.ts` and `src/hub/api.ts` define.
 
 ## Read-only hub changes (Nov 27, 2026)
 
-The read-only hub plan (`docs/superpowers/plans/2026-11-27-read-only-hub.md`) moves these paths.
-
-**Deleted:**
-- `src/sync/coalesce.ts`, `diff.ts`, `links.ts` (the three-way merge; `canonLink` and `linkKey` move to `fields.ts`), `markers.ts`, `guard.ts`, `reconcile.ts`
-- `mod/lib/pr.js`, `mod/ui/editors.js`
-- `test/unit/coalesce.test.ts`, `diff.test.ts`, `links.test.ts`, `markers.test.ts`, `guard.test.ts`
-- `test/integration/reconcile.test.ts`, `test/integration/scope.test.ts` (the fetch cases move into the rewritten `cycle.test.ts`)
-- `test/mod/edit.test.js`, `test/mod/pr.test.js`
-- `test/fixtures/github/Items.json`, `Search.json`, `PullStatus.json`
-
-**Added:**
-- `src/sync/plan.ts`, `src/sync/needs.ts`, `src/store/drops.ts`, `mod/lib/placement.js`, `mod/lib/asks.js` (all pure; see the layout).
-- Tests: `test/unit/plan.test.ts`, `needs.test.ts`, `readonly.test.ts`, `drops.test.ts`, `migrate.test.ts`, `store-needs.test.ts`; `test/integration/needs-api.test.ts`; `test/mod/placement.test.js`, `asks.test.js`.
-- Fixtures: `test/fixtures/store/v2.sql` and `test/fixtures/github/Assigned.json`.
-
-**Changed:**
-- `src/shared/types.ts`, `config.ts`, `agent-runs.ts`
-- `src/store/schema.ts`, `store.ts`
-- `src/sync/fields.ts`, `github.ts`, `graphql.ts`, `queries.ts`, `scope.ts`, `cycle.ts`, `init.ts`
-- `src/hub/api.ts`, `server.ts`, `main.ts`, `options.ts`
-- `src/cli/*`
-- `test/fakes/*`, `scripts/dev-hub.ts`, `scripts/record-fixtures.ts`, `test/live/acceptance.test.ts`
-- `mod/lib/{api,model,view,nav,keys,format,tokens,sort,columns,table,issue-page,timeline,runs,board-tab,settings,layout,sample}.js`
-- `mod/actions.js`, `mod/main.js`, `mod/boardtab.js`
-- `mod/ui/{card,row,columns,board,table,issue,fields,popup,header,comments,settings}.js`
+The read-only hub plan (`docs/superpowers/plans/2026-11-27-read-only-hub.md`) lists the paths it deleted, added and changed; the layout above is the result.
 
 ## Tools
 

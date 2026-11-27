@@ -119,7 +119,11 @@ export async function runCycle(deps: CycleDeps): Promise<CycleReport> {
 
   // 7. Open issues that dropped out of both searches leave the scope, unless claimed.
   const openNodes = new Set(open.map((r) => r.nodeId)), closedNodes = new Set(closed.map((r) => r.nodeId));
-  for (const id of leavers(store.heldRefs(), openNodes, closedNodes)) {
+  const heldNow = store.heldRefs(), left = leavers(heldNow, openNodes, closedNodes);
+  const heldOpen = heldNow.filter((h) => h.state === "OPEN" && !h.gone).length;
+  // They still leave (a claimed one stays): the warning is there for one bad, empty search.
+  if (left.length > heldOpen / 2) log({ level: "warn", msg: "many issues left the scope", left: left.length, held: heldOpen });
+  for (const id of left) {
     store.markGone(id, LEFT_SCOPE);
     log({ dir: "pull", issue: id, field: "gone", reason: LEFT_SCOPE });
     publish("issue.updated", store.getIssue(id)!);
