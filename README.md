@@ -2,7 +2,15 @@
 
 An issue hub for one GitHub Project, with a native Herdr pane and a CLI.
 
-The hub keeps a full local copy of a GitHub Project board: its issues, fields, comments and links. People use the Herdr pane and agents use the `hgs` CLI, and both talk only to the hub. Every change shows up in every open client at once. The hub syncs with GitHub in both directions every 5 minutes, so clients never call GitHub themselves. That keeps API use to a few points per cycle.
+The hub is a read-only window onto your own work on a GitHub Project. Every 5 minutes it reads the issues assigned to its own login (open, plus closed in the last 30 days), with their comments, native links and Project Status. It never writes to GitHub. GitHub stays the source of truth, and agents keep working with issues their own way.
+
+People use the Herdr pane and agents use the `hgs` CLI, and both talk only to the hub. Clients never call GitHub themselves, so API use stays at a few points per cycle.
+
+The board has a column for each Status option of the Project, plus two local ones:
+- **Needs you** (first): issues where an agent asked something with `hgs ask`, or whose agent's terminal is blocked.
+- **Archive**: issues that reached Done before today. **Done** shows only today's.
+
+Notes (questions, answers, comments) are local too. They live only in the hub and show in the issue's timeline with a "local" tag.
 
 > **Status: test phase.** The hub is locked to the test repo and Project (`Tiago-0liveira/herdr-gh-sync-sandbox` and its user Project #5). `checkScope` in `src/sync/scope.ts` refuses any other repo or Project before it touches a file or the network. Pointing it at a real board is a planned change, not a setting.
 
@@ -10,9 +18,9 @@ The hub keeps a full local copy of a GitHub Project board: its issues, fields, c
 
 | Part | Where | What it does |
 | --- | --- | --- |
-| **Hub** | `src/hub`, `src/sync`, `src/store`, `src/shared`; started by `bin/herdr-gh-sync` | A long-running server with a REST API, live events over WebSocket and a SQLite store. A loop pulls from and pushes to GitHub every 5 minutes, and a full reconcile runs nightly. |
-| **`hgs` CLI** | `src/cli`; started by `bin/hgs` | The client for people and agents: list, show, create and edit issues, comment, link, claim (`start`/`stop`), launch an agent on an issue, report progress (`step`), and start reviewers. |
-| **Issues pane** | `mod/` | A Herdr app mod docked in the right panel, with a list, a board and a table, plus the issue page, full editing, PR state, local branch state and the agents running on each issue. |
+| **Hub** | `src/hub`, `src/sync`, `src/store`, `src/shared`; started by `bin/herdr-gh-sync` | A long-running server with a REST API, live events over WebSocket and a SQLite store. A loop reads from GitHub every 5 minutes, and a full reconcile runs nightly. It never writes to GitHub. |
+| **`hgs` CLI** | `src/cli`; started by `bin/hgs` | The client for people and agents: list and show issues, ask (`ask`), add local notes (`note`), resume (`resume`), claim (`start`/`stop`), launch an agent on an issue, report progress (`step`), and start reviewers. |
+| **Issues pane** | `mod/` | A Herdr app mod docked in the right panel, with a list, a board and a table, plus a read-only issue page that answers asks, local branch state and the agents running on each issue. |
 | **`hgs-pane`** | `mod-header/` | A copy of Herdr's `pane` header mod (Herdr 0.1.16), changed only on the Board tab's pane. |
 | **`hgs-agents`** | `mod-agents/` | A copy of Herdr's `agents` sidebar mod (Herdr 0.1.16), plus a 2 px progress bar for each agent's issue. |
 | **Scripts** | `scripts/` | One-time setup (`setup.sh`), starting and stopping the hub (`start.sh`, `stop.sh`), installing the mods and the layout, running a fake hub for pane work, and recording test fixtures. |
@@ -22,11 +30,11 @@ The hub keeps a full local copy of a GitHub Project board: its issues, fields, c
 
 ```
  Herdr pane (mod/)  ─┐                         ┌─ GitHub GraphQL API
- hgs CLI (agents)   ─┼─ REST + WebSocket ─ hub ┤   (one token, 5-minute cycle)
+ hgs CLI (agents)   ─┼─ REST + WebSocket ─ hub ┤   (read-only, one token, 5-minute cycle)
  other people       ─┘    127.0.0.1:7417       └─ SQLite store (hub.sqlite)
 ```
 
-The hub wins when both sides changed the same field in the same cycle. GitHub's own board workflows still apply: the hub never changes one field because another changed.
+The hub only reads. A card's column is its GitHub Status, and a move made on GitHub shows within one cycle. Needs you and Archive are local and never reach GitHub.
 
 ## What it uses
 
@@ -122,31 +130,28 @@ Create `~/.config/herdr-gh-sync/hub.json`:
 | `port` | no | `7417` | The port the hub listens on. It listens on `127.0.0.1` only. |
 | `intervalMs` | no | `300000` | The time between sync cycles (5 minutes). |
 | `dbPath` | no | `~/.local/share/herdr-gh-sync/hub.sqlite` | The store. A nightly backup goes in `backups/` next to it. |
-| `assignees` | no | `"me"` | Whose issues the hub fetches. By default it fetches only the issues assigned to the GitHub login it runs as (the `gh` user on this computer). A list of logins fetches theirs instead, and `"all"` fetches the whole board. An empty list is refused. See [Assigned-only sync](#assigned-only-sync). |
+| `assignees` | no | — | Ignored. An older `hub.json` may still carry it; the hub logs that it ignored the key and uses its own login (the `gh` user on this computer). |
 | `steps` | no | 11 built-in steps | A list of `{ "id", "label" }` pairs that replaces the progress steps agents report with `hgs step`. Each id must match `^[a-z][a-z0-9-]{0,20}$`. |
 
-#### Assigned-only sync
+#### What the hub reads
 
-The hub only fetches the issues you work on: by default, those assigned to the GitHub login it runs as.
-- **The cheap list reads still cover the whole board.** Each cycle lists the Project's changed items and the repo's recently changed issues. Both lists now carry each issue's assignees.
-- **Only issues in the scope get the expensive details read** (body, comments, fields, links, PRs, checks). Other people's issues are never fetched or stored, and the pane doesn't show them.
+The hub only fetches the issues assigned to the GitHub login it runs as.
+- **Open issues, plus issues closed in the last 30 days**, with title, body, labels, assignees, comments, native links (parent, sub-issues, blocked by, blocking, relates to) and the Project Status.
+- **Nothing else.** Linked PRs and the other Project fields aren't read. Other people's issues are never fetched or stored.
+- **Links to other people's issues** show as `#number` only.
 - **Unassigned issues leave cleanly.** An issue already in your copy is read once more after it changes, so the hub learns it was unassigned and hides it. A claimed issue (`hgs start`) stays until `hgs stop`.
-- **Links to other people's issues** (parent, sub-issues, blocked by, relates to) show as `#number` only.
-- **The scope shows in the log.** The hub's `serving` and `init` log lines name it.
-- **With a bot token, name the logins.** A bot account's own login is rarely assigned to anything.
+- **With a bot token, the login is the bot's.** A bot account's own login is rarely assigned to anything.
 
 **GitHub token.** The hub takes `GH_TOKEN` from the environment, or reads `~/.config/herdr-gh-sync/gh-token` (mode 600). While testing, `scripts/run-hub.sh` sets `GH_TOKEN` from `gh auth token`, so you don't need a token file. Later a bot account's token takes over.
 
 ### 4. Import the board and create users
 
 ```sh
-scripts/run-hub.sh init                                  # first import: issues, fields, comments, links
+scripts/run-hub.sh init                                  # first import: issues, comments, links, Status
 scripts/run-hub.sh user add <your-github-login> --role admin
 ```
 
 `user add` prints the hub token **once**, so copy it. Roles are `read`, `write` and `admin`. Give each person their own token, and give each agent machine one too (`--owner <person>` ties an agent's token to that person).
-
-`init` also creates the `Worker` and `Created by` fields on the Project if they're missing.
 
 ### 5. Start the hub
 
@@ -160,7 +165,7 @@ It logs JSON lines and runs until it gets Ctrl-C or SIGTERM. To keep it running 
 hc run --bg --no-parent --cwd ~/Projects/herdr-gh-sync --label app=herdr-gh-sync-hub -- scripts/run-hub.sh serve
 ```
 
-To run one cycle by hand: `scripts/run-hub.sh sync run --dry-run`. A cycle that would close or remove more than 20 issues holds them until you run it again with `--force`.
+To run one cycle by hand: `scripts/run-hub.sh sync run --dry-run`. A cycle that would close or remove more than 20 issues holds them until you run it again with `--force`. `hgs sync status` shows the last cycle.
 
 ### 6. Set up `hgs`
 
@@ -169,6 +174,8 @@ ln -s ~/Projects/herdr-gh-sync/bin/hgs ~/.local/bin/hgs   # any folder on your P
 hgs login http://127.0.0.1:7417 <token from step 4>
 hgs list
 ```
+
+Run `hgs ask <id> "<text>" [--option <choice>]…` to flag an issue as waiting on you (it stores the text as a local note, and each `--option` is an answer you can pick in the pane). Run `hgs note <id> "<text>"` to add a local note and `hgs resume <id>` to resume an issue's agent. The commands `hgs new`, `edit`, `comment` and `link` are gone, because the hub no longer writes issues. Use GitHub for that.
 
 `hgs login` writes `~/.config/herdr-gh-sync/config.json` (mode 600). The pane reads the same file, so once you've logged in, the pane is logged in too. Run `hgs` with no arguments to see every command, and add `--json` for machine-readable output.
 
@@ -199,7 +206,16 @@ To undo:
 | Herdr's own Agents sidebar | `bun scripts/install-layout.ts --restore-agents` |
 | The stock layout | `herdr-app do layout.switch '{"name":"main"}'` |
 
-The pane's gear opens its Settings: the hub URL, the token and the connection state. It saves changes through `hgs config set`, because a mod can only write files under `~/.config/herdr-app`.
+The pane is read-only toward GitHub: issues open on GitHub for editing. The pane's gear opens its Settings: the hub URL, the token and the connection state. It saves changes through `hgs config set`, because a mod can only write files under `~/.config/herdr-app`.
+
+## Upgrading to the read-only hub
+
+The first start of this version migrates the store to schema v3.
+1. It copies the store to `backups/hub-pre-v3.sqlite` next to it.
+2. It drops unpushed work: pending changes and comments, hub-born `L-<n>` issues and conflicts.
+3. It prints what it dropped.
+
+Anything you still need from those, copy it to GitHub from the backup first.
 
 ## Working on it
 
@@ -224,7 +240,7 @@ Module rules (what may import what), the file layout and every config file are i
 | `~/.config/herdr-gh-sync/hub.json` | The hub config | You, once |
 | `~/.config/herdr-gh-sync/config.json` (600) | `hubUrl`, `token` and launch settings for `hgs` and the pane | `hgs login`, `hgs config set` |
 | `~/.config/herdr-gh-sync/gh-token` (600) | The GitHub token, if `GH_TOKEN` isn't set | You |
-| `~/.local/share/herdr-gh-sync/hub.sqlite` | The store, with nightly copies in `backups/` | The hub |
+| `~/.local/share/herdr-gh-sync/hub.sqlite` | The store, with nightly copies and `hub-pre-v3.sqlite` in `backups/` | The hub |
 | `~/.config/herdr-app/mods/{herdr-gh-sync,hgs-pane,hgs-agents}` | The installed mod copies | `scripts/link-mod.sh` |
 | `~/.config/herdr-app/layouts/main-issues.json` | The personal layout with the pane | `scripts/install-layout.ts` |
 
