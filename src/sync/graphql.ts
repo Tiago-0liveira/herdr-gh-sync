@@ -78,7 +78,8 @@ export class GraphQLGitHub implements GitHubClient {
   // ------------------------------------------------------------------ reads
 
   async rateLimit(): Promise<RateLimit> {
-    if (this.lastRate_ && Date.now() - this.lastRate_.at < RATE_CACHE_MS) {
+    // A cached reading describes its hour only: once resetAt has passed it says nothing (a paused hub would stay paused).
+    if (this.lastRate_ && Date.now() - this.lastRate_.at < RATE_CACHE_MS && this.now().getTime() < Date.parse(this.lastRate_.rate.resetAt)) {
       const { remaining, limit, resetAt, used } = this.lastRate_.rate;
       return { remaining, limit, resetAt, used };
     }

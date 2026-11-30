@@ -5,7 +5,7 @@ import { createApi, isCli, type ApiDeps, type SyncControl } from "./api.ts";
 import type { EventHub } from "./events.ts";
 import type { Store } from "../store/store.ts";
 import type { GitHubClient } from "../sync/github.ts";
-import { runCycle, type Clock } from "../sync/cycle.ts";
+import { BUDGET_FLOOR, runCycle, type Clock } from "../sync/cycle.ts";
 import { initHub } from "../sync/init.ts";
 import { classifyError } from "../sync/errors.ts";
 import type { AccountReading, CycleReport, ErrorCause, FetchLogEntry, HubEvent, HubStateName, Json, LinkedProject, ProjectRef, SyncStatus } from "../shared/types.ts";
@@ -121,6 +121,8 @@ export interface LoopDeps {
 }
 
 const MIN = 60_000;
+/** How long Herdr still counts as open after its last pane socket closed. */
+export const HERDR_GRACE_MS = 90_000;
 const parse = <T>(s: string | null, d: T): T => { if (!s) return d; try { return JSON.parse(s) as T; } catch { return d; } };
 
 /**
@@ -140,6 +142,7 @@ export class SyncLoop implements SyncControl {
   private lastActionAt: number | null = null;
   private lastCliAt: number | null = null;
   private paneCount = 0;
+  private paneClosedAt: number | null = null;
   private cfg: LoopSettings;
   /** The Project id the client reads now (undefined: not applied yet). */
   private applied: string | null | undefined = undefined;
@@ -243,9 +246,19 @@ export class SyncLoop implements SyncControl {
     }
   }
 
-  /** A pane's /events socket opened (+1) or closed (−1): Herdr is open while one is. */
-  panes(delta: 1 | -1): void { this.paneCount = Math.max(0, this.paneCount + delta); }
-  get herdrOpen() { return this.paneCount > 0; }
+  /**
+   * A pane's /events socket opened (+1) or closed (−1). Herdr is open while one is, and for 90 s after the last
+   * closes (a Space switch swaps sockets; a Herdr restart reconnects). With "Sleep after" never, a pane connecting
+   * wakes an asleep hub (it may have slept while Herdr was closed).
+   */
+  panes(delta: 1 | -1): void {
+    this.paneCount = Math.max(0, this.paneCount + delta);
+    if (delta === -1 && this.paneCount === 0) this.paneClosedAt = this.d.clock.now().getTime();
+    if (delta === 1 && this.state === "asleep" && this.cfg.sleepAfterMin === 0) this.activity("pane");
+  }
+  get herdrOpen() {
+    return this.paneCount > 0 || (this.paneClosedAt !== null && this.d.clock.now().getTime() - this.paneClosedAt < HERDR_GRACE_MS);
+  }
 
   private sleepInput() {
     return { lastActionAt: this.lastActionAt ?? this.startedAt, lastCliAt: this.lastCliAt, herdrOpen: this.herdrOpen, sleepAfterMin: this.cfg.sleepAfterMin };
@@ -324,7 +337,7 @@ export class SyncLoop implements SyncControl {
     try {
       await this.readLinkedIfDue();
       if (this.applyProject()) this.reload = "project"; // before an import too, so it reads the right Project's Status once
-      if (this.needsImport()) { report = await this.importNow(); this.reload = "import"; }
+      if (this.needsImport()) { report = await this.importNow(); if (!report.paused) this.reload = "import"; }
       else report = await runCycle({ store, gh, events, clock, hubLogin: store.meta.get("hubLogin") ?? hubLogin, repo, log: this.log });
       const account = gh.lastRate();
       outcome = report.paused === "budget" ? { kind: "budget", resetAt: account?.resetAt ?? parse<{ resetAt?: string } | null>(store.meta.get("budget"), null)?.resetAt ?? null }
@@ -360,6 +373,13 @@ export class SyncLoop implements SyncControl {
   private async importNow(): Promise<CycleReport> {
     const { store, gh, repo, clock } = this.d;
     const startedAt = clock.now().toISOString(), p0 = gh.pointsUsed();
+    // The same floor as a cycle: a large import must not spend the account's last points.
+    const rl = await gh.rateLimit();
+    if (rl.remaining < rl.limit * BUDGET_FLOOR) {
+      store.meta.set("budget", JSON.stringify({ remaining: rl.remaining, limit: rl.limit, resetAt: rl.resetAt }));
+      this.log({ level: "warn", msg: "import waits: under the points floor", remaining: rl.remaining });
+      return { startedAt, finishedAt: clock.now().toISOString(), pulled: 0, gone: 0, expired: 0, points: gh.pointsUsed() - p0, paused: "budget" };
+    }
     this.log({ msg: "empty store: importing", repo });
     const r = await initHub({ store, gh, repo });
     store.meta.set("imported", clock.now().toISOString());

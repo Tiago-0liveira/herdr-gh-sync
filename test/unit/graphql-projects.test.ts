@@ -149,3 +149,22 @@ describe("lookupRepos", () => {
     expect(lookupQuery(["a/b"]).query).toMatch(/^query Lookup\(\$o0: String!, \$n0: String!\)/);
   });
 });
+
+describe("rate-limit cache", () => {
+  test("a cached reading isn't used once its resetAt has passed", async () => {
+    let now = new Date("2026-11-30T10:55:00Z"), requests = 0;
+    const fetchFn = (async () => {
+      requests++;
+      const resetAt = requests === 1 ? "2026-11-30T11:00:00Z" : "2026-11-30T12:00:00Z";
+      return Response.json({ data: { rateLimit: { limit: 5000, cost: 1, remaining: requests === 1 ? 100 : 5000, used: 0, resetAt } } });
+    }) as unknown as typeof fetch;
+    const gh = new GraphQLGitHub({ token: "t", repo: SANDBOX, repoId: null, projectId: null, fetch: fetchFn, now: () => now });
+    expect((await gh.rateLimit()).remaining).toBe(100);
+    now = new Date("2026-11-30T10:58:00Z");
+    expect((await gh.rateLimit()).remaining).toBe(100); // cached, same hour
+    expect(requests).toBe(1);
+    now = new Date("2026-11-30T11:00:30Z");
+    expect((await gh.rateLimit()).remaining).toBe(5000); // the hour reset: read again
+    expect(requests).toBe(2);
+  });
+});

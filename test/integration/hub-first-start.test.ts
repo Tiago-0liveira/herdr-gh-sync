@@ -119,3 +119,18 @@ test("C1: a failed import sends no snapshot.required; later cycles don't either"
   h.clock.advance(5 * MIN); await h.loop.tick(); // a normal cycle
   expect(types.filter((t) => t === "snapshot.required")).toHaveLength(1);
 });
+
+test("M4: under the 500-point floor the first import waits (paused), spending nothing on the import", async () => {
+  const h = emptyHub();
+  h.loop.panes(1); // Herdr open, "Sleep after" never
+  h.fake.setRemaining(400);
+  await h.loop.tick();
+  expect(h.loop.status().state).toBe("paused");
+  expect(h.store.listIssues().length).toBe(0);
+  expect(h.fake.calls.filter((c) => c.op === "searchAssigned" || c.op === "issueDetails")).toEqual([]);
+  h.fake.setRemaining(5000);
+  h.clock.advance(61 * MIN);
+  await h.loop.tick();
+  expect(h.loop.status().state).toBe("live");
+  expect(h.store.listIssues().length).toBe(32);
+});

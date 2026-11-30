@@ -174,6 +174,38 @@ describe("sleep and wake", () => {
   });
 });
 
+describe("Herdr open (M7)", () => {
+  test("Herdr counts as open for 90 s after its last pane socket closes (a Space switch or a Herdr restart)", async () => {
+    const h = await hub();
+    h.loop.panes(1);
+    h.loop.panes(-1);
+    expect(h.loop.status().herdrOpen).toBe(true);
+    h.clock.advance(89_000);
+    expect(h.loop.status().herdrOpen).toBe(true);
+    h.clock.advance(2_000);
+    expect(h.loop.status().herdrOpen).toBe(false);
+  });
+
+  test("with Sleep after = never, a pane connecting to an asleep hub wakes it", async () => {
+    const h = await hub({ cfg: { sleepAfterMin: 0 } });
+    await h.loop.tick();
+    await h.minutes(12); // Herdr closed: asleep after 10 minutes
+    expect(h.loop.status().state).toBe("asleep");
+    h.loop.panes(1);
+    await h.loop.idle();
+    expect(h.states().slice(-3)).toEqual(["asleep", "waking", "live"]);
+  });
+
+  test("with a sleep time set, a pane connecting doesn't wake it by itself", async () => {
+    const h = await hub({ cfg: { sleepAfterMin: 30 } });
+    await h.loop.tick();
+    await h.minutes(12);
+    expect(h.loop.status().state).toBe("asleep");
+    h.loop.panes(1);
+    expect(h.loop.status().state).toBe("asleep");
+  });
+});
+
 describe("points", () => {
   test("every fetch's points are logged; thisHour, today, byHour and avgPerFetch come from them; account is the newest reading", async () => {
     const h = await hub({ cfg: { sleepAfterMin: 0 } });
@@ -341,7 +373,7 @@ describe("HTTP and the event stream", () => {
     expect((await h.call("GET", "/sync", h.read)).body.project).toBe("none");
   });
 
-  test("a WebSocket whose hello says client: pane makes Herdr open until it closes", async () => {
+  test("a WebSocket whose hello says client: pane makes Herdr open until it closes (plus the 90 s grace)", async () => {
     const h = await served();
     const ws = new WebSocket(h.s.url.replace("http", "ws") + "/events");
     await new Promise((r) => ws.addEventListener("open", r));
@@ -350,7 +382,9 @@ describe("HTTP and the event stream", () => {
     await hello;
     expect(h.loop.status().herdrOpen).toBe(true);
     ws.close();
-    for (let i = 0; i < 50 && h.loop.status().herdrOpen; i++) await Bun.sleep(5);
+    for (let i = 0; i < 50 && (h.loop as any).paneCount > 0; i++) await Bun.sleep(5);
+    expect(h.loop.status().herdrOpen).toBe(true); // the grace
+    h.clock.advance(91_000);
     expect(h.loop.status().herdrOpen).toBe(false);
     const cli = new WebSocket(h.s.url.replace("http", "ws") + "/events");
     await new Promise((r) => cli.addEventListener("open", r));
