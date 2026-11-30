@@ -62,3 +62,27 @@ test("reviewChip is never given a null click handler", () => {
     .map((line, i) => (/reviewChip\(\s*s\s*,\s*\w+\s*,\s*null\b/.test(line) ? `${f.slice(root.length + 1)}:${i + 1}` : null)).filter(Boolean));
   expect(bad).toEqual([]);
 });
+
+// v4 per-repo hubs (spec 2026-11-30 §5): the wiring rules main.js must keep.
+test("every hub WebSocket says hello as the pane, so the hub counts Herdr as open", () => {
+  const src = readFileSync(join(import.meta.dir, "../../mod/main.js"), "utf8");
+  const connects = src.match(/WebSocket\.connect\(/g) ?? [];
+  const pane = src.match(/helloAs\(await WebSocket\.connect\(url\), "pane"\)/g) ?? [];
+  expect(connects.length).toBeGreaterThan(0);
+  expect(pane.length).toBe(connects.length);
+});
+
+test("the 10 s timer reads the registry (hubs.json), not config.json alone", () => {
+  const src = readFileSync(join(import.meta.dir, "../../mod/main.js"), "utf8");
+  expect(src).toMatch(/cx\.timer\.every\(10_000, \(cx\) => this\.loadRegistry\(cx\)\)/);
+  expect(src).not.toMatch(/loadConfig\(/);
+});
+
+test("hgs hub/repo commands run only inside cx.spawn, and only the panel copy plans hubs", () => {
+  const src = readFileSync(join(import.meta.dir, "../../mod/main.js"), "utf8");
+  const body = /\n  async reconcile\(cx[^)]*\)\s*\{([\s\S]*?)\n  \},/.exec(src)?.[1];
+  expect(body).toContain('this.role !== "main"');
+  const cmd = /\n  hubCommand\(kind, repo, cx\)\s*\{([\s\S]*?)\n  \},/.exec(src)?.[1];
+  expect(cmd).toMatch(/cx\.spawn\(async \(cx\) => \{[\s\S]*exec\("hgs"/);
+  expect(cmd).toContain("this.busy.has(repo)");
+});
