@@ -1,10 +1,10 @@
 // hgs: argument parsing, --json, exit codes. The only CLI code that reads the environment and files.
 // Exit codes: 0 ok, 1 error, 2 usage, 3 stale version (resume: the issue changed between show and clear; prints the current version).
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { configPaths, loadClientConfig, saveClientConfig } from "../shared/config.ts";
-import { createRegistryIfMissing, loadRegistry, migrateFromHubJson, updateRegistry, type Registry } from "../shared/registry.ts";
+import { createRegistryIfMissing, loadRegistry, migrateFromHubJson, updateRegistry, withFileLock, type Registry } from "../shared/registry.ts";
 import { HttpError, UsageError } from "../shared/errors.ts";
 import { HubClient } from "./client.ts";
 import { COMMANDS, USAGE, parseArgs, type Ctx } from "./commands.ts";
@@ -34,6 +34,7 @@ const installDir = () => dirname(dirname(realpathSync(process.argv[1] ?? join(im
 async function main(argv: string[]): Promise<number> {
   const paths = configPaths(process.env, homedir());
   const path = paths.client;
+  const stateDir = join(homedir(), ".local", "state", "herdr-gh-sync");
   let json = argv.includes("--json");
   try {
     const args = parseArgs(argv);
@@ -54,8 +55,11 @@ async function main(argv: string[]): Promise<number> {
       sleep: (ms) => Bun.sleep(ms),
       now: () => new Date(),
       readText: (f) => (existsSync(f) ? readFileSync(f, "utf8") : null),
+      writeText: (f, t) => { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, t); },
       removeFile: (f) => rmSync(f, { force: true }),
-      paths: { home: homedir(), installDir: installDir(), stateDir: join(homedir(), ".local", "state", "herdr-gh-sync") },
+      // A start holds its lock up to the 30 s wait; another waits a little longer, then sees the port answer.
+      withLock: (name, fn) => withFileLock(join(stateDir, `${name}.lock`), fn, { waitMs: 45_000, staleMs: 90_000 }),
+      paths: { home: homedir(), installDir: installDir(), stateDir },
       env: { agent: process.env.HGS_AGENT || null, host: hostname() || null, terminal: process.env.HC_TERMINAL_ID || null, cwd: process.cwd() },
       appendLine: async (file, line) => {
         mkdirSync(dirname(file), { recursive: true });

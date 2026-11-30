@@ -23,6 +23,10 @@ function fake(o: {
   sync?: Record<number, Record<string, unknown>>; startUp?: boolean;
   /** A real hubs.json (with its lock) instead of the in-memory one. */
   file?: string;
+  /** Herdr terminals: `hc ls --label` keeps those carrying ALL the labels (as the real hc does); `hc get` omits none. */
+  terminals?: { address: string; labels: Record<string, string>; listed?: "labels" | "bare"; port?: number }[];
+  /** pid → its command line, for `ps -p <pid> -o command=`. */
+  procs?: Record<string, string>;
 } = {}) {
   let mem: Registry | null = o.registry === undefined ? null : structuredClone(o.registry);
   if (o.file && mem) saveRegistry(o.file, mem);
@@ -30,6 +34,8 @@ function fake(o: {
   const up = new Set(o.up ?? []);
   const calls: Call[] = [], saved: Registry[] = [], outs: string[] = [], lookups: string[][] = [], posts: { url: string; project: unknown }[] = [];
   const files = { ...(o.files ?? {}) };
+  const terms = [...(o.terminals ?? [])];
+  const locks = new Map<string, Promise<unknown>>();
   let t = Date.parse("2026-11-30T10:00:00Z");
   const run = async (cmd: string, args: string[]) => {
     const c = { cmd, args }; calls.push(c);
@@ -40,10 +46,29 @@ function fake(o: {
       return url ? { code: 0, stdout: url + "\n", stderr: "" } : { code: 2, stdout: "", stderr: "not a git repository" };
     }
     if (cmd === "gh") return { code: 0, stdout: "gho_x\n", stderr: "" };
-    if (cmd === "hc" && args[0] === "ls") return o.hc ? { code: 0, stdout: JSON.stringify({ terminals: [] }), stderr: "" } : { code: 1, stdout: "", stderr: "no herdr" };
+    if (cmd === "hc" && args[0] === "ls") {
+      if (!o.hc && !o.terminals) return { code: 1, stdout: "", stderr: "no herdr" };
+      const want = args.flatMap((a, i) => (args[i - 1] === "--label" ? [a] : []));
+      const list = terms.filter((t) => want.every((w) => { const [k, v] = w.split("="); return t.labels[k!] === v; }))
+        .map((t) => (t.listed === "bare" ? { address: t.address } : { address: t.address, labels: t.labels }));
+      return { code: 0, stdout: JSON.stringify({ terminals: list }), stderr: "" };
+    }
+    if (cmd === "hc" && args[0] === "get") {
+      const t = terms.find((x) => x.address === args.at(-1));
+      return t && args.includes("--json") ? { code: 0, stdout: JSON.stringify({ address: t.address, labels: t.labels }), stderr: "" } : { code: 1, stdout: "", stderr: "no" };
+    }
+    if (cmd === "hc" && args[0] === "kill") {
+      const i = terms.findIndex((x) => x.address === args[1]);
+      if (i < 0) return { code: 1, stdout: "", stderr: "no such terminal" };
+      if (terms[i]!.port) up.delete(terms[i]!.port!);
+      terms.splice(i, 1);
+      return { code: 0, stdout: "", stderr: "" };
+    }
+    if (cmd === "ps") { const c = o.procs?.[args[1]!]; return c ? { code: 0, stdout: c + "\n", stderr: "" } : { code: 1, stdout: "", stderr: "" }; }
+    if (cmd === "kill") { if (!o.procs?.[args[0]!]) return { code: 1, stdout: "", stderr: "no such process" }; delete o.procs[args[0]!]; for (const p of [...up]) up.delete(p); return { code: 0, stdout: "", stderr: "" }; }
     const startUp = () => { const e = Object.entries(current()?.repos ?? {}).find(([k]) => args.includes(k))?.[1]; if (e && o.startUp !== false) up.add(e.port); };
     if (cmd === "hc" && args[0] === "run") { startUp(); return { code: 0, stdout: "w1:t7\n", stderr: "" }; }
-    if (cmd === "sh") { startUp(); return { code: 0, stdout: "", stderr: "" }; }
+    if (cmd === "sh") { startUp(); return { code: 0, stdout: "5151\n", stderr: "" }; }
     return { code: 0, stdout: "", stderr: "" };
   };
   const ctx: Ctx = {
@@ -76,11 +101,18 @@ function fake(o: {
     now: () => new Date(t),
     readText: (f) => files[f] ?? null,
     removeFile: (f) => { delete files[f]; },
+    writeText: (f, t) => { files[f] = t; },
+    withLock: async (name, fn) => {
+      const prev = locks.get(name) ?? Promise.resolve();
+      const run = prev.then(fn, fn);
+      locks.set(name, run.catch(() => {}));
+      return run;
+    },
     appendLine: async () => {},
     env: { agent: null, host: null, terminal: null, cwd: "/work/here" },
     paths: { home: "/home/x", installDir: "/opt/hgs", stateDir: "/home/x/.local/state/herdr-gh-sync" },
   };
-  return { ctx, calls, saved, outs, lookups, posts, files, up, get reg() { return current(); } };
+  return { ctx, calls, saved, outs, lookups, posts, files, up, terms, get reg() { return current(); } };
 }
 
 const cmd = async (f: ReturnType<typeof fake>, argv: string[]) => {
@@ -185,8 +217,16 @@ test("hub start without Herdr: nohup with a pid file and log per repo", async ()
   expect(r.out.started).toBe(true);
   expect(r.out.terminal).toBeUndefined();
   const sh = f.calls.find((c) => c.cmd === "sh")!;
-  expect(sh.args.slice(2)).toEqual(["sh", "/home/x/.local/state/herdr-gh-sync", "/opt/hgs", "a/b", "/home/x/.local/state/herdr-gh-sync/a__b.log", "/home/x/.local/state/herdr-gh-sync/a__b.pid"]);
+  expect(sh.args.slice(2)).toEqual(["sh", "/home/x/.local/state/herdr-gh-sync", "/opt/hgs", "a/b", "/home/x/.local/state/herdr-gh-sync/a__b.log"]);
   expect(sh.args[1]).toContain("nohup");
+  expect(f.files["/home/x/.local/state/herdr-gh-sync/a__b.pid"]).toBe("5151\n"); // written once the port answered
+});
+
+test("two overlapping hub starts for one repo spawn one hub (the start lock)", async () => {
+  const f = fake({ registry: reg({ "a/b": entry({ port: 7424 }) }), hc: false });
+  const [one, two] = await Promise.all([hubStart(f.ctx, "a/b"), hubStart(f.ctx, "a/b")]);
+  expect([one.started, two.started].sort()).toEqual([false, true]);
+  expect(f.calls.filter((c) => c.cmd === "sh")).toHaveLength(1);
 });
 
 test("hub start is idempotent: the port answers → nothing started", async () => {
@@ -203,36 +243,45 @@ test("hub start refuses a repo that isn't on; gives up after 30 s", async () => 
   await expect(hubStart(g.ctx, "a/b")).rejects.toThrow("didn't answer on port 7420 within 30 s");
 });
 
-test("hub stop kills only that repo's terminals and its pid", async () => {
-  const pid = "/home/x/.local/state/herdr-gh-sync/a__b.pid";
+const APP = "herdr-gh-sync-hub";
+const STATE = "/home/x/.local/state/herdr-gh-sync";
+
+test("hub stop kills only that repo's terminals and its pid (when ps shows it is the hub)", async () => {
   const f = fake({
-    registry: reg({ "a/b": entry({ port: 7424 }) }), up: [7424], files: { [pid]: "4242\n" },
-    onRun: (c) => {
-      if (c.cmd === "hc" && c.args[0] === "ls") return { code: 0, stdout: JSON.stringify({ terminals: [
-        { address: "w1:t1", labels: { app: "herdr-gh-sync-hub", repo: "a/b" } },
-        { address: "w1:t2", labels: { app: "herdr-gh-sync-hub", repo: "c/d" } },
-        { address: "w1:t3" },
-      ] }) };
-      if (c.cmd === "hc" && c.args[0] === "get") return { code: 0, stdout: JSON.stringify({ labels: { app: "herdr-gh-sync-hub", repo: "c/d" } }) };
-      if (c.cmd === "hc" && c.args[0] === "kill" || c.cmd === "kill") { f.up.delete(7424); return { code: 0 }; }
-      return undefined;
-    },
+    registry: reg({ "a/b": entry({ port: 7424 }) }), up: [7424], files: { [`${STATE}/a__b.pid`]: "4242\n" },
+    terminals: [
+      { address: "w1:t1", labels: { app: APP, repo: "a/b" }, port: 7424 },
+      { address: "w1:t2", labels: { app: APP, repo: "c/d" } },
+      { address: "w1:t3", labels: { app: "other", repo: "a/b" } },
+    ],
+    procs: { "4242": "bun bin/herdr-gh-sync serve --repo a/b" },
   });
-  const r = await cmd(f, ["hub", "stop", "a/b"]);
-  expect(r.out).toEqual({ repo: "a/b", stopped: true });
-  expect(f.calls.filter((c) => c.args[0] === "kill" || c.cmd === "kill").map((c) => [c.cmd, ...c.args])).toEqual([["hc", "kill", "w1:t1"], ["kill", "4242"]]);
-  expect(f.calls.find((c) => c.args[0] === "ls")!.args).toEqual(["ls", "--json", "--label", "app=herdr-gh-sync-hub", "--label", "repo=a/b"]);
-  expect(f.files[pid]).toBeUndefined();
+  expect((await cmd(f, ["hub", "stop", "a/b"])).out).toEqual({ repo: "a/b", stopped: true });
+  expect(f.terms.map((t) => t.address)).toEqual(["w1:t2", "w1:t3"]);
+  expect(f.calls.some((c) => c.cmd === "kill" && c.args[0] === "4242")).toBe(true);
+  expect(f.files[`${STATE}/a__b.pid`]).toBeUndefined();
 });
 
-test("hub stop of the migrated hub (port 7417) also stops a start.sh-era terminal and hub.pid", async () => {
-  const old = "/home/x/.local/state/herdr-gh-sync/hub.pid";
+test("hub stop of the migrated hub (port 7417) finds the start.sh-era terminal carrying only app=, and hub.pid", async () => {
   const f = fake({
-    registry: reg({ "s/x": entry({ port: 7417 }) }), files: { [old]: "99" },
-    onRun: (c) => c.cmd === "hc" && c.args[0] === "ls" ? { code: 0, stdout: JSON.stringify({ terminals: [{ address: "w1:t9", labels: { app: "herdr-gh-sync-hub" } }] }) } : undefined,
+    registry: reg({ "s/x": entry({ port: 7417 }) }), files: { [`${STATE}/hub.pid`]: "99" },
+    terminals: [
+      { address: "w1:t9", labels: { app: APP }, listed: "bare" }, // labels only through hc get --json
+      { address: "w1:t8", labels: { app: APP, repo: "c/d" } }, // another repo's hub: left alone
+    ],
+    procs: { "99": "bun bin/herdr-gh-sync serve" },
   });
   expect((await hubStop(f.ctx, "s/x")).stopped).toBe(true);
-  expect(f.calls.filter((c) => c.args[0] === "kill" || c.cmd === "kill").map((c) => [c.cmd, ...c.args])).toEqual([["hc", "kill", "w1:t9"], ["kill", "99"]]);
+  expect(f.terms.map((t) => t.address)).toEqual(["w1:t8"]);
+  expect(f.calls.find((c) => c.args[0] === "get")!.args).toEqual(["get", "--json", "w1:t9"]);
+  expect(f.calls.some((c) => c.cmd === "kill" && c.args[0] === "99")).toBe(true);
+});
+
+test("a stale pid file whose pid now runs something else is removed, not killed", async () => {
+  const f = fake({ registry: reg({ "a/b": entry() }), files: { [`${STATE}/a__b.pid`]: "777" }, procs: { "777": "/usr/bin/vim notes.txt" } });
+  expect((await hubStop(f.ctx, "a/b")).stopped).toBe(false);
+  expect(f.calls.some((c) => c.cmd === "kill")).toBe(false);
+  expect(f.files[`${STATE}/a__b.pid`]).toBeUndefined();
 });
 
 test("hub stop with nothing running → stopped false", async () => {
