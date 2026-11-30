@@ -1,5 +1,5 @@
 import { BOARD_SORT, sortIssues } from "./sort.js";
-import { boardColumns, needsYouOrder, finishedFirst, inNeedsYou, NEEDS_YOU, ARCHIVE, DONE } from "./placement.js";
+import { boardColumns, isNoProject, needsYouOrder, finishedFirst, inNeedsYou, NEEDS_YOU, ARCHIVE, DONE, OPEN } from "./placement.js";
 
 // The board as the pane holds it: snapshot + live events, filters, the columns (pane-design.md §8, §13, v3).
 
@@ -32,6 +32,8 @@ export function matchesFilters(issue, f = {}) {
   }
   return true;
 }
+
+const newestFirst = (list) => [...list].sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
 
 export function createModel({ me = null, owner = me, now = () => Date.now() } = {}) {
   let issues = new Map(); // insertion order is board order; ids never change (L-3 stays L-3)
@@ -100,13 +102,18 @@ export function createModel({ me = null, owner = me, now = () => Date.now() } = 
     sections(f = {}, sort = BOARD_SORT, ctx = {}) {
       const blocked = ctx.blocked ?? new Set();
       const shown = [...issues.values()].filter((i) => inNeedsYou(i, blocked) || m.matches(i, f));
-      const cols = boardColumns(shown, { options: m.statusOptions(), blocked, now: ctx.now ?? now() });
+      const cols = boardColumns(shown, { options: m.statusOptions(), blocked, now: ctx.now ?? now(), project: m.project() });
+      const plain = isNoProject({ project: m.project(), options: m.statusOptions(), issues: shown });
       for (const c of cols) {
         c.issues = c.key === NEEDS_YOU ? needsYouOrder(c.issues, ctx.goneOf) : c.key === DONE || c.key === ARCHIVE ? finishedFirst(c.issues)
+          : plain && c.key === OPEN && sort.key === "board" ? newestFirst(c.issues) // no Project: Open is newest first in board order
           : sortIssues(c.issues, sort, meta, { progress: m.progress, local: ctx.local });
       }
       return cols;
     },
+
+    /** The hub's Project (v4 GET /sync): { id… }, "none", null (not chosen: no Status), or undefined (a hub that doesn't say). */
+    project: () => (m.sync && "project" in m.sync ? m.sync.project : undefined),
 
     myClaims() {
       return [...issues.values()].filter((i) => i.claim && i.claim.owner === m.owner)

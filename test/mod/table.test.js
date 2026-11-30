@@ -334,3 +334,10 @@ test("Needs you ignores the filters and the search; an Agent gone row sorts last
   expect(v.rows.filter((r) => r.pinned).map((r) => r.key)).toEqual(["3", "2"]);
   expect(v.rows.filter((r) => r.kind === "issue" && !r.pinned)).toHaveLength(0);
 });
+
+test("the table takes the hub's project: no Project groups Open, Done, Archive", () => {
+  const tv = tableView(sandboxIssues(), SANDBOX_META, { width: 1200, project: "none" });
+  expect(tv.rows.some((r) => r.group === "Open" || r.kind === "issue")).toBe(true);
+  const groups = new Set(tv.rows.map((r) => r.group).filter(Boolean));
+  for (const g of groups) expect(["Needs you", "Open", "Done", "Archive"]).toContain(g);
+});

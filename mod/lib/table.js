@@ -46,7 +46,7 @@ const ARCHIVE_PAGE = 10;
  * (Done holds today's); then the Archive header row and, unfolded, its rows flat, 10 at a time. `groups` lists
  * the columns in that order with their counts.
  */
-export function tableView(issues, meta, { width, folds = {}, filters = {}, selected = null, isFresh = () => false, sort = BOARD_SORT, now = Date.now(), layout = DEFAULT_LAYOUT, runOf = () => null, localOf = () => null, agentsOf = () => [], blocked = new Set(), askOf = () => null, goneOf = () => false, archiveFolded = true, archiveShown = ARCHIVE_PAGE }) {
+export function tableView(issues, meta, { width, folds = {}, filters = {}, selected = null, isFresh = () => false, sort = BOARD_SORT, now = Date.now(), layout = DEFAULT_LAYOUT, runOf = () => null, localOf = () => null, agentsOf = () => [], blocked = new Set(), askOf = () => null, goneOf = () => false, archiveFolded = true, archiveShown = ARCHIVE_PAGE, project = undefined }) {
   const opts = meta?.fields?.find((f) => f.name === "Status")?.options ?? [];
   const orderMeta = layout.statusDir === "desc" ? statusFlipped(meta) : meta; // order only; colors come from meta
   const rankOpts = orderMeta?.fields?.find((f) => f.name === "Status")?.options ?? [];
@@ -58,7 +58,7 @@ export function tableView(issues, meta, { width, folds = {}, filters = {}, selec
   const cmp = withinStatus(compareIssues(sort, orderMeta, { progress, local: localOf }), orderMeta); // children too: Status, then the sort
   const byBoard = (a, b) => cmp(a, b) || order.get(a.id) - order.get(b.id);
 
-  const cols = boardColumns(issues.filter((i) => inNeedsYou(i, blocked) || matchesFilters(i, filters)), { options: opts, blocked, now });
+  const cols = boardColumns(issues.filter((i) => inNeedsYou(i, blocked) || matchesFilters(i, filters)), { options: opts, blocked, now, project }); // v4: the hub's Project ("none"/null: Open, Done, Archive)
   const groupOf = new Map(cols.flatMap((c) => c.issues.map((i) => [i.id, c.key])));
   const groups = cols.map((c) => ({ key: c.key, label: c.label, local: c.local, count: c.count }));
   const needs = needsYouOrder(cols[0].issues, goneOf), archived = finishedFirst(cols.at(-1).issues);

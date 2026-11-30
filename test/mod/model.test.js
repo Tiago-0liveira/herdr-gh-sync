@@ -339,3 +339,16 @@ test("hub.state carries the /sync body: the model keeps it as sync", () => {
   m.applyEvent({ type: "hub.state", seq: 3, data: { state: "asleep", stateSince: "2026-11-30T03:10:00Z" } });
   expect(m.sync).toEqual({ state: "asleep", stateSince: "2026-11-30T03:10:00Z" });
 });
+
+test("no Project (sync.project none or null): Needs you, Open newest first, Done, Archive", () => {
+  const a = hubIssue("1", { createdAt: "2026-11-10T08:00:00Z" }), b = hubIssue("2", { createdAt: "2026-11-18T08:00:00Z" });
+  const { m } = model([a, b]);
+  m.sync = { project: "none" };
+  const cols = m.sections({});
+  expect(cols.map((c) => c.key)).toEqual(["Needs you", "Open", "Done", "Archive"]);
+  expect(cols.find((c) => c.key === "Open").issues.map((i) => i.id)).toEqual(["2", "1"]);
+  m.sync = { project: null };
+  expect(m.sections({}).map((c) => c.key)).toContain("Open");
+  m.sync = null; // legacy hubs say nothing: Status columns as before
+  expect(m.sections({}).map((c) => c.key)).not.toContain("Open");
+});
