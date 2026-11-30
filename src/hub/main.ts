@@ -70,10 +70,12 @@ function openStore(cfg: HubConfig): Store {
   return store;
 }
 
-function ghToken(): string {
+/** serve passes required=false: no token is the "not_logged_in" error state, shown in the pane, not an exit. */
+function ghToken(required = true): string {
   const file = paths().ghToken;
   const token = process.env.GH_TOKEN || (existsSync(file) ? readFileSync(file, "utf8").trim() : "");
-  if (!token) throw new Error(`no GitHub token: set GH_TOKEN or write ${file} (mode 600)`);
+  if (!token && required) throw new Error(`no GitHub token: set GH_TOKEN or write ${file} (mode 600)`);
+  if (!token) log({ level: "warn", msg: `no GitHub token: log gh in (gh auth login), or write ${file} (mode 600)` });
   return token;
 }
 
@@ -84,14 +86,8 @@ function github(cfg: HubConfig, token: string) {
   return new ScopedGitHub(inner, { repo: cfg.repo }, { log });
 }
 
-/** repoId null in the registry: read it from GitHub (≤ 1 point) and log it; hgs saves it on its next lookup. */
-async function logRepoId(cfg: HubConfig, token: string) {
-  try {
-    const { lookupRepos } = await import("../sync/lookup.ts");
-    const r = await lookupRepos({ token, repos: [cfg.repo] });
-    log({ msg: "repoId", repo: cfg.repo, repoId: r.results[0]?.repoId ?? null });
-  } catch (e) { log({ level: "warn", msg: "couldn't read the repoId", error: (e as Error).message }); }
-}
+/** Until the first import learns the GitHub login, the registry token's admin user carries this name. */
+const PROVISIONAL_ADMIN = "admin";
 
 async function main(argv: string[]): Promise<number> {
   const { repo, rest: args } = takeRepo(argv);
@@ -125,8 +121,8 @@ async function main(argv: string[]): Promise<number> {
     const cfg = config(repo);
     const store = openStore(cfg);
     const gh = github(cfg, ghToken());
-    const hubLogin = store.meta.get("hubLogin") ?? (await gh.viewerLogin());
-    const loop = new SyncLoop({ store, gh, events: new EventHub(), clock: realClock, hubLogin, repo: cfg.repo, intervalMs: cfg.intervalMs, log });
+    const hubLogin = store.meta.get("hubLogin") ?? PROVISIONAL_ADMIN; // an empty store imports first and learns it
+    const loop = new SyncLoop({ store, gh, events: new EventHub(), clock: realClock, hubLogin, repo: cfg.repo, intervalMs: cfg.intervalMs, log, importWhenEmpty: true });
     const r = await loop.runNow();
     console.log(JSON.stringify(r, null, rest.includes("--json") ? undefined : 2));
     return 0;
@@ -134,29 +130,24 @@ async function main(argv: string[]): Promise<number> {
   if (cmd === "serve") {
     const cfg = config(repo);
     if (cfg.answer !== "on") throw new Error(`hgs sync is off for ${cfg.repo}: turn it on in the pane or run hgs repo on ${cfg.repo}`);
-    const token = ghToken();
     const store = openStore(cfg);
-    const gh = github(cfg, token);
-    const imported = !!store.meta.get("hubLogin");
-    const hubLogin = store.meta.get("hubLogin") ?? (await gh.viewerLogin());
-    // The registry token is the admin user's: hgs and the pane use it.
-    if (new Auth(store).ensure(hubLogin, cfg.token, "admin")) log({ msg: "admin user set from the registry", name: hubLogin });
-    if (!cfg.repoId) await logRepoId(cfg, token);
+    const gh = github(cfg, ghToken(false));
+    // No GitHub call before the server listens: the login, the repoId and the first import come in the loop's first
+    // fetch, whose failure is the "error" state (cause and retry) rather than an exit.
+    const auth = new Auth(store);
+    const known = store.meta.get("hubLogin");
+    if (auth.ensure(known ?? PROVISIONAL_ADMIN, cfg.token, "admin")) log({ msg: "admin user set from the registry", name: known ?? PROVISIONAL_ADMIN });
     const events = new EventHub(1000, Number(store.meta.get("lastSeq") ?? 0));
     events.subscribe((e) => store.meta.set("lastSeq", String(e.seq)));
     const backupDir = cfg.dbPath === ":memory:" ? undefined : join(dirname(cfg.dbPath), "backups");
     const loop = new SyncLoop({
-      store, gh, events, clock: realClock, hubLogin, repo: cfg.repo, intervalMs: cfg.intervalMs, log, backupDir,
+      store, gh, events, clock: realClock, hubLogin: known ?? PROVISIONAL_ADMIN, repo: cfg.repo, intervalMs: cfg.intervalMs, log, backupDir,
       settings: registryReader(paths().registry, cfg.repo, () => Date.now()),
+      importWhenEmpty: true,
+      onLogin: (login) => { if (auth.ensure(login, cfg.token, "admin")) log({ msg: "admin user set from the registry", name: login }); },
     });
-    // Up first, so `hgs hub start` sees the port while a first import runs (state "starting").
-    const server = startServer({ store, auth: new Auth(store), events, sync: loop, options: new StoreOptions(store), port: cfg.port });
-    log({ msg: "serving", url: server.url, repo: cfg.repo, login: hubLogin, intervalMs: cfg.intervalMs });
-    if (!imported) {
-      log({ msg: "empty store: importing", repo: cfg.repo });
-      const r = await initHub({ store, gh, repo: cfg.repo });
-      log({ msg: "init", ...r, login: hubLogin, points: gh.pointsUsed() });
-    }
+    const server = startServer({ store, auth, events, sync: loop, options: new StoreOptions(store), port: cfg.port });
+    log({ msg: "serving", url: server.url, repo: cfg.repo, login: known, intervalMs: cfg.intervalMs });
     loop.start();
     const stop = async () => { loop.stop(); await server.stop(); store.close(); process.exit(0); };
     process.on("SIGINT", stop);

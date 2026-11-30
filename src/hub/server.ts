@@ -6,6 +6,7 @@ import type { EventHub } from "./events.ts";
 import type { Store } from "../store/store.ts";
 import type { GitHubClient } from "../sync/github.ts";
 import { runCycle, type Clock } from "../sync/cycle.ts";
+import { initHub } from "../sync/init.ts";
 import { classifyError } from "../sync/errors.ts";
 import type { AccountReading, CycleReport, ErrorCause, FetchLogEntry, HubEvent, HubStateName, Json, LinkedProject, ProjectRef, SyncStatus } from "../shared/types.ts";
 import { BusyError, GitHubError } from "../shared/errors.ts";
@@ -110,6 +111,13 @@ export interface LoopDeps {
   checkMs?: number;
   /** Local-time helpers for points.today/byHour (tests pass utcLocal). */
   local?: LocalTime;
+  /**
+   * serve: an empty store (never imported) imports as its first fetch, so a refused or failed import is the
+   * "error" state with its cause, retried every interval, never an exit. hubLogin is then a placeholder until
+   * the import learns the login and calls onLogin.
+   */
+  importWhenEmpty?: boolean;
+  onLogin?: (login: string) => void;
 }
 
 const MIN = 60_000;
@@ -177,11 +185,12 @@ export class SyncLoop implements SyncControl {
     try {
       const info = await this.d.gh.repoInfo();
       this.d.store.meta.set("linkedProjects", JSON.stringify({ at: new Date(now).toISOString(), projects: info.projects }));
+      if (this.d.store.meta.get("repoId") !== info.repoId) this.log({ msg: "repoId", repo: this.d.repo, repoId: info.repoId });
       this.d.store.meta.set("repoId", info.repoId);
     } catch (e) {
-      // Transient: the cycle meets it too and records it; read again on the next fetch. Without a Project it doesn't matter.
+      // Read again on the next fetch. Transient: the cycle meets it too and records it. Without a Project it doesn't matter.
       const transient = e instanceof GitHubError && !e.permanent;
-      if (transient) this.linkedReadAt = null;
+      this.linkedReadAt = null;
       if (transient || this.cfg.project === "none") { this.log({ level: "warn", msg: "linked Projects unreadable", error: (e as Error).message }); return; }
       throw e;
     }
@@ -310,8 +319,9 @@ export class SyncLoop implements SyncControl {
     let report: CycleReport | null = null, error: unknown = null, outcome: FetchOutcome;
     try {
       await this.readLinkedIfDue();
-      this.applyProject();
-      report = await runCycle({ store, gh, events, clock, hubLogin, repo, log: this.log });
+      this.applyProject(); // before an import too, so it reads the right Project's Status once
+      if (this.needsImport()) report = await this.importNow();
+      else report = await runCycle({ store, gh, events, clock, hubLogin: store.meta.get("hubLogin") ?? hubLogin, repo, log: this.log });
       const account = gh.lastRate();
       outcome = report.paused === "budget" ? { kind: "budget", resetAt: account?.resetAt ?? parse<{ resetAt?: string } | null>(store.meta.get("budget"), null)?.resetAt ?? null }
         : report.paused === "unreachable" ? { kind: "error", error: report.error ?? { cause: "unreachable", message: "GitHub unreachable" } }
@@ -330,6 +340,24 @@ export class SyncLoop implements SyncControl {
     const next = stateAfterFetch(outcome);
     this.setState(next.state, next);
     return { report, error };
+  }
+
+  /** Never imported: no finished import and no cycle on record (meta "imported" is set once initHub completes). */
+  private needsImport(): boolean {
+    const m = this.d.store.meta;
+    return !!this.d.importWhenEmpty && !m.get("imported") && !m.get("lastCycle");
+  }
+
+  private async importNow(): Promise<CycleReport> {
+    const { store, gh, repo, clock } = this.d;
+    const startedAt = clock.now().toISOString(), p0 = gh.pointsUsed();
+    this.log({ msg: "empty store: importing", repo });
+    const r = await initHub({ store, gh, repo });
+    store.meta.set("imported", clock.now().toISOString());
+    const login = store.meta.get("hubLogin")!;
+    this.log({ msg: "init", ...r, login, points: gh.pointsUsed() - p0 });
+    this.d.onLogin?.(login);
+    return { startedAt, finishedAt: clock.now().toISOString(), pulled: r.issues, gone: 0, expired: 0, points: gh.pointsUsed() - p0 };
   }
 
   /** Starts a fetch now unless one runs (then, with followUp, one more right after it). */
