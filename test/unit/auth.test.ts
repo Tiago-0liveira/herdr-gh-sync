@@ -48,3 +48,16 @@ test("ensure restores a revoked user with the new role", () => {
   expect(a.ensure("alex", t, "admin")).toBe(true);
   expect(a.verify(t)).toEqual({ name: "alex", role: "admin", owner: "alex" });
 });
+test("ensure takes the token over from another name that holds it (no UNIQUE hash clash)", () => {
+  const a = new Auth(new Store(":memory:"));
+  const t = a.issue("tiago", "admin"); // e.g. config.json's token, issued under another name
+  expect(a.ensure("Tiago-0liveira", t, "admin")).toBe(true);
+  expect(a.verify(t)).toEqual({ name: "Tiago-0liveira", role: "admin", owner: "Tiago-0liveira" });
+});
+test("ensure with a token whose old row was revoked (hidden from verify) doesn't clash", () => {
+  const a = new Auth(new Store(":memory:"));
+  const t = a.issue("box", "write");
+  a.revoke("box");
+  expect(a.ensure("Tiago-0liveira", t, "admin")).toBe(true);
+  expect(a.verify(t)!.name).toBe("Tiago-0liveira");
+});

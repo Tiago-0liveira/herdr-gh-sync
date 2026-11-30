@@ -30,7 +30,12 @@ export class Auth {
   ensure(name: string, token: string, role: Role): boolean {
     const cur = this.verify(token);
     if (cur && cur.name === name && cur.role === role && cur.owner === name) return false;
-    this.store.putUser({ name, hash: sha256(token), role, owner: name });
+    const hash = sha256(token);
+    // users.hash is UNIQUE: a row of another name (live or revoked) holding this token gives it up first.
+    this.store.db.transaction(() => {
+      this.store.db.query("DELETE FROM users WHERE hash = ? AND name <> ?").run(hash, name);
+      this.store.putUser({ name, hash, role, owner: name });
+    })();
     return true;
   }
 
