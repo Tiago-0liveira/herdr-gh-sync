@@ -44,11 +44,9 @@ ok "GitHub account: $(gh api user --jq .login)"
 
 # 3. Where hgs lives ---------------------------------------------------------------------------
 # hgs on your PATH always runs the main checkout, never a worktree (worktrees come and go).
-main="$(main_checkout)"
-if [ "$main" != "$here" ]; then
-  warn "this is a worktree ($here); hgs and the hubs will run from the main checkout $main"
-fi
+# common.sh set $main (and warned when this is a worktree).
 [ -x "$main/bin/hgs" ] || die "$main/bin/hgs is missing: is $main a checkout of herdr-gh-sync?"
+[ -f "$main/src/shared/registry.ts" ] || die "the main checkout $main doesn't have per-repo hubs yet: merge or pull this branch there first, then re-run"
 
 # 4. Dependencies ------------------------------------------------------------------------------
 say "Dependencies"

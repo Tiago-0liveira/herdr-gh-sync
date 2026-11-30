@@ -1,6 +1,5 @@
 # Shared helpers for setup.sh, start.sh and stop.sh. Sourced, not run.
 here="$(cd "$(dirname "$0")/.." && pwd)"
-hgs() { bun "$here/bin/hgs" "$@"; }
 
 say()  { printf '\033[1m==>\033[0m %s\n' "$*"; }
 ok()   { printf '    \033[32mok\033[0m %s\n' "$*"; }
@@ -19,3 +18,10 @@ main_checkout() {
   common="$(git -C "$here" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || { echo "$here"; return; }
   dirname "$common"
 }
+
+# hgs: the main checkout's, like the one on your PATH, so hubs never run code from a worktree that may go away.
+main="$(main_checkout)"
+hgs() { bun "$main/bin/hgs" "$@"; }
+if [ "$main" != "$here" ]; then
+  printf '    \033[33m!\033[0m %s\n' "this is a worktree ($here); hgs and the hubs run from the main checkout $main" >&2
+fi
