@@ -194,8 +194,10 @@ export function usageView(usage = {}) {
   const awake = repos.filter((r) => r.answer === "on" && r.running && AWAKE.has(r.sync?.state ?? "live") && r.sync);
   const hubsPace = awake.reduce((n, r) => n + (r.sync.points?.avgPerFetch ?? 0) * FETCHES_PER_HOUR, 0);
   const pausedRepo = syncs.find((y) => y.state === "paused");
-  const hour = hourView(account, hubsThisHour, usage.history ?? [], {
-    now, hubsPace, login: usage.login, paused: !!pausedRepo, pausedSince: pausedRepo?.stateSince ?? null, lastReading: usage.lastReading ?? null,
+  // Every hub asleep or stopped: nothing has asked GitHub, so the newest reading is only "the last one known".
+  const fresh = awake.length > 0;
+  const hour = hourView(fresh ? account : null, hubsThisHour, usage.history ?? [], {
+    now, hubsPace, login: usage.login, paused: !!pausedRepo, pausedSince: pausedRepo?.stateSince ?? null, lastReading: fresh ? usage.lastReading ?? null : account ?? usage.lastReading ?? null,
   });
 
   const rows = repos.map((r) => {

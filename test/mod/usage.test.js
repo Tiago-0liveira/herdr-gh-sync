@@ -229,3 +229,9 @@ test("usageView: F1's notListed rows ({ name, kind, machine })", () => {
   const v = usageView({ repos: [], now: at(15), notListed: [{ name: "notes", kind: "notRepo" }, { name: "vps-infra", kind: "otherMachine", machine: "vps" }] });
   expect(v.notListed).toBe("Not listed: notes (not a GitHub repo), vps-infra (on vps).");
 });
+
+test("usageView: every hub asleep or stopped → no fresh reading, with the last one known", () => {
+  const v = usageView({ repos: [{ repo: "o/b", answer: "on", running: true, sync: sync({ state: "asleep", account: reading(14, 40, 1088) }) }], login: "tiago", now: at(15, 30) });
+  expect(v.hour.noReading).toBe(true);
+  expect(v.hour.lines[0]).toBe("No fresh reading: every hub is asleep, so nothing has asked GitHub since 14:40. Then it was 3,912 left of 5,000.");
+});
