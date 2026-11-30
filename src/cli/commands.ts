@@ -5,7 +5,7 @@ import { DEFAULT_SLEEP_AFTER_MIN } from "../shared/registry.ts";
 import { DEFAULT_BASE, DEFAULT_REVIEWERS, DEFAULT_CLAIM_NAME, DEFAULT_REVIEW_PROMPT, DEFAULT_START_PROMPT } from "../shared/agent-runs.ts";
 import { HubClient } from "./client.ts";
 import { cleanWorktree, launch, review } from "./launch.ts";
-import { hubStart, hubStop, hubsList, repoOffOrNever, repoOn, repoProject, reposScan, resolveHub, setSleepAfter, type HubsCtx } from "./hubs.ts";
+import { hubRestart, hubStart, hubStop, hubsList, repoOffOrNever, repoOn, repoProject, reposScan, resolveHub, setChooseReposShown, setSleepAfter, type HubsCtx, type StartResult } from "./hubs.ts";
 
 export interface Args { pos: string[]; flags: Map<string, string[]>; bools: Set<string> }
 export interface Ctx extends HubsCtx {
@@ -44,6 +44,11 @@ async function client(ctx: Ctx, a: Args): Promise<HubClient> {
   return ctx.makeClient(h.url, h.token);
 }
 
+function startText(r: StartResult): string {
+  if (r.error) return `the hub for ${r.repo} didn't start: ${r.error}`;
+  return r.started ? `started the hub for ${r.repo} at ${r.url}${r.terminal ? ` (terminal ${r.terminal})` : ""}` : `the hub for ${r.repo} is already running at ${r.url}`;
+}
+
 const ref = (i: HubIssue) => (i.number ? `#${i.number}` : i.id);
 
 function issueLine(i: HubIssue): string {
@@ -72,7 +77,7 @@ function issueText(i: HubIssue): string {
 function show(ctx: Ctx, v: unknown, text: () => string) { ctx.out(ctx.json ? JSON.stringify(v, null, 2) : text()); }
 
 /** sleepAfterMin lives in the registry (hubs.json), the others in config.json. */
-const CONFIG_KEYS = ["sleepAfterMin", "hubUrl", "token", "launch.program", "launch.argv", "launch.name", "launch.prompt", "launch.base", "reviewPrompt"];
+const CONFIG_KEYS = ["sleepAfterMin", "chooseReposShown", "hubUrl", "token", "launch.program", "launch.argv", "launch.name", "launch.prompt", "launch.base", "reviewPrompt"];
 const CONFIG_DEFAULTS: Record<string, string> = {
   "launch.name": DEFAULT_CLAIM_NAME, "launch.prompt": DEFAULT_START_PROMPT, "launch.base": DEFAULT_BASE, reviewPrompt: DEFAULT_REVIEW_PROMPT,
 };
@@ -89,6 +94,11 @@ export const COMMANDS: Record<string, (ctx: Ctx, a: Args) => Promise<number>> = 
     const op = a.pos[1], key = a.pos[2];
     if (!["get", "set", "unset"].includes(op ?? "")) throw new UsageError("config get <key> | config set <key> <value> | config unset <key>");
     if (!key || !CONFIG_KEYS.includes(key)) throw new UsageError(`config keys are ${CONFIG_KEYS.join(", ")}`);
+    if (key === "chooseReposShown") {
+      const r = op === "get" ? { chooseReposShown: ctx.registry.load()?.chooseReposShown ?? false } : await setChooseReposShown(ctx, op === "set" ? a.pos[3] : "false");
+      show(ctx, r, () => String(r.chooseReposShown));
+      return 0;
+    }
     if (key === "sleepAfterMin") {
       const r = op === "get" ? { sleepAfterMin: ctx.registry.load()?.sleepAfterMin ?? DEFAULT_SLEEP_AFTER_MIN } : await setSleepAfter(ctx, op === "set" ? a.pos[3] : String(DEFAULT_SLEEP_AFTER_MIN));
       show(ctx, r, () => (op === "get" ? String(r.sleepAfterMin) : `sleepAfterMin = ${r.sleepAfterMin}${r.sleepAfterMin ? "" : " (never)"}`));
@@ -244,9 +254,9 @@ export const COMMANDS: Record<string, (ctx: Ctx, a: Args) => Promise<number>> = 
   async repo(ctx, a) {
     const op = a.pos[1], name = need(a.pos[2], "<owner/name>");
     if (op === "on") {
-      const r = await repoOn(ctx, name, { project: one(a, "--project"), noStart: a.bools.has("--no-start") });
-      show(ctx, r, () => `${r.repo} is on (port ${r.port})${r.started ? ", hub started" : ""}`);
-      return 0;
+      const r = await repoOn(ctx, name, { project: one(a, "--project"), noStart: a.bools.has("--no-start"), repoId: one(a, "--repo-id") });
+      show(ctx, r, () => `${r.repo} is on (port ${r.port})${r.started ? ", hub started" : ""}${r.error ? `; the hub didn't start: ${r.error}` : ""}`);
+      return r.error ? 1 : 0;
     }
     if (op === "off" || op === "never") {
       const r = await repoOffOrNever(ctx, name, op);
@@ -262,17 +272,17 @@ export const COMMANDS: Record<string, (ctx: Ctx, a: Args) => Promise<number>> = 
   },
   async hub(ctx, a) {
     const op = a.pos[1], name = need(a.pos[2], "<owner/name>");
-    if (op === "start") {
-      const r = await hubStart(ctx, name);
-      show(ctx, r, () => r.started ? `started the hub for ${r.repo} at ${r.url}${r.terminal ? ` (terminal ${r.terminal})` : ""}` : `the hub for ${r.repo} is already running at ${r.url}`);
-      return 0;
+    if (op === "start" || op === "restart") {
+      const r = op === "start" ? await hubStart(ctx, name) : await hubRestart(ctx, name);
+      show(ctx, r, () => startText(r));
+      return r.error ? 1 : 0;
     }
     if (op === "stop") {
       const r = await hubStop(ctx, name);
       show(ctx, r, () => r.stopped ? `stopped the hub for ${r.repo}` : `the hub for ${r.repo} wasn't running (or wasn't started by hgs)`);
       return 0;
     }
-    throw new UsageError("hub start|stop <owner/name>");
+    throw new UsageError("hub start|stop|restart <owner/name>");
   },
   async hubs(ctx) {
     const r = await hubsList(ctx);
@@ -290,8 +300,8 @@ export const COMMANDS: Record<string, (ctx: Ctx, a: Args) => Promise<number>> = 
 export const USAGE = `usage: hgs <command> [--json] [--repo <owner/name>]
   repos scan <folder>…           repo on <owner/name> [--project <id|none>] [--no-start]
   repo off|never <owner/name>    repo project <owner/name> <projectId|none>
-  hub start|stop <owner/name>    hubs
-  config set sleepAfterMin <0|10|20|30|60>
+  hub start|stop|restart <owner/name>   hubs      repo on … [--repo-id <R_…>]
+  config set sleepAfterMin <0|10|20|30|60>   config set chooseReposShown true|false
   login <url> <token>            config get|set|unset <key> [value]
   list [--status --assignee --label --worker --q]
   show <id>

@@ -117,15 +117,31 @@ test("registryReader: the entry's sleepAfterMin and project, re-read at most onc
   saveRegistry(p, { version: 1, sleepAfterMin: 20, repos: { "a/b": entry({ project: { id: "PVT_1", number: 4, title: "B" } }) } });
   let now = 0;
   const read = registryReader(p, "A/B", () => now);
-  expect(read()).toEqual({ sleepAfterMin: 20, project: { id: "PVT_1", number: 4, title: "B" } });
-  saveRegistry(p, { version: 1, sleepAfterMin: 60, repos: { "a/b": entry({ project: "none" }) } });
+  expect(read()).toEqual({ sleepAfterMin: 20, project: { id: "PVT_1", number: 4, title: "B" }, answer: "on" });
+  saveRegistry(p, { version: 1, sleepAfterMin: 60, repos: { "a/b": entry({ project: "none", answer: "off" }) } });
   now = 59_000;
   expect(read().sleepAfterMin).toBe(20);
   now = 60_000;
-  expect(read()).toEqual({ sleepAfterMin: 60, project: "none" });
+  expect(read()).toEqual({ sleepAfterMin: 60, project: "none", answer: "off" });
   writeFileSync(p, "{broken");
   now = 200_000;
-  expect(read()).toEqual({ sleepAfterMin: 60, project: "none" }); // a bad read keeps the last good one
+  expect(read()).toEqual({ sleepAfterMin: 60, project: "none", answer: "off" }); // a bad read keeps the last good one
+  saveRegistry(p, { version: 1, sleepAfterMin: 60, repos: {} });
+  now = 300_000;
+  expect(read().answer).toBeNull(); // the entry is gone
+});
+
+test("chooseReposShown: absent = unset, round-trips true and false; the migration leaves it unset", () => {
+  const p = join(tmp(), "hubs.json");
+  saveRegistry(p, { ...emptyRegistry() });
+  expect(loadRegistry(p)!.chooseReposShown).toBeUndefined();
+  saveRegistry(p, { ...emptyRegistry(), chooseReposShown: true });
+  expect(loadRegistry(p)!.chooseReposShown).toBe(true);
+  saveRegistry(p, { ...emptyRegistry(), chooseReposShown: false });
+  expect(loadRegistry(p)!.chooseReposShown).toBe(false);
+  const d = tmp(), hub = join(d, "hub.json");
+  writeFileSync(hub, JSON.stringify({ repo: "a/b", repoId: "R", projectId: "P" }));
+  expect(migrateFromHubJson({ hubJsonPath: hub, clientConfigPath: join(d, "c.json"), home: "/h", now: new Date() })).not.toHaveProperty("chooseReposShown");
 });
 
 test("updateRegistry: overlapping updates each re-read inside the lock, so none is lost", async () => {

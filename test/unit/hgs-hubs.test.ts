@@ -10,6 +10,7 @@ import type { Lookup } from "../../src/sync/lookup.ts";
 import type { HubClient } from "../../src/cli/client.ts";
 
 type Call = { cmd: string; args: string[] };
+type Term = { address: string; labels: Record<string, string>; argv?: string[]; port?: number; state?: "live" | "finished"; exit_code?: number | null };
 type Reply = { code: number; stdout?: string; stderr?: string };
 
 const entry = (o: Partial<RepoEntry> = {}): RepoEntry => ({
@@ -23,8 +24,13 @@ function fake(o: {
   sync?: Record<number, Record<string, unknown>>; startUp?: boolean;
   /** A real hubs.json (with its lock) instead of the in-memory one. */
   file?: string;
-  /** Herdr terminals: `hc ls --label` keeps those carrying ALL the labels (as the real hc does); `hc get` omits none. */
-  terminals?: { address: string; labels: Record<string, string>; listed?: "labels" | "bare"; port?: number }[];
+  /**
+   * Herdr terminals, answered in hc's real shapes (hc-shapes.md): `hc ls --json --label…` keeps those carrying ALL the
+   * labels and lists no labels; `hc get --json` has labels, argv, pid, state, exit_code; `hc run --bg --json` adds one.
+   */
+  terminals?: Term[];
+  /** The started hub exits at once with this code (hc) / its pid vanishes (nohup), the port never answering. */
+  dies?: number;
   /** pid → its command line, for `ps -p <pid> -o command=`. */
   procs?: Record<string, string>;
 } = {}) {
@@ -34,7 +40,15 @@ function fake(o: {
   const up = new Set(o.up ?? []);
   const calls: Call[] = [], saved: Registry[] = [], outs: string[] = [], lookups: string[][] = [], posts: { url: string; project: unknown }[] = [];
   const files = { ...(o.files ?? {}) };
-  const terms = [...(o.terminals ?? [])];
+  const terms: Term[] = [...(o.terminals ?? [])];
+  let nextTerm = 1;
+  const lsEntry = (t: Term) => ({ address: t.address, agent: "bun", cwd: "/opt/hgs", state: t.state ?? "live", turn: 0 });
+  const getEntry = (t: Term) => ({
+    address: t.address, argv: t.argv ?? ["scripts/run-hub.sh", "serve"], cols: 200, created_ms: 1796058788423, cwd: "/opt/hgs", die_with_parent: false,
+    exit_code: t.exit_code ?? null, finished_ms: t.exit_code == null ? null : 1796058790000, identity: "ghostty", keep: false, labels: t.labels, name: null,
+    notify: true, parent: null, pid: 88539, reason: null, reported: false, rm: false, rows: 120, screen: "exact", signal: null, state: t.state ?? "live",
+    status: null, status_ms: null, template: null, title: "", turn: 0,
+  });
   const locks = new Map<string, Promise<unknown>>();
   let t = Date.parse("2026-11-30T10:00:00Z");
   const run = async (cmd: string, args: string[]) => {
@@ -49,13 +63,12 @@ function fake(o: {
     if (cmd === "hc" && args[0] === "ls") {
       if (!o.hc && !o.terminals) return { code: 1, stdout: "", stderr: "no herdr" };
       const want = args.flatMap((a, i) => (args[i - 1] === "--label" ? [a] : []));
-      const list = terms.filter((t) => want.every((w) => { const [k, v] = w.split("="); return t.labels[k!] === v; }))
-        .map((t) => (t.listed === "bare" ? { address: t.address } : { address: t.address, labels: t.labels }));
-      return { code: 0, stdout: JSON.stringify({ terminals: list }), stderr: "" };
+      const list = terms.filter((t) => want.every((w) => { const [k, v] = w.split("="); return t.labels[k!] === v; })).map(lsEntry);
+      return { code: 0, stdout: JSON.stringify({ hidden_finished: 0, terminals: list }), stderr: "" };
     }
     if (cmd === "hc" && args[0] === "get") {
       const t = terms.find((x) => x.address === args.at(-1));
-      return t && args.includes("--json") ? { code: 0, stdout: JSON.stringify({ address: t.address, labels: t.labels }), stderr: "" } : { code: 1, stdout: "", stderr: "no" };
+      return t && args.includes("--json") ? { code: 0, stdout: JSON.stringify(getEntry(t)), stderr: "" } : { code: 1, stdout: "", stderr: "no such terminal" };
     }
     if (cmd === "hc" && args[0] === "kill") {
       const i = terms.findIndex((x) => x.address === args[1]);
@@ -65,9 +78,21 @@ function fake(o: {
       return { code: 0, stdout: "", stderr: "" };
     }
     if (cmd === "ps") { const c = o.procs?.[args[1]!]; return c ? { code: 0, stdout: c + "\n", stderr: "" } : { code: 1, stdout: "", stderr: "" }; }
+    if (cmd === "kill" && args[0] === "-0") return { code: o.dies === undefined ? 0 : 1, stdout: "", stderr: "" };
     if (cmd === "kill") { if (!o.procs?.[args[0]!]) return { code: 1, stdout: "", stderr: "no such process" }; delete o.procs[args[0]!]; for (const p of [...up]) up.delete(p); return { code: 0, stdout: "", stderr: "" }; }
-    const startUp = () => { const e = Object.entries(current()?.repos ?? {}).find(([k]) => args.includes(k))?.[1]; if (e && o.startUp !== false) up.add(e.port); };
-    if (cmd === "hc" && args[0] === "run") { startUp(); return { code: 0, stdout: "w1:t7\n", stderr: "" }; }
+    const startUp = () => {
+      const e = Object.entries(current()?.repos ?? {}).find(([k]) => args.includes(k))?.[1];
+      if (e && o.startUp !== false && o.dies === undefined) up.add(e.port);
+      return e;
+    };
+    if (cmd === "hc" && args[0] === "run") {
+      const e = startUp();
+      const sep = args.indexOf("--");
+      const labels = Object.fromEntries(args.flatMap((a, i) => (args[i - 1] === "--label" && i < sep ? [a.split("=") as [string, string]] : [])));
+      const t: Term = { address: `t${nextTerm++}x`, labels, argv: args.slice(sep + 1), port: e?.port, ...(o.dies !== undefined ? { state: "finished", exit_code: o.dies } : {}) };
+      terms.push(t);
+      return { code: 0, stdout: JSON.stringify(lsEntry({ ...t, state: "live" })) + "\n", stderr: "" };
+    }
     if (cmd === "sh") { startUp(); return { code: 0, stdout: "5151\n", stderr: "" }; }
     return { code: 0, stdout: "", stderr: "" };
   };
@@ -199,14 +224,32 @@ test("repo on an existing off entry keeps its port, store and token and starts i
   expect(f.lookups).toEqual([]); // repoId already known: no lookup
 });
 
+test("repo on --repo-id (from the scan just run) needs no second lookup", async () => {
+  const f = fake({ registry: reg({}) });
+  await cmd(f, ["repo", "on", "a/b", "--repo-id", "R_scan", "--no-start"]);
+  expect(f.lookups).toEqual([]);
+  expect(f.reg!.repos["a/b"]!.repoId).toBe("R_scan");
+});
+
+test("config set chooseReposShown true|false writes the registry; get reads it (absent = false)", async () => {
+  const f = fake({ registry: reg({ "a/b": entry() }) });
+  expect((await cmd(f, ["config", "get", "chooseReposShown"])).out).toEqual({ chooseReposShown: false });
+  expect((await cmd(f, ["config", "set", "chooseReposShown", "true"])).out).toEqual({ chooseReposShown: true });
+  expect(f.reg!.chooseReposShown).toBe(true);
+  expect(f.reg!.repos["a/b"]).toBeDefined();
+  expect((await cmd(f, ["config", "set", "chooseReposShown", "false"])).out).toEqual({ chooseReposShown: false });
+  await expect(cmd(f, ["config", "set", "chooseReposShown", "yes"])).rejects.toThrow("true or false");
+});
+
 // ------------------------------------------------------------------------------------------------ hub start / stop
 
-test("hub start in Herdr: hc run --bg --no-parent with both labels; waits for the port", async () => {
+test("hub start in Herdr: hc run --bg --json --no-parent with both labels; the address from its JSON; waits for the port", async () => {
   const f = fake({ registry: reg({ "a/b": entry({ port: 7424 }) }), hc: true });
   const r = await cmd(f, ["hub", "start", "a/b"]);
-  expect(r.out).toEqual({ repo: "a/b", port: 7424, url: "http://127.0.0.1:7424", started: true, terminal: "w1:t7" });
+  expect(r.code).toBe(0);
+  expect(r.out).toEqual({ repo: "a/b", port: 7424, url: "http://127.0.0.1:7424", started: true, terminal: "t1x" });
   expect(f.calls.find((c) => c.args[0] === "run")!.args).toEqual([
-    "run", "--bg", "--no-parent", "--cwd", "/opt/hgs", "--label", "app=herdr-gh-sync-hub", "--label", "repo=a/b",
+    "run", "--bg", "--json", "--no-parent", "--cwd", "/opt/hgs", "--label", "app=herdr-gh-sync-hub", "--label", "repo=a/b",
     "--", "scripts/run-hub.sh", "serve", "--repo", "a/b",
   ]);
 });
@@ -239,8 +282,71 @@ test("hub start refuses a repo that isn't on; gives up after 30 s", async () => 
   const f = fake({ registry: reg({ "a/b": entry({ answer: "off" }) }) });
   await expect(hubStart(f.ctx, "a/b")).rejects.toThrow("hgs sync is off for a/b");
   await expect(hubStart(f.ctx, "q/q")).rejects.toThrow("hgs sync is off for q/q");
-  const g = fake({ registry: reg({ "a/b": entry() }), hc: true, startUp: false });
-  await expect(hubStart(g.ctx, "a/b")).rejects.toThrow("didn't answer on port 7420 within 30 s");
+});
+
+test("a hub that never answers: started false with an error after 30 s, exit 1 — never claimed started", async () => {
+  const f = fake({ registry: reg({ "a/b": entry() }), hc: true, startUp: false });
+  const r = await cmd(f, ["hub", "start", "a/b"]);
+  expect(r.code).toBe(1);
+  expect(r.out.started).toBe(false);
+  expect(r.out.error).toContain("didn't answer on port 7420 within 30 s");
+  expect(r.out.error).toContain("hc read t1x");
+});
+
+test("a hub whose terminal exits: started false at once with the exit code (no 30 s wait)", async () => {
+  const f = fake({ registry: reg({ "a/b": entry() }), hc: true, dies: 1 });
+  const t0 = f.ctx.now().getTime();
+  const r = await hubStart(f.ctx, "a/b");
+  expect(r).toMatchObject({ started: false, terminal: "t1x" });
+  expect(r.error).toContain("the hub for a/b exited (exit 1)");
+  expect(f.ctx.now().getTime() - t0).toBeLessThan(5000);
+});
+
+test("a nohup hub that exits: started false with the log's tail, no pid file", async () => {
+  const log = "/home/x/.local/state/herdr-gh-sync/a__b.log";
+  const f = fake({ registry: reg({ "a/b": entry() }), dies: 1, files: { [log]: "line 1\nherdr-gh-sync: EADDRINUSE 7420\n" } });
+  const r = await cmd(f, ["hub", "start", "a/b"]);
+  expect(r.code).toBe(1);
+  expect(r.out.started).toBe(false);
+  expect(r.out.error).toContain("exited");
+  expect(r.out.error).toContain("EADDRINUSE 7420");
+  expect(f.files["/home/x/.local/state/herdr-gh-sync/a__b.pid"]).toBeUndefined();
+});
+
+test("repo on whose hub doesn't start: saved on, started false with the error, exit 1", async () => {
+  const f = fake({ registry: reg({}), hc: true, dies: 3 });
+  const r = await cmd(f, ["repo", "on", "a/b"]);
+  expect(r.code).toBe(1);
+  expect(r.out).toMatchObject({ repo: "a/b", answer: "on", started: false });
+  expect(r.out.error).toContain("exit 3");
+  expect(f.reg!.repos["a/b"]!.answer).toBe("on");
+});
+
+test("a start queued behind repo off spawns nothing: the answer is read again inside the lock", async () => {
+  const f = fake({ registry: reg({ "a/b": entry() }), hc: true });
+  let release!: () => void;
+  const held = f.ctx.withLock("a__b.hub", () => new Promise<void>((r) => { release = r; }));
+  const start = hubStart(f.ctx, "a/b");
+  await f.ctx.registry.update((r) => ({ ...r!, repos: { "a/b": { ...r!.repos["a/b"]!, answer: "off" } } }));
+  release(); await held;
+  await expect(start).rejects.toThrow("hgs sync is off for a/b");
+  expect(f.calls.some((c) => c.args[0] === "run")).toBe(false);
+});
+
+test("hub restart stops, then starts (a new process reads gh auth token again)", async () => {
+  const f = fake({ registry: reg({ "a/b": entry({ port: 7424 }) }), up: [7424], hc: true, terminals: [{ address: "t9", labels: { app: APP, repo: "a/b" }, port: 7424 }] });
+  const r = await cmd(f, ["hub", "restart", "a/b"]);
+  expect(r.code).toBe(0);
+  expect(r.out).toMatchObject({ repo: "a/b", started: true });
+  const order = f.calls.filter((c) => c.cmd === "hc" && (c.args[0] === "kill" || c.args[0] === "run")).map((c) => c.args[0]);
+  expect(order).toEqual(["kill", "run"]);
+});
+
+test("hub restart when something else holds the port: started false with an error", async () => {
+  const f = fake({ registry: reg({ "a/b": entry({ port: 7424 }) }), up: [7424], hc: true });
+  const r = await cmd(f, ["hub", "restart", "a/b"]);
+  expect(r.code).toBe(1);
+  expect(r.out.error).toContain("still answers on port 7424");
 });
 
 const APP = "herdr-gh-sync-hub";
@@ -266,14 +372,14 @@ test("hub stop of the migrated hub (port 7417) finds the start.sh-era terminal c
   const f = fake({
     registry: reg({ "s/x": entry({ port: 7417 }) }), files: { [`${STATE}/hub.pid`]: "99" },
     terminals: [
-      { address: "w1:t9", labels: { app: APP }, listed: "bare" }, // labels only through hc get --json
-      { address: "w1:t8", labels: { app: APP, repo: "c/d" } }, // another repo's hub: left alone
+      { address: "w1:t9", labels: { app: APP }, argv: ["scripts/run-hub.sh", "serve"] }, // pre-v4: no repo label, no --repo
+      { address: "w1:t8", labels: { app: APP, repo: "c/d" }, argv: ["scripts/run-hub.sh", "serve", "--repo", "c/d"] }, // another repo's hub: left alone
     ],
     procs: { "99": "bun bin/herdr-gh-sync serve" },
   });
   expect((await hubStop(f.ctx, "s/x")).stopped).toBe(true);
   expect(f.terms.map((t) => t.address)).toEqual(["w1:t8"]);
-  expect(f.calls.find((c) => c.args[0] === "get")!.args).toEqual(["get", "--json", "w1:t9"]);
+  expect(f.calls.filter((c) => c.args[0] === "get").map((c) => c.args)).toEqual([["get", "--json", "w1:t9"], ["get", "--json", "w1:t8"]]);
   expect(f.calls.some((c) => c.cmd === "kill" && c.args[0] === "99")).toBe(true);
 });
 

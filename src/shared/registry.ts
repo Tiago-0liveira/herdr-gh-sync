@@ -22,7 +22,8 @@ export interface RepoEntry {
   intervalMs?: number;
   steps?: Step[];
 }
-export interface Registry { version: 1; sleepAfterMin: number; repos: Record<string, RepoEntry> }
+/** chooseReposShown: the pane has shown Choose repos once (absent = false; the migration doesn't set it). */
+export interface Registry { version: 1; sleepAfterMin: number; chooseReposShown?: boolean; repos: Record<string, RepoEntry> }
 
 export const DEFAULT_SLEEP_AFTER_MIN = 30;
 export const SLEEP_PRESETS = [0, 10, 20, 30, 60] as const;
@@ -86,7 +87,7 @@ export function loadRegistry(path: string): Registry | null {
   const src = (raw.repos ?? {}) as Record<string, unknown>;
   for (const [k, v] of Object.entries(src)) repos[k] = parseEntry(k, v);
   const s = raw.sleepAfterMin;
-  return { version: 1, sleepAfterMin: typeof s === "number" && s >= 0 ? s : DEFAULT_SLEEP_AFTER_MIN, repos };
+  return { version: 1, sleepAfterMin: typeof s === "number" && s >= 0 ? s : DEFAULT_SLEEP_AFTER_MIN, ...(raw.chooseReposShown === true ? { chooseReposShown: true } : raw.chooseReposShown === false ? { chooseReposShown: false } : {}), repos };
 }
 
 /** Writes a temp file of its own (mode 600), then renames it over `path`. Writers go through updateRegistry. */
@@ -160,18 +161,20 @@ export async function allocatePort(reg: Registry | null, answers: (port: number)
   throw new Error("no free port from 7420 up");
 }
 
-export interface HubSettings { sleepAfterMin: number; project: ProjectChoice }
+/** answer: the entry's, so a hub whose repo was turned off can stop itself; null when the entry is gone. */
+export interface HubSettings { sleepAfterMin: number; project: ProjectChoice; answer: Answer | null }
 
 /** For the hub: its entry's sleepAfterMin and project, re-reading the file at most once a minute; a failed read keeps the last good values. */
 export function registryReader(path: string, repo: string, now: () => number, everyMs = 60_000): () => HubSettings {
-  let cached: HubSettings = { sleepAfterMin: DEFAULT_SLEEP_AFTER_MIN, project: null }, at = -Infinity;
+  let cached: HubSettings = { sleepAfterMin: DEFAULT_SLEEP_AFTER_MIN, project: null, answer: "on" }, at = -Infinity;
   return () => {
     if (now() - at < everyMs) return cached;
     at = now();
     try {
       const reg = loadRegistry(path);
       const e = findRepo(reg, repo)?.[1];
-      if (reg && e) cached = { sleepAfterMin: reg.sleepAfterMin, project: e.project };
+      if (reg && e) cached = { sleepAfterMin: reg.sleepAfterMin, project: e.project, answer: e.answer };
+      else if (reg) cached = { ...cached, answer: null };
     } catch { /* keep the last good values */ }
     return cached;
   };

@@ -97,53 +97,96 @@ function mustFind(reg: Registry | null, repo: string): [string, RepoEntry] {
 
 // ------------------------------------------------------------------------------------------------ hub start / stop
 
-export interface StartResult { repo: string; port: number; url: string; started: boolean; terminal?: string }
+/** started is true only when the port answered; otherwise error says why (and the log's tail when there is one). */
+export interface StartResult { repo: string; port: number; url: string; started: boolean; terminal?: string; error?: string }
+
+const DEATH_CHECK_EVERY = 4; // polls (2 s) between "is the process still there?" checks
+const LOG_TAIL_LINES = 12;
 
 /**
- * Idempotent: nothing when the port answers. Refuses a repo that isn't on. Holds the repo's start lock across the
- * check, the spawn and the wait, so overlapping starts (pane, start.sh, an agent) run one hub.
+ * Idempotent: nothing when the port answers. Refuses a repo that isn't on (re-read inside the lock, so a start
+ * queued behind `repo off` spawns nothing). Holds the repo's start lock across the check, the spawn and the wait.
+ * Never claims a start that didn't happen: a process that exits, or a port that stays quiet for 30 s, comes back as
+ * started: false with an error.
  */
 export async function hubStart(ctx: HubsCtx, repoName: string): Promise<StartResult> {
-  const hit = findRepo(ctx.registry.load(), repoName);
-  if (!hit || hit[1].answer !== "on") throw new Error(offMessage(hit?.[0] ?? repoName));
-  const [repo, e] = hit;
-  const base = { repo, port: e.port, url: hubUrl(e.port) };
-  return ctx.withLock(`${fileStem(repo)}.hub`, async (): Promise<StartResult> => {
+  const first = findRepo(ctx.registry.load(), repoName);
+  if (!first || first[1].answer !== "on") throw new Error(offMessage(first?.[0] ?? repoName));
+  return ctx.withLock(`${fileStem(first[0])}.hub`, async (): Promise<StartResult> => {
+    const hit = findRepo(ctx.registry.load(), repoName);
+    if (!hit || hit[1].answer !== "on") throw new Error(offMessage(hit?.[0] ?? repoName));
+    const [repo, e] = hit;
+    const base = { repo, port: e.port, url: hubUrl(e.port) };
     if (await ctx.answers(e.port)) return { ...base, started: false };
     const { installDir, stateDir } = ctx.paths;
-    let terminal: string | undefined, where: string, pid: string | null = null;
+    let terminal: string | undefined, pid: string | null = null, where: string;
+    const log = join(stateDir, `${fileStem(repo)}.log`);
     if ((await ctx.run("hc", ["ls", "--json"])).code === 0) {
-      const r = await ctx.run("hc", ["run", "--bg", "--no-parent", "--cwd", installDir, "--label", HUB_LABEL, "--label", `repo=${repo}`, "--", "scripts/run-hub.sh", "serve", "--repo", repo]);
-      if (r.code !== 0) throw new Error(`hc run failed: ${r.stderr.trim() || `exit ${r.code}`}`);
+      const r = await ctx.run("hc", ["run", "--bg", "--json", "--no-parent", "--cwd", installDir, "--label", HUB_LABEL, "--label", `repo=${repo}`, "--", "scripts/run-hub.sh", "serve", "--repo", repo]);
+      if (r.code !== 0) return { ...base, started: false, error: `hc run failed: ${r.stderr.trim() || `exit ${r.code}`}` };
       terminal = terminalOf(r.stdout);
       where = terminal ? `Herdr terminal ${terminal} (hc read ${terminal} shows its log)` : "a Herdr terminal";
     } else {
-      const log = join(stateDir, `${fileStem(repo)}.log`);
       const r = await ctx.run("sh", ["-c", 'mkdir -p "$1" && nohup "$2/scripts/run-hub.sh" serve --repo "$3" >>"$4" 2>&1 </dev/null & echo $!', "sh", stateDir, installDir, repo, log]);
-      if (r.code !== 0) throw new Error(`couldn't start the hub: ${r.stderr.trim() || `exit ${r.code}`}`);
+      if (r.code !== 0) return { ...base, started: false, error: `couldn't start the hub: ${r.stderr.trim() || `exit ${r.code}`}` };
       pid = /^\d+$/.test(r.stdout.trim()) ? r.stdout.trim() : null;
       where = `log ${log}`;
     }
-    const up = await waitFor(ctx, e.port, true, START_WAIT_MS);
-    // Written once we know the outcome, so a racing start can't overwrite the live hub's pid.
-    if (pid) ctx.writeText(join(stateDir, `${fileStem(repo)}.pid`), pid + "\n");
-    if (!up) throw new Error(`the hub for ${repo} didn't answer on port ${e.port} within 30 s · ${where}`);
-    return { ...base, started: true, ...(terminal ? { terminal } : {}) };
+    const end = ctx.now().getTime() + START_WAIT_MS;
+    for (let i = 1; ; i++) {
+      if (await ctx.answers(e.port)) {
+        if (pid) ctx.writeText(join(stateDir, `${fileStem(repo)}.pid`), pid + "\n");
+        return { ...base, started: true, ...(terminal ? { terminal } : {}) };
+      }
+      if (i % DEATH_CHECK_EVERY === 0) {
+        const dead = terminal ? await terminalExit(ctx, terminal) : pid ? await pidGone(ctx, pid) : null;
+        if (dead !== null) return { ...base, started: false, ...(terminal ? { terminal } : {}), error: `the hub for ${repo} exited${dead}${tail(ctx, terminal ? null : log)} · ${where}` };
+      }
+      if (ctx.now().getTime() >= end) {
+        // Still running but not listening: keep its pid so hgs hub stop can end it.
+        if (pid) ctx.writeText(join(stateDir, `${fileStem(repo)}.pid`), pid + "\n");
+        return { ...base, started: false, ...(terminal ? { terminal } : {}), error: `the hub for ${repo} didn't answer on port ${e.port} within 30 s${tail(ctx, terminal ? null : log)} · ${where}` };
+      }
+      await ctx.sleep(POLL_MS);
+    }
   });
 }
 
-/** `hc run --bg` prints the new terminal: its address as text, or JSON carrying it. */
+/** null while the terminal runs; else " (exit n)" or "". `hc get --json` carries state, exit_code. */
+async function terminalExit(ctx: HubsCtx, address: string): Promise<string | null> {
+  const r = await ctx.run("hc", ["get", "--json", address]);
+  if (r.code !== 0) return ""; // gone (finished and removed)
+  try {
+    const t = JSON.parse(r.stdout) as { state?: string; exit_code?: number | null };
+    if (t.state === "live" && t.exit_code == null) return null;
+    return typeof t.exit_code === "number" ? ` (exit ${t.exit_code})` : "";
+  } catch { return null; }
+}
+
+async function pidGone(ctx: HubsCtx, pid: string): Promise<string | null> {
+  return (await ctx.run("kill", ["-0", pid])).code === 0 ? null : "";
+}
+
+/** The last lines of a nohup log, for an error message. */
+function tail(ctx: HubsCtx, log: string | null): string {
+  const text = log ? ctx.readText(log) : null;
+  if (!text?.trim()) return "";
+  return `:\n${text.trimEnd().split("\n").slice(-LOG_TAIL_LINES).join("\n")}\n`;
+}
+
+/** `hc run --bg --json` prints the new terminal: {"address": "t8s", "agent", "cwd", "state", "turn"}. */
 function terminalOf(stdout: string): string | undefined {
   const t = stdout.trim();
   if (!t) return undefined;
   try {
-    const j = JSON.parse(t);
-    const v = j?.address ?? j?.id ?? j?.terminal;
+    const v = JSON.parse(t)?.address;
     return typeof v === "string" ? v : undefined;
   } catch { return t.split("\n")[0]!.trim(); }
 }
 
-interface HcTerminal { address: string; labels?: Record<string, string> }
+/** `hc ls --json`: {"hidden_finished": n, "terminals": [{"address", "agent", "cwd", "state", "turn", …}]}; no labels. */
+interface HcTerminal { address: string }
+interface HcDetail { labels?: Record<string, string>; argv?: string[] }
 
 function parseTerminals(stdout: string): HcTerminal[] {
   try {
@@ -153,10 +196,10 @@ function parseTerminals(stdout: string): HcTerminal[] {
   } catch { return []; }
 }
 
-async function labelsOf(ctx: HubsCtx, t: HcTerminal): Promise<Record<string, string> | undefined> {
-  if (t.labels) return t.labels;
-  const g = await ctx.run("hc", ["get", "--json", t.address]);
-  try { return (JSON.parse(g.stdout) as { labels?: Record<string, string> }).labels; } catch { return undefined; }
+async function detailOf(ctx: HubsCtx, address: string): Promise<HcDetail | null> {
+  const g = await ctx.run("hc", ["get", "--json", address]);
+  if (g.code !== 0) return null;
+  try { return JSON.parse(g.stdout) as HcDetail; } catch { return null; }
 }
 
 /** The pid's command line names this hub (a stale pid file may point at a reused pid). */
@@ -169,33 +212,46 @@ async function isHubPid(ctx: HubsCtx, pid: string, repo: string | null): Promise
 
 /**
  * Kills the repo's hub terminal(s) and nohup pid; waits ≤ 10 s for the port to go quiet. `hc ls --label` ANDs its
- * labels. The sandbox-era hub (port 7417) ran in a terminal labelled only app=…, or with nohup and hub.pid.
+ * labels. The pre-v4 hub (port 7417) ran without --repo: in a terminal labelled only app=…, or with nohup and hub.pid.
  */
 export async function hubStop(ctx: HubsCtx, repoName: string): Promise<{ repo: string; stopped: boolean }> {
   const [repo, e] = mustFind(ctx.registry.load(), repoName);
+  return ctx.withLock(`${fileStem(repo)}.hub`, () => stopLocked(ctx, repo, e));
+}
+
+async function stopLocked(ctx: HubsCtx, repo: string, e: RepoEntry): Promise<{ repo: string; stopped: boolean }> {
   const legacy = e.port === DEFAULT_PORT;
-  return ctx.withLock(`${fileStem(repo)}.hub`, async () => {
-    let stopped = false;
-    const kill = async (address: string) => { if ((await ctx.run("hc", ["kill", address])).code === 0) stopped = true; };
-    const ls = await ctx.run("hc", ["ls", "--json", "--label", HUB_LABEL, "--label", `repo=${repo}`]);
-    if (ls.code === 0) for (const t of parseTerminals(ls.stdout)) await kill(t.address);
-    if (legacy && ls.code === 0) {
-      const old = await ctx.run("hc", ["ls", "--json", "--label", HUB_LABEL]);
-      for (const t of old.code === 0 ? parseTerminals(old.stdout) : []) {
-        const labels = await labelsOf(ctx, t);
-        if (labels && !("repo" in labels)) await kill(t.address);
-      }
+  let stopped = false;
+  const kill = async (address: string) => { if ((await ctx.run("hc", ["kill", address])).code === 0) stopped = true; };
+  const ls = await ctx.run("hc", ["ls", "--json", "--label", HUB_LABEL, "--label", `repo=${repo}`]);
+  if (ls.code === 0) for (const t of parseTerminals(ls.stdout)) await kill(t.address);
+  if (legacy && ls.code === 0) {
+    const old = await ctx.run("hc", ["ls", "--json", "--label", HUB_LABEL]);
+    for (const t of old.code === 0 ? parseTerminals(old.stdout) : []) {
+      const d = await detailOf(ctx, t.address);
+      if (d && (!d.labels?.repo || !(d.argv ?? []).includes("--repo"))) await kill(t.address);
     }
-    const pidFiles: [string, string | null][] = [[join(ctx.paths.stateDir, `${fileStem(repo)}.pid`), repo], ...(legacy ? [[join(ctx.paths.stateDir, "hub.pid"), null] as [string, null]] : [])];
-    for (const [f, owner] of pidFiles) {
-      const pid = ctx.readText(f)?.trim();
-      if (!pid) continue;
-      if (/^\d+$/.test(pid) && (await isHubPid(ctx, pid, owner)) && (await ctx.run("kill", [pid])).code === 0) stopped = true;
-      ctx.removeFile(f);
-    }
-    if (stopped) await waitFor(ctx, e.port, false, STOP_WAIT_MS);
-    return { repo, stopped };
-  });
+  }
+  const pidFiles: [string, string | null][] = [[join(ctx.paths.stateDir, `${fileStem(repo)}.pid`), repo], ...(legacy ? [[join(ctx.paths.stateDir, "hub.pid"), null] as [string, null]] : [])];
+  for (const [f, owner] of pidFiles) {
+    const pid = ctx.readText(f)?.trim();
+    if (!pid) continue;
+    if (/^\d+$/.test(pid) && (await isHubPid(ctx, pid, owner)) && (await ctx.run("kill", [pid])).code === 0) stopped = true;
+    ctx.removeFile(f);
+  }
+  if (stopped) await waitFor(ctx, e.port, false, STOP_WAIT_MS);
+  return { repo, stopped };
+}
+
+/** Stop, then start: new code, and a fresh `gh auth token` (run-hub.sh reads it at every start). */
+export async function hubRestart(ctx: HubsCtx, repoName: string): Promise<StartResult> {
+  const [repo, e] = mustFind(ctx.registry.load(), repoName);
+  if (e.answer !== "on") throw new Error(offMessage(repo));
+  await hubStop(ctx, repo);
+  if (await ctx.answers(e.port)) {
+    return { repo, port: e.port, url: hubUrl(e.port), started: false, error: `something hgs didn't start still answers on port ${e.port}: stop it by hand, then run hgs hub start ${repo}` };
+  }
+  return hubStart(ctx, repo);
 }
 
 // ------------------------------------------------------------------------------------------------ repo answers
@@ -245,19 +301,20 @@ async function setHubProject(ctx: HubsCtx, e: RepoEntry, project: ProjectChoice)
   await ctx.makeClient(hubUrl(e.port), e.token).setProject(project);
 }
 
-export async function repoOn(ctx: HubsCtx, name: string, opts: { project?: string; noStart: boolean }) {
+/** repoId: from a scan the caller just ran (`--repo-id`), so no second lookup. */
+export async function repoOn(ctx: HubsCtx, name: string, opts: { project?: string; noStart: boolean; repoId?: string }) {
   repoArg(name);
   // GitHub first, outside the lock: the repoId when unknown, the Project's number and title when one is named.
   const known = findRepo(ctx.registry.load(), name);
-  const wantsLookup = !known?.[1].repoId || (opts.project !== undefined && opts.project !== "none");
+  const wantsLookup = (!known?.[1].repoId && !opts.repoId) || (opts.project !== undefined && opts.project !== "none");
   const found = wantsLookup ? await lookupOne(ctx, known?.[0] ?? name) : null;
   const { key, entry, before } = await saveAnswer(ctx, name, "on", (e) => ({
-    ...(found?.repoId && !e.repoId ? { repoId: found.repoId } : {}),
+    ...(!e.repoId && (found?.repoId ?? opts.repoId) ? { repoId: found?.repoId ?? opts.repoId! } : {}),
     ...(opts.project !== undefined ? { project: projectChoice(opts.project, found?.projects ?? []) } : {}),
   }));
   if (before && opts.project !== undefined && JSON.stringify(entry.project) !== JSON.stringify(before.project)) await setHubProject(ctx, entry, entry.project);
-  const started = opts.noStart ? false : (await hubStart(ctx, key)).started;
-  return { repo: key, answer: "on" as const, port: entry.port, started };
+  const start = opts.noStart ? null : await hubStart(ctx, key);
+  return { repo: key, answer: "on" as const, port: entry.port, started: start?.started ?? false, ...(start?.error ? { error: start.error } : {}) };
 }
 
 export async function repoOffOrNever(ctx: HubsCtx, name: string, a: "off" | "never") {
@@ -348,6 +405,14 @@ export async function reposScan(ctx: HubsCtx, folders: string[]) {
 }
 
 // ------------------------------------------------------------------------------------------------ sleepAfterMin
+
+/** chooseReposShown: the pane showed Choose repos once (absent = false; the migration leaves it unset). */
+export async function setChooseReposShown(ctx: HubsCtx, v: string | undefined) {
+  if (v !== "true" && v !== "false") throw new UsageError("chooseReposShown is true or false");
+  const shown = v === "true";
+  await ctx.registry.update((reg) => ({ ...(reg ?? emptyRegistry()), chooseReposShown: shown }));
+  return { chooseReposShown: shown };
+}
 
 export async function setSleepAfter(ctx: HubsCtx, v: string | undefined) {
   const n = Number(v);
