@@ -7,6 +7,8 @@ import { agentStack, stackTooltip } from "./issue-agents.js";
 import { ago, clock, dayMonth, issueId, pausedBanner, short } from "./format.js";
 import { NEEDS_YOU, ARCHIVE, DONE } from "./placement.js";
 import { ARCHIVE_PAGE } from "./nav.js";
+import { estimate, chooseTotals, EST_LOW, EST_HIGH } from "./usage.js";
+import { errorInfo } from "./hubstate.js";
 
 /** Rough text width at a size: wide (CJK, emoji) characters count double. */
 export function textW(s, px = 11) {
@@ -155,13 +157,32 @@ const PAUSED_WHY = {
   budget: (at) => `GitHub budget is low; the board shows what it had at ${at}. Needs you and local notes still work.`,
 };
 
-/** Banners in order; hub unreachable hides the paused one (the pane can't know). */
-export function bannerView(sync, connection, h, { copyAt = null, retryIn = null } = {}) {
+/**
+ * Banners in order; hub unreachable hides the paused one (the pane can't know). v4 (o.hub: hubstate.js paneState):
+ * the paused banner has numbers and a "GitHub usage" link; an error over a stored board is a blocked banner with one button.
+ */
+export function bannerView(sync, connection, h, { copyAt = null, retryIn = null, hub = null, login = null, repo = null, hasStored = true } = {}) {
   const oneLine = h < 420;
+  if (hub && connection !== "unreachable") return hubBanners(sync, hub, { oneLine, login, repo, hasStored });
   if (connection === "unreachable") {
     return [{ kind: "unreachable", oneLine, line1: "Can't reach the hub", line2: `${copyAt ? `Showing the copy from ${clock(copyAt)}. ` : ""}Replies, Done and notes are off until it answers. Go to terminal still works.`, retry: retryIn != null ? `Reconnecting · next try in ${retryIn} s` : "Reconnecting" }];
   }
   if (sync?.paused) return [{ kind: "paused", oneLine, line1: pausedBanner(sync), line2: (PAUSED_WHY[sync.paused.reason] ?? PAUSED_WHY.unreachable)(clock(sync.paused.since)) }];
+  return [];
+}
+
+function hubBanners(sync, hub, { oneLine, login, repo, hasStored }) {
+  const shown = sync?.lastCycle?.finishedAt ?? null;
+  if (hub.state === "paused") {
+    const until = sync?.pausedUntil ?? sync?.account?.resetAt ?? null, a = sync?.account;
+    const left = a ? `${login ? `@${login}` : "Your login"} has ${a.remaining.toLocaleString("en-US")} of ${(a.limit ?? 5000).toLocaleString("en-US")} left this hour. ` : "";
+    return [{ kind: "paused", oneLine, line1: `GitHub points are low: hubs paused${until ? ` until ${clock(until)}` : ""}`,
+      line2: `${left}${shown ? `The board shows what it had at ${clock(shown)}. ` : ""}Needs you and local notes still work.`, link: { text: "GitHub usage", tab: "usage" } }];
+  }
+  if (hub.state === "error" && hasStored && hub.error?.cause !== "unreachable_hub") {
+    const e = errorInfo(hub.error?.cause, { repo, login, message: hub.error?.message ?? null, copyAt: shown });
+    return [{ kind: "error", oneLine, icon: e.icon, line1: e.heading, line2: e.text, button: e.buttons[0] ?? null }];
+  }
   return [];
 }
 
@@ -356,4 +377,229 @@ export function commentView(c, { now, open = new Set() }) {
 /** The Settings v2 view model; ctx as settingsModel's, with the saved filters as `filters`. */
 export function settingsView(ctx) {
   return settingsModel({ ...ctx, chips: filterChips(ctx.filters) });
+}
+
+// ------------------------------------------------------------------ v4: per-repo hubs (pane-design v4; spec §5, §6)
+
+const plural = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+const projectValue = (p) => ({ id: p.id, number: p.number ?? null, title: p.title ?? null });
+
+/** "owner/name" → { owner: "owner/", name, full }: the owner and the slash in sec, the name in the row's weight. */
+export function repoTitle(repo) {
+  const s = String(repo ?? ""), i = s.indexOf("/");
+  return i < 0 ? { owner: "", name: s, full: s } : { owner: s.slice(0, i + 1), name: s.slice(i + 1), full: s };
+}
+
+const NOT_SYNCED = { new: "· not synced", off: "· off", never: "· off" };
+/** The panel header (design "Hub states"): the repo as the title, "· 14 open", or why it isn't synced; "Issues" with no repo. */
+export function panelTitle({ state, repo = null, openCount = null, hasStored = false } = {}) {
+  if (!repo || state === "notRepo" || state === "otherMachine") return { title: "Issues", subtitle: null, boardButton: false };
+  const title = repoTitle(repo);
+  if (NOT_SYNCED[state]) return { title, subtitle: NOT_SYNCED[state], boardButton: false };
+  if (state === "error" && !hasStored) return { title, subtitle: "· error", boardButton: false };
+  return { title, subtitle: openCount != null ? `· ${openCount} open` : null, boardButton: true };
+}
+
+/** The Board tab's row 1: the repo, "<Project> · 14 open" (or "No Project", "no Project yet" while the picker waits), its GitHub button. */
+export function boardTitleView({ repo, project, openCount = 0, picking = false, state = "live" } = {}) {
+  const title = repoTitle(repo);
+  if (NOT_SYNCED[state]) return { title, count: "off", github: null };
+  const named = project && typeof project === "object" && project.title;
+  const lead = named ? project.title : picking ? "no Project yet" : "No Project";
+  return { title, count: `${lead} · ${openCount} open`, github: named ? "Project on GitHub" : "Issues on GitHub" };
+}
+
+/** The points note's text parts: "GitHub points" strong, the Settings link last. */
+function pointsNote(lead, mid, link) {
+  return [{ text: lead }, { text: "GitHub points", strong: true }, { text: mid }, { text: link, link: "usage" }];
+}
+
+// ---- the Choose repos dialog
+
+const projectLine = (r, picks, login) => {
+  if (r.readable == null) return { kind: "asking", text: "Asking GitHub about this repo…" };
+  if (r.readable === false) return { kind: "denied", text: `${login ? `@${login}` : "Your login"} can't read this repo on GitHub. Ask its owner for access.` };
+  const ps = r.projects ?? [];
+  if (ps.length === 1) return { kind: "one", pre: "Status columns from ", name: ps[0].title, number: `#${ps[0].number}` };
+  if (ps.length >= 2 && ps.length <= 4) {
+    return { kind: "pick", pre: `${ps.length} Projects:`, post: "or pick later in the pane",
+      buttons: ps.map((p, i) => ({ key: String(i + 1), id: p.id, title: p.title, number: `#${p.number}`, picked: picks[r.repo] === p.id })) };
+  }
+  if (ps.length >= 5) return { kind: "many", text: `${ps.length} Projects: pick in the pane` };
+  return { kind: "none", text: "No Project: the board shows Open, Done and Archive" };
+};
+
+/**
+ * The first-run dialog (design "First run: Choose repos"). scan: `hgs repos scan --json` (rows with no `readable` yet are
+ * still being asked); picks: { repo: projectId }; switches: { repo: true }; cursor: the row index; spaces: spaces.js
+ * spaceRepos (chips and the Spaces that can't sync); sleepAfterMin for the note.
+ */
+export function reposDialogView({ scan, picks = {}, switches = {}, cursor = 0, spaces = [], sleepAfterMin = 30 } = {}) {
+  const list = scan?.repos ?? [], login = scan?.login ?? null;
+  const spaceNames = (r) => r.spaces ?? spaces.filter((x) => x.kind === "repo" && x.repo === r.repo).map((x) => x.name);
+  const rows = list.map((r, i) => {
+    const asking = r.readable == null, denied = r.readable === false, disabled = asking || denied;
+    const on = !disabled && !!switches[r.repo];
+    const est = estimate(null, { measuredPerHour: r.measuredPerHour ?? null, on });
+    return {
+      repo: r.repo, ...(({ owner, name }) => ({ owner, name }))(repoTitle(r.repo)), chips: spaceNames(r), on, disabled, asking, denied, cursor: i === cursor,
+      project: projectLine(r, picks, login),
+      estimate: asking ? { ...est, text: "…" } : denied ? { text: "–", sub: "", muted: true, low: 0, high: 0 } : est,
+    };
+  });
+  const spaceCount = rows.reduce((n, r) => n + r.chips.length, 0);
+  const cant = spaces.filter((x) => x.kind === "notRepo" || x.kind === "otherMachine").map((x) => (x.kind === "notRepo"
+    ? { chip: x.name, text: `isn't a GitHub repo: ${x.folder} has no GitHub remote` }
+    : { chip: x.name, text: `runs on another machine (${x.machine}), so this Mac can't read its folder` }));
+  if (!spaces.length) for (const f of scan?.notRepos ?? []) cant.push({ chip: f.split("/").filter(Boolean).pop() ?? f, text: `isn't a GitHub repo: ${f} has no GitHub remote` });
+  const total = chooseTotals(rows.map((r) => ({ on: r.on, low: r.estimate.low, high: r.estimate.high })));
+  const pending = !!scan?.pending || rows.some((r) => r.asking);
+  const buttons = total.count
+    ? [{ id: "rd-not-now", text: "Not now", kind: "plain", act: "skip", enter: false, escape: true },
+      { id: "rd-turn-on", text: `Turn on ${plural(total.count, "repo", "repos")}`, kind: "primary", act: "turnOn", enter: true, escape: false }]
+    : [{ id: "rd-skip", text: "Skip for now", kind: "secondary", act: "skip", enter: true, escape: true }];
+  return {
+    title: "Choose repos to sync", subtitle: "from your open Spaces",
+    lead: `hgs sync shows the GitHub issues assigned to you, here in Herdr. It found ${plural(rows.length, "repo", "repos")} in ${plural(spaceCount, "Space", "Spaces")}: switch on the ones you want. Spaces in the same repo share one board.`,
+    scopeBanner: scan?.hasProjectScope === false ? {
+      line1: "Your GitHub login is missing the project scope",
+      line2: "hgs sync needs it to read each issue's Status. Repos you turn on wait in Error until it is added.",
+      button: { text: "Add the scope", icon: "square-terminal", argv: ["gh", "auth", "refresh", "-s", "project"] },
+    } : null,
+    rows, listScrolls: rows.length > 5,
+    cantSync: cant.length ? { kicker: "Spaces that can't sync", lines: cant } : null,
+    note: pointsNote("Each repo that is on reads your assigned issues from GitHub every 5 minutes. That spends ",
+      `: about ${EST_LOW}–${EST_HIGH} an hour per repo, out of the 5,000 an hour your account gets. A repo nobody uses for ${sleepAfterMin || 30} minutes goes to sleep and spends nothing. `,
+      "See what is used in Settings › GitHub usage"),
+    total,
+    hint: ["Change this any time in Settings.", pending ? "Asking GitHub about each repo…" : scan?.points != null ? `The lookup used ${plural(scan.points, "point", "points")}.` : ""],
+    buttons,
+  };
+}
+
+/** The dialog's height for openOverlay: header 48, body (padding 16, gap 12), footer 56; the list scrolls after 5 rows; at most 720. */
+export function reposDialogHeight(vm) {
+  let body = 32 + 36; // padding + the lead (two lines)
+  const add = (h) => { body += 12 + h; };
+  if (vm.scopeBanner) add(52);
+  add(Math.min(5, vm.rows.length) * 61 + 2);
+  if (vm.cantSync) add(18 + vm.cantSync.lines.length * 22);
+  add(62); // the points note (three lines)
+  add(36); // the total and its bar
+  return Math.min(720, 48 + body + 56);
+}
+
+/** A key in the dialog → { cursor } or { call: name of an `on` callback, args }, or null. */
+export function reposDialogKey(vm, key) {
+  const rows = vm.rows ?? [], i = Math.max(0, rows.findIndex((r) => r.cursor)), row = rows[i];
+  if (key === "down") return { cursor: Math.min(rows.length - 1, i + 1) };
+  if (key === "up") return { cursor: Math.max(0, i - 1) };
+  if (key === "space") return row && !row.disabled ? { call: "toggle", args: [row.repo] } : null;
+  if (/^[1-4]$/.test(key)) {
+    const b = row?.project?.kind === "pick" ? row.project.buttons.find((x) => x.key === key) : null;
+    return b ? { call: "pickProject", args: [row.repo, b.id] } : null;
+  }
+  if (key === "enter") { const b = vm.buttons.find((x) => x.enter); return b ? { call: b.act, args: [] } : null; }
+  if (key === "escape") return { call: "skip", args: [] };
+  return null;
+}
+
+// ---- the pane body for states that aren't a board
+
+const projectFact = (project) => {
+  if (project === undefined || project?.pending) return { label: "Project", asking: true, text: "asking GitHub…" };
+  if (Array.isArray(project)) {
+    return { label: "Project", text: project.length === 1 ? project[0].title : project.length ? `${project.length} linked, you pick after the first fetch` : "none: Open, Done and Archive" };
+  }
+  if (project === "none" || project === null) return { label: "Project", text: "none: Open, Done and Archive" };
+  return { label: "Project", text: project.title ?? `#${project.number}` };
+};
+
+/**
+ * The centered body for a Space whose repo shows no board (design "New repo in a Space", "Hub states").
+ * args: { state (hubstate.js paneState), repo, spaces: [Space names], project (the lookup's linked Projects, a saved one, or
+ * undefined while asking), error, machine, folder, login, hasStored, sync }. kind null: draw the board.
+ */
+export function hubStateView({ state, repo = null, spaces = [], project, error = null, machine = null, folder = null, login = null, hasStored = false, sync = null } = {}) {
+  switch (state) {
+    case "new": return {
+      kind: "prompt", icon: "issues", heading: `Turn on hgs sync for ${repo}?`,
+      text: "This Space is in a repo that isn't synced yet. Turn it on to see the issues assigned to you, here and in a Board tab.",
+      facts: [{ label: "Spaces", chips: spaces }, projectFact(project)],
+      note: pointsNote("Syncing reads GitHub every 5 minutes and spends ", `: about ${EST_LOW}–${EST_HIGH} an hour, of the 5,000 an hour your account gets. `, "See usage in Settings"),
+      buttons: [{ id: "hs-on", text: "Turn on", kind: "primary", act: "turnOn", hint: "↵" }, { id: "hs-not-now", text: "Not now", kind: "secondary", act: "notNow" }],
+      under: { id: "hs-never", text: "Never for this repo", kind: "plain", act: "never" },
+    };
+    case "off": return {
+      kind: "off", icon: "power", heading: "hgs sync is off for this repo",
+      text: `Turn it on to see the issues assigned to you. It reads GitHub every 5 minutes: about ${EST_LOW}–${EST_HIGH} points an hour, of your 5,000.`,
+      buttons: [{ id: "hs-on", text: "Turn on", kind: "secondary", act: "turnOn" }],
+    };
+    case "never": return {
+      kind: "never", icon: "power", heading: "hgs sync is off for this repo",
+      text: `You chose never to be asked about ${repo}. It can be turned on in Settings › GitHub usage.`,
+      buttons: [{ id: "hs-settings", text: "Open Settings", kind: "plain", act: "openSettings", tab: "usage" }],
+    };
+    case "notRepo": return { kind: "notRepo", icon: "circle-slash", heading: "This Space isn't a GitHub repo",
+      text: `hgs sync follows the Space's folder, and ${folder ?? "its folder"} has no GitHub remote. There are no issues to show here.`, buttons: [] };
+    case "otherMachine": return { kind: "otherMachine", icon: "server", heading: `This Space runs on ${machine}`,
+      text: "hgs sync reads Spaces on this Mac only. Open the repo in a Space here to see its issues.", buttons: [] };
+    case "error": {
+      if (hasStored) return { kind: null };
+      const e = errorInfo(error?.cause, { repo, login, message: error?.message ?? null, copyAt: null });
+      return { kind: "error", icon: e.icon, iconTone: "blocked", heading: e.heading, text: e.text, buttons: e.buttons };
+    }
+    case "starting": return hasStored ? { kind: null } : { kind: "starting" };
+    default: return { kind: null };
+  }
+}
+
+/** ↵ / Esc while the pane has focus: the prompt's Turn on / Not now; ↵ on Off turns on. */
+export function promptKey(state, key) {
+  if (state === "new") return key === "enter" ? "turnOn" : key === "escape" ? "notNow" : null;
+  if (state === "off") return key === "enter" ? "turnOn" : null;
+  return null;
+}
+
+// ---- the Project picker
+
+const heldText = (held, total) => (total != null ? `${held ?? 0} of your ${total} issues` : `${held ?? 0} of your issues`);
+
+/**
+ * The picker card in the panel (and the Board tab strip): Projects with most of your issues first. cursor: a Project's
+ * index, projects.length for "Use no Project", -1 for none; saving: the id being saved; gone: the saved one was unlinked.
+ */
+export function projectPickerView({ repo, projects = [], total = null, cursor = -1, saving = null, gone = false } = {}) {
+  const ps = [...projects].sort((a, b) => (b.held ?? 0) - (a.held ?? 0));
+  return {
+    head: gone ? "The Project this board used is gone" : `${repo} has ${plural(ps.length, "Project", "Projects")}`,
+    text: "Pick the one whose Status gives this board its columns. You are asked once; change it later in Settings › This repo.",
+    buttons: ps.map((p, i) => ({
+      key: i < 9 ? String(i + 1) : null, id: p.id, title: p.title, number: `#${p.number}`, count: heldText(p.held, total),
+      options: p.statusOptions ?? [], selected: i === cursor, saving: saving === p.id, value: projectValue(p),
+    })),
+    none: { text: "Use no Project: Open, Done and Archive", selected: cursor === ps.length },
+    scroll: ps.length > 4,
+  };
+}
+
+/** A key on the picker (pane focused): { pick: project | "none" } or { cursor }, or null. */
+export function pickerKey(vm, key) {
+  const n = vm.buttons.length, i = vm.none.selected ? n : vm.buttons.findIndex((b) => b.selected);
+  if (/^[1-9]$/.test(key)) { const b = vm.buttons.find((x) => x.key === key); return b ? { pick: b.value } : null; }
+  if (key === "down") return { cursor: Math.min(n, i + 1) };
+  if (key === "up") return { cursor: Math.max(0, i - 1) };
+  if (key === "enter") return i < 0 ? null : i === n ? { pick: "none" } : { pick: vm.buttons[i].value };
+  return null;
+}
+
+/** Settings › This repo › Project › "Change": the 300-wide popup (header 30, rows 44, a separator, No Project). */
+export function projectChangeView({ repo, projects = [], current = null, total = null } = {}) {
+  const curId = current && typeof current === "object" ? current.id : null;
+  const rows = [...projects].sort((a, b) => (b.held ?? 0) - (a.held ?? 0))
+    .map((p) => ({ id: p.id, title: p.title, sub: `#${p.number} · ${heldText(p.held, total)}`, on: p.id === curId, value: projectValue(p) }));
+  return {
+    title: `Project for ${repo}`, rows, none: { title: "No Project", sub: "Open, Done and Archive", on: current === "none", value: "none" },
+    width: 300, height: 10 + 30 + rows.length * 44 + 9 + 44,
+  };
 }
