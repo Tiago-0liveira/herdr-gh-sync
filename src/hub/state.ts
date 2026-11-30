@@ -80,7 +80,11 @@ export function pointsSummary(o: { fetchLog: FetchLogEntry[]; account: AccountRe
 /** The Project the hub reads: the chosen one; "none" → none; not chosen → the only linked one, else none. */
 export function effectiveProject(chosen: ProjectRef | "none" | null, linked: ProjectRef[] | null): ProjectRef | null {
   if (chosen === "none") return null;
-  if (chosen) return chosen;
+  if (chosen) {
+    // The migrated entry knows only the id: fill number and title from the linked Projects.
+    const l = linked?.find((p) => p.id === chosen.id);
+    return l ? { id: chosen.id, number: chosen.number ?? l.number, title: chosen.title ?? l.title } : chosen;
+  }
   if (!linked || linked.length !== 1) return null;
   const { id, number, title } = linked[0]!;
   return { id, number, title };

@@ -91,6 +91,10 @@ describe("effectiveProject", () => {
     expect(effectiveProject({ id: "PVT_x", number: null, title: null }, [a])).toEqual({ id: "PVT_x", number: null, title: null });
     expect(effectiveProject("none", [a])).toBeNull();
   });
+  test("a chosen Project saved without number or title (the migration) takes them from the linked list", () => {
+    expect(effectiveProject({ id: "PVT_b", number: null, title: null }, [a, { ...b, statusOptions: [] } as typeof b])).toEqual(b);
+    expect(effectiveProject({ id: "PVT_b", number: 9, title: "Mine" }, [b])).toEqual({ id: "PVT_b", number: 9, title: "Mine" });
+  });
   test("not chosen: exactly one linked is used, several or none are not", () => {
     expect(effectiveProject(null, [a])).toEqual(a);
     expect(effectiveProject(null, [a, b])).toBeNull();
