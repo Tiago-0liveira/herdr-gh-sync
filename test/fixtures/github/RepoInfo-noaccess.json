@@ -1,20 +1,22 @@
 {
- "note": "Hand-written in the recorded fixtures' shape (no network): re-record live with the author's permission.",
  "request": {
   "operationName": "RepoInfo",
   "variables": {
-   "owner": "acme",
-   "name": "private"
+   "owner": "Tiago-0liveira",
+   "name": "hgs-no-such-repo"
   }
+ },
+ "responseHeaders": {
+  "x-oauth-scopes": "gist, project, read:org, repo, workflow"
  },
  "response": {
   "data": {
    "rateLimit": {
     "cost": 1,
-    "remaining": 4910,
+    "remaining": 4827,
     "limit": 5000,
-    "resetAt": "2026-11-30T08:23:20Z",
-    "used": 90
+    "resetAt": "2026-11-30T18:26:44Z",
+    "used": 173
    },
    "repository": null
   },
@@ -30,7 +32,7 @@
       "column": 3
      }
     ],
-    "message": "Could not resolve to a Repository with the name 'acme/private'."
+    "message": "Could not resolve to a Repository with the name 'Tiago-0liveira/hgs-no-such-repo'."
    }
   ]
  }

@@ -7,6 +7,8 @@ import { lookupRepos, lookupQuery } from "../../src/sync/lookup.ts";
 const dir = new URL("../fixtures/github/", import.meta.url).pathname;
 const SANDBOX = "Tiago-0liveira/herdr-gh-sync-sandbox";
 const PROJECT = "PVT_kwHOAMdnz84BsVcV";
+/** Recorded: a repo name that doesn't exist under the author's account (the login can't read it). */
+const MISSING = "Tiago-0liveira/hgs-no-such-repo";
 
 /** Replays fixtures by operation name; `map` renames an operation to another fixture file. */
 function replay(map: Record<string, string> = {}, status = 200) {
@@ -70,7 +72,7 @@ describe("linked Projects and the account reading", () => {
     const { gh, r } = client(PROJECT);
     expect(gh.lastRate()).toBeNull();
     await gh.repoInfo();
-    expect(gh.lastRate()).toEqual({ limit: 5000, used: 88, remaining: 4912, resetAt: "2026-11-30T08:23:20Z", at: at.toISOString() });
+    expect(gh.lastRate()).toEqual({ limit: 5000, used: 8, remaining: 4992, resetAt: "2026-11-30T18:48:24Z", at: at.toISOString() });
     expect(r.requests).toHaveLength(1);
   });
   test("a reading without `used` falls back to limit − remaining", async () => {
@@ -82,7 +84,7 @@ describe("linked Projects and the account reading", () => {
 
 describe("error causes", () => {
   test("a repo the login can't read → no_access", async () => {
-    const { gh } = client(PROJECT, replay({ RepoInfo: "RepoInfo-noaccess" }), "acme/private");
+    const { gh } = client(PROJECT, replay({ RepoInfo: "RepoInfo-noaccess" }), MISSING);
     const e = await gh.repoInfo().catch((x) => x);
     expect(e).toBeInstanceOf(GitHubError);
     expect(classifyError(e).cause).toBe("no_access");
@@ -124,16 +126,16 @@ describe("error causes", () => {
 describe("lookupRepos", () => {
   test("one request for every repo, aliased; readable, ids, Projects, scopes and points", async () => {
     const r = replay();
-    const out = await lookupRepos({ token: "tok", repos: [SANDBOX, "acme/private", "Tiago-0liveira/notes"], fetch: r.fetch });
+    const out = await lookupRepos({ token: "tok", repos: [SANDBOX, MISSING], fetch: r.fetch });
     expect(r.requests).toHaveLength(1);
     expect(r.requests[0]!.auth).toBe("bearer tok");
-    expect(r.requests[0]!.variables).toEqual({ o0: "Tiago-0liveira", n0: "herdr-gh-sync-sandbox", o1: "acme", n1: "private", o2: "Tiago-0liveira", n2: "notes" });
+    expect(r.requests[0]!.variables).toEqual({ o0: "Tiago-0liveira", n0: "herdr-gh-sync-sandbox", o1: "Tiago-0liveira", n1: "hgs-no-such-repo" });
     expect(out.login).toBe("Tiago-0liveira");
-    expect(out.scopes).toEqual(["gist", "project", "read:org", "repo"]);
+    expect(out.scopes).toEqual(["gist", "project", "read:org", "repo", "workflow"]);
     expect(out.hasProjectScope).toBe(true);
     expect(out.points).toBe(1);
     expect(out.results.map((x) => [x.repo, x.readable, x.repoId, x.projects.length])).toEqual([
-      [SANDBOX, true, "R_kgDOV0Sneg", 1], ["acme/private", false, null, 0], ["Tiago-0liveira/notes", true, "R_kgDONotes1", 0]]);
+      [SANDBOX, true, "R_kgDOV0Sneg", 1], [MISSING, false, null, 0]]);
     expect(out.results[0]!.projects[0]!.statusOptions[1]).toEqual({ name: "Ready", color: "BLUE" });
     expect(out.results[0]!.error).toBeUndefined();
     expect(out.results[1]!.error!.cause).toBe("no_access");

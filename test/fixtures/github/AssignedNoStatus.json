@@ -6,13 +6,17 @@
    "after": null
   }
  },
+ "responseHeaders": {
+  "x-oauth-scopes": "gist, project, read:org, repo, workflow"
+ },
  "response": {
   "data": {
    "rateLimit": {
     "cost": 1,
-    "remaining": 4919,
+    "remaining": 4826,
     "limit": 5000,
-    "resetAt": "2026-11-30T08:23:20Z"
+    "resetAt": "2026-11-30T18:26:44Z",
+    "used": 174
    },
    "search": {
     "pageInfo": {
@@ -213,6 +217,5 @@
     ]
    }
   }
- },
- "note": "Hand-written in the recorded fixtures' shape (no network): re-record live with the author's permission. Derived from Assigned.json without fieldValueByName."
+ }
 }

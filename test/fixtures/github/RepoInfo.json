@@ -1,5 +1,4 @@
 {
- "note": "Hand-written in the recorded fixtures' shape (no network): re-record live with the author's permission.",
  "request": {
   "operationName": "RepoInfo",
   "variables": {
@@ -7,14 +6,17 @@
    "name": "herdr-gh-sync-sandbox"
   }
  },
+ "responseHeaders": {
+  "x-oauth-scopes": "gist, project, read:org, repo, workflow"
+ },
  "response": {
   "data": {
    "rateLimit": {
     "cost": 1,
-    "remaining": 4912,
+    "remaining": 4992,
     "limit": 5000,
-    "resetAt": "2026-11-30T08:23:20Z",
-    "used": 88
+    "resetAt": "2026-11-30T18:48:24Z",
+    "used": 8
    },
    "repository": {
     "id": "R_kgDOV0Sneg",
