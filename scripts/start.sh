@@ -1,38 +1,28 @@
 #!/bin/sh
-# Starts the hub in the background and waits until it answers.
-#   scripts/start.sh             start it (does nothing if it's already running)
-#   scripts/start.sh --restart   stop it first, then start it again (use after pulling new code)
-# Inside Herdr it runs in a detached terminal labelled app=herdr-gh-sync-hub (see it with `hc ls`).
-# Without Herdr it runs with nohup and logs to ~/.local/state/herdr-gh-sync/hub.log.
+# Starts hubs in the background (one per repo) and waits until each answers. `hgs hub start` does the work.
+#   scripts/start.sh                       every repo that is on (does nothing for hubs already running)
+#   scripts/start.sh owner/name            that repo's hub
+#   scripts/start.sh --restart [owner/name] stop first, then start again (use after pulling new code)
+# Inside Herdr each hub runs in a detached terminal labelled app=herdr-gh-sync-hub and repo=owner/name (see `hc ls`).
+# Without Herdr it runs with nohup and logs to ~/.local/state/herdr-gh-sync/<owner>__<name>.log.
 set -eu
 . "$(dirname "$0")/common.sh"
 
-[ -f "$hub_json" ] || die "no $hub_json yet: run scripts/setup.sh first"
+restart=0; repos=""
+for a in "$@"; do
+  case "$a" in
+    --restart) restart=1 ;;
+    -h|--help) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    */*) repos="$repos $a" ;;
+    *) die "unknown option $a (try --help)" ;;
+  esac
+done
+[ -n "$repos" ] || repos="$(on_repos)"
+[ -n "$repos" ] || { skip "no repo is on yet: turn one on in the pane, or run hgs repo on owner/name"; exit 0; }
 
-if [ "${1:-}" = "--restart" ]; then "$here/scripts/stop.sh"; fi
-
-if hub_up; then
-  ok "the hub is already running at $(hub_url) (scripts/start.sh --restart to restart it)"
-  exit 0
-fi
-
-say "Starting the hub"
-mkdir -p "$state_dir"
-if has hc && hc ls --json >/dev/null 2>&1; then
-  hc run --bg --no-parent --cwd "$here" --label "$label" -- scripts/run-hub.sh serve >/dev/null
-  where="Herdr terminal $(hub_terminals) (hc read $(hub_terminals) to see its log)"
-else
-  nohup "$here/scripts/run-hub.sh" serve >>"$state_dir/hub.log" 2>&1 &
-  echo $! >"$state_dir/hub.pid"
-  where="pid $(cat "$state_dir/hub.pid"), log $state_dir/hub.log"
-fi
-
-if wait_for_hub 30; then
-  ok "the hub is up at $(hub_url) · $where"
-else
-  die "the hub didn't answer within 30 s · $where"
-fi
-
-if [ -f "$client_json" ] && [ -n "$(json_get "$client_json" token)" ]; then
-  bun "$here/bin/hgs" sync status || true
-fi
+failed=0
+for r in $repos; do
+  if [ "$restart" = 1 ]; then hgs hub stop "$r" >/dev/null || true; fi
+  if out="$(hgs hub start "$r")"; then ok "$out"; else failed=1; fi
+done
+exit "$failed"

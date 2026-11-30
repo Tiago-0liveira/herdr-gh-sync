@@ -1,24 +1,23 @@
 #!/bin/sh
-# Stops the hub, whether start.sh ran it in a Herdr terminal or with nohup.
+# Stops hubs, whether they run in a Herdr terminal or with nohup. `hgs hub stop` does the work; stores are kept.
+#   scripts/stop.sh              every repo that is on
+#   scripts/stop.sh owner/name   that repo's hub
 set -eu
 . "$(dirname "$0")/common.sh"
 
-stopped=""
-for t in $(hub_terminals); do
-  hc kill "$t" >/dev/null && stopped="$stopped $t"
+repos=""
+for a in "$@"; do
+  case "$a" in
+    -h|--help) sed -n '2,4p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    */*) repos="$repos $a" ;;
+    *) die "unknown option $a (try --help)" ;;
+  esac
 done
-if [ -f "$state_dir/hub.pid" ]; then
-  pid="$(cat "$state_dir/hub.pid")"
-  if kill "$pid" 2>/dev/null; then stopped="$stopped pid $pid"; fi
-  rm -f "$state_dir/hub.pid"
-fi
+[ -n "$repos" ] || repos="$(on_repos)"
+[ -n "$repos" ] || { skip "no repo is on"; exit 0; }
 
-if [ -n "$stopped" ]; then
-  n=10; while [ "$n" -gt 0 ] && hub_up; do sleep 1; n=$((n - 1)); done
-  ok "stopped the hub:$stopped"
-elif hub_up; then
-  warn "something answers on $(hub_url), but it wasn't started by start.sh; stop it by hand"
-  exit 1
-else
-  skip "the hub isn't running"
-fi
+failed=0
+for r in $repos; do
+  if out="$(hgs hub stop "$r")"; then ok "$out"; else failed=1; fi
+done
+exit "$failed"

@@ -1,8 +1,9 @@
 #!/bin/sh
-# One-time setup on this machine: tools, GitHub login, hub config, first import, your admin user,
-# the hub itself, `hgs`, and the Herdr pane. Safe to re-run: every step checks first and skips what's done.
+# One-time setup on this machine: tools, GitHub login (with the project scope), dependencies, `hgs` on your PATH,
+# the registry (migrated from an older hub.json), the Herdr mods and layout. Safe to re-run: every step checks first.
+# Repos are turned on from the Herdr pane (or `hgs repo on owner/name`); each gets its own hub, started on use.
 #   scripts/setup.sh              everything
-#   scripts/setup.sh --no-herdr   skip the Herdr mods and layout (hub and hgs only)
+#   scripts/setup.sh --no-herdr   skip the Herdr mods and layout (hgs only)
 set -eu
 . "$(dirname "$0")/common.sh"
 cd "$here"
@@ -11,17 +12,17 @@ herdr=1
 for a in "$@"; do
   case "$a" in
     --no-herdr) herdr=0 ;;
-    -h|--help) sed -n '2,5p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option $a (try --help)" ;;
   esac
 done
 
 # 1. Tools ---------------------------------------------------------------------------------------
 say "Tools"
-for tool in bun gh; do
+for tool in bun gh git; do
   if has "$tool"; then ok "$tool"
   elif has brew; then
-    case "$tool" in bun) brew install oven-sh/bun/bun ;; gh) brew install gh ;; esac
+    case "$tool" in bun) brew install oven-sh/bun/bun ;; *) brew install "$tool" ;; esac
     ok "$tool (installed with Homebrew)"
   else die "$tool is missing and Homebrew isn't installed: install $tool, then re-run"
   fi
@@ -36,71 +37,52 @@ say "GitHub login"
 if ! gh auth status >/dev/null 2>&1; then gh auth login; fi
 if gh auth status 2>&1 | grep -q "'project'"; then ok "gh is logged in with the project scope"
 else
-  warn "the hub needs the 'project' scope; gh will open the browser to add it"
+  warn "hubs read GitHub Projects, which needs the 'project' scope; gh will open the browser to add it"
   gh auth refresh -s project
 fi
-login="$(gh api user --jq .login)"
-ok "GitHub account: $login"
+ok "GitHub account: $(gh api user --jq .login)"
 
-repo="$(bun -e 'import { SANDBOX } from "./src/sync/scope.ts"; console.log(SANDBOX.repo)')"
-gh api "repos/$repo" --silent 2>/dev/null || die "$login can't see $repo. Ask its owner to add you as a collaborator, then re-run"
-ok "$login can reach $repo"
+# 3. Where hgs lives ---------------------------------------------------------------------------
+# hgs on your PATH always runs the main checkout, never a worktree (worktrees come and go).
+main="$(main_checkout)"
+if [ "$main" != "$here" ]; then
+  warn "this is a worktree ($here); hgs and the hubs will run from the main checkout $main"
+fi
+[ -x "$main/bin/hgs" ] || die "$main/bin/hgs is missing: is $main a checkout of herdr-gh-sync?"
 
-# 3. Dependencies ------------------------------------------------------------------------------
+# 4. Dependencies ------------------------------------------------------------------------------
 say "Dependencies"
-bun install --frozen-lockfile >/dev/null 2>&1 || bun install >/dev/null
-ok "bun install"
+for d in $(printf '%s\n%s\n' "$main" "$here" | sort -u); do
+  (cd "$d" && { bun install --frozen-lockfile >/dev/null 2>&1 || bun install >/dev/null; })
+  ok "bun install in $d"
+done
 
-# 4. Hub config --------------------------------------------------------------------------------
-say "Hub config"
-if [ -f "$hub_json" ]; then skip "$hub_json already exists"
-else
-  mkdir -p "$cfg_dir"
-  bun -e 'import { SANDBOX } from "./src/sync/scope.ts";
-    const out = { repo: SANDBOX.repo, repoId: SANDBOX.repoId, projectId: SANDBOX.projectId, port: 7417, intervalMs: 300000 };
-    require("fs").writeFileSync(process.argv[1], JSON.stringify(out, null, 2) + "\n", { mode: 0o600 });' "$hub_json"
-  ok "wrote $hub_json (the sandbox repo and Project, port 7417, a cycle every 5 minutes)"
-fi
-
-# 5. First import ------------------------------------------------------------------------------
-say "First import"
-db="$(json_get "$hub_json" dbPath "$HOME/.local/share/herdr-gh-sync/hub.sqlite")"
-imported="$(bun -e 'import { Database } from "bun:sqlite"; const f = process.argv[1];
-  try { const db = new Database(f, { readonly: true }); console.log(db.query("SELECT value FROM meta WHERE key = ?").get("hubLogin") ? "yes" : "no"); } catch { console.log("no"); }' "$db")"
-if [ "$imported" = yes ]; then skip "the store at $db is already imported"
-else
-  scripts/run-hub.sh init
-  ok "imported the board into $db"
-fi
-
-# 6. Your hub user -----------------------------------------------------------------------------
-say "Your hub user"
-token=""
-if [ -f "$client_json" ] && [ -n "$(json_get "$client_json" token)" ]; then
-  skip "hgs already has a token in $client_json"
-else
-  token="$(bun bin/herdr-gh-sync user add "$login" --role admin --json | bun -e 'console.log(JSON.parse(await Bun.stdin.text()).token)')"
-  ok "created hub user $login (admin)"
-fi
-
-# 7. The hub -----------------------------------------------------------------------------------
-"$here/scripts/start.sh"
-
-# 8. hgs ---------------------------------------------------------------------------------------
+# 5. hgs on PATH -------------------------------------------------------------------------------
 say "hgs"
-if [ -n "$token" ]; then
-  bun bin/hgs login "$(hub_url)" "$token" >/dev/null
-  ok "hgs is logged in to $(hub_url) as $login (the pane uses the same login)"
-fi
-if has hgs; then skip "hgs is already on PATH ($(command -v hgs))"
+link="$HOME/.local/bin/hgs"
+mkdir -p "$HOME/.local/bin"
+if [ -e "$link" ] && [ ! -L "$link" ]; then
+  warn "$link exists and isn't a link; leaving it (remove it and re-run to link $main/bin/hgs)"
+elif [ "$(readlink "$link" 2>/dev/null || true)" = "$main/bin/hgs" ]; then
+  skip "$link already points at $main/bin/hgs"
 else
-  mkdir -p "$HOME/.local/bin"
-  ln -sf "$here/bin/hgs" "$HOME/.local/bin/hgs"
-  ok "linked ~/.local/bin/hgs"
-  case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "add ~/.local/bin to your PATH to use hgs from any folder" ;; esac
+  ln -sfn "$main/bin/hgs" "$link"
+  ok "linked $link -> $main/bin/hgs"
+fi
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "add ~/.local/bin to your PATH to use hgs from any folder" ;; esac
+found="$(command -v hgs 2>/dev/null || true)"
+if [ -n "$found" ] && [ "$found" != "$link" ]; then warn "another hgs comes first on your PATH: $found"; fi
+
+# 6. Registry ----------------------------------------------------------------------------------
+# hgs migrates an older hub.json (and config.json's token) into hubs.json the first time it reads the registry.
+say "Registry"
+hubs="$(bun "$main/bin/hgs" hubs --json)" || die "hgs couldn't read the registry"
+n="$(printf '%s' "$hubs" | bun -e 'console.log(JSON.parse(await Bun.stdin.text()).length)')"
+if [ "$n" = 0 ]; then ok "no repos yet: turn repos on from the Herdr pane, or run hgs repo on owner/name"
+else ok "$n repo(s) in the registry:"; bun "$main/bin/hgs" hubs | sed 's/^/      /'
 fi
 
-# 9. Herdr pane --------------------------------------------------------------------------------
+# 7. Herdr pane --------------------------------------------------------------------------------
 if [ "$herdr" = 1 ]; then
   say "Herdr pane"
   scripts/link-mod.sh >/dev/null && ok "installed the herdr-gh-sync, hgs-pane and hgs-agents mods"
@@ -114,6 +96,8 @@ if [ "$herdr" = 1 ]; then
 fi
 
 say "Done"
-echo "    The hub runs at $(hub_url). Start it again later with scripts/start.sh, stop it with scripts/stop.sh."
+echo "    Open a repo in a Herdr Space and turn it on in the pane; its hub starts when you use it."
+echo "    Without the pane: hgs repo on owner/name, then hgs list in a checkout of it."
+echo "    scripts/start.sh and scripts/stop.sh start or stop every hub that is on."
 [ "$herdr" = 1 ] && echo "    Quit and reopen Herdr to load the pane."
-echo "    Try: hgs list"
+exit 0
