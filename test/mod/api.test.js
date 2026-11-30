@@ -101,3 +101,45 @@ test("a 409 on answer is a StaleError with the issue as it is now", async () => 
   expect(e).toBeInstanceOf(StaleError);
   expect(e.current).toEqual(current);
 });
+
+import { helloAs, hgsJson, hgsArgs, answers } from "../../mod/lib/api.js";
+
+test("POST /activity is the pane's 'still here' (and is in ROUTES_USED)", async () => {
+  const { a, calls } = api(() => [200, { state: "waking" }]);
+  expect(await a.activity()).toEqual({ state: "waking" });
+  expect(calls[0]).toMatchObject({ url: "http://127.0.0.1:7418/activity", method: "POST" });
+  expect(ROUTES_USED).toContain("POST /activity");
+});
+
+test("helloAs adds client to the first message only", async () => {
+  const sent = [];
+  const sock = { write: async (t) => { sent.push(t); }, read: async () => "x", close() {} };
+  const s = helloAs(sock, "pane");
+  await s.write(JSON.stringify({ token: "t", since: 4 }));
+  await s.write("later");
+  expect(JSON.parse(sent[0])).toEqual({ token: "t", since: 4, client: "pane" });
+  expect(sent[1]).toBe("later");
+  expect(await s.read()).toBe("x");
+});
+
+test("hgsJson: exit 0 with JSON → data; else the error text", () => {
+  expect(hgsJson({ code: 0, stdout: '{"repo":"a/b"}', stderr: "" })).toEqual({ ok: true, data: { repo: "a/b" } });
+  expect(hgsJson({ code: 1, stdout: "", stderr: "hgs sync is off for a/b\n" })).toEqual({ ok: false, error: "hgs sync is off for a/b" });
+  expect(hgsJson({ code: 0, stdout: "nope", stderr: "" })).toEqual({ ok: false, error: "hgs printed something that isn't JSON" });
+});
+
+test("hgsArgs builds the spec §4 commands", () => {
+  expect(hgsArgs.start("a/b")).toEqual(["hub", "start", "a/b", "--json"]);
+  expect(hgsArgs.stop("a/b")).toEqual(["hub", "stop", "a/b", "--json"]);
+  expect(hgsArgs.scan(["/x", "/y"])).toEqual(["repos", "scan", "/x", "/y", "--json"]);
+  expect(hgsArgs.answer("a/b", "on")).toEqual(["repo", "on", "a/b", "--json"]);
+  expect(hgsArgs.answer("a/b", "on", { project: "PVT_1" })).toEqual(["repo", "on", "a/b", "--project", "PVT_1", "--json"]);
+  expect(hgsArgs.answer("a/b", "never")).toEqual(["repo", "never", "a/b", "--json"]);
+  expect(hgsArgs.project("a/b", "none")).toEqual(["repo", "project", "a/b", "none", "--json"]);
+  expect(hgsArgs.sleepAfter(20)).toEqual(["config", "set", "sleepAfterMin", "20", "--json"]);
+});
+
+test("answers: any HTTP answer means the hub runs; a failed connection means it doesn't", async () => {
+  expect(await answers(async () => ({ status: 401 }), "http://127.0.0.1:7420")).toBe(true);
+  expect(await answers(async () => { throw new Error("refused"); }, "http://127.0.0.1:7420")).toBe(false);
+});

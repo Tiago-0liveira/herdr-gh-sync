@@ -4,7 +4,7 @@
 export const ROUTES_USED = [
   "GET /meta", "GET /issues", "GET /issues/:id", "POST /issues/:id/start", "POST /issues/:id/stop",
   "POST /issues/:id/answer", "POST /issues/:id/clear", "POST /issues/:id/notes",
-  "GET /sync", "GET /events", "GET /labels", "GET /users", "GET /workers",
+  "GET /sync", "GET /events", "GET /labels", "GET /users", "GET /workers", "POST /activity",
 ];
 
 export class HubError extends Error {
@@ -65,7 +65,10 @@ export function createApi({ fetch, baseUrl, token }) {
     clear: (id, version, how) => call("POST", `/issues/${enc(id)}/clear`, { version, how }),
     /** A local note: it stays in the hub, never posted to GitHub. */
     note: (id, text) => call("POST", `/issues/${enc(id)}/notes`, { text }),
+    /** A status read: it never counts as activity, so it wakes no hub. */
     sync: () => call("GET", "/sync"),
+    /** The pane's "still here" (spec 2026-11-30 §2): the only pane request that keeps a hub awake. → { state } */
+    activity: () => call("POST", "/activity"),
     labels: () => call("GET", "/labels"),
     users: () => call("GET", "/users"),
     workers: () => call("GET", "/workers"),
@@ -88,3 +91,42 @@ export function configAction(current, next, connection) {
   if (current && next.hubUrl === current.hubUrl && next.token === current.token && connection !== "refused") return "none";
   return "connect";
 }
+
+/** Wraps a WebSocket so its first message (the hello) says who is asking: { token, since?, client }. A hub counts
+ *  Herdr as open while a "pane" socket is connected (spec 2026-11-30 §2). */
+export function helloAs(sock, client) {
+  let first = true;
+  return {
+    write(text) {
+      if (!first) return sock.write(text);
+      first = false;
+      let msg;
+      try { msg = JSON.parse(text); } catch { return sock.write(text); }
+      return sock.write(JSON.stringify({ ...msg, client }));
+    },
+    read: () => sock.read(),
+    close: () => sock.close(),
+  };
+}
+
+/** Does anything answer on the hub's port? Any HTTP status counts (a 401 is a running hub); GET /sync is a status read. */
+export async function answers(fetch, hubUrl) {
+  try { await fetch(`${hubUrl.replace(/\/+$/, "")}/sync`, { method: "GET" }); return true; } catch { return false; }
+}
+
+/** An `hgs … --json` run (Herdr's exec result) → { ok: true, data } or { ok: false, error }. */
+export function hgsJson(r) {
+  if (r.code !== 0) return { ok: false, error: (r.stderr || r.stdout || `hgs exited ${r.code}`).trim() };
+  try { return { ok: true, data: JSON.parse(r.stdout) }; } catch { return { ok: false, error: "hgs printed something that isn't JSON" }; }
+}
+
+/** The hgs commands the pane runs (spec 2026-11-30 §4), always with --json. */
+export const hgsArgs = {
+  start: (repo) => ["hub", "start", repo, "--json"],
+  stop: (repo) => ["hub", "stop", repo, "--json"],
+  scan: (folders) => ["repos", "scan", ...folders, "--json"],
+  /** answer: "on" | "off" | "never"; project (on only): a Project id or "none". */
+  answer: (repo, answer, { project = null } = {}) => ["repo", answer, repo, ...(answer === "on" && project ? ["--project", project] : []), "--json"],
+  project: (repo, id) => ["repo", "project", repo, id, "--json"],
+  sleepAfter: (min) => ["config", "set", "sleepAfterMin", String(min), "--json"],
+};
