@@ -16,7 +16,7 @@ import { reposDialogView, reposDialogHeight, reposDialogKey, hubStateView, panel
 import { SETTINGS_TAB_KEY, parseTab, settingsTabKey } from "./lib/settings.js";
 import { reposDialog } from "./ui/repos.js";
 import { hubStateBody, hubStrip } from "./ui/hubstate.js";
-import { projectPickerCard } from "./ui/picker.js";
+import { projectPickerCard, projectPickerStrip } from "./ui/picker.js";
 import { createLive, wsUrl } from "./lib/live.js";
 import { createModel } from "./lib/model.js";
 import { createNav, createPicks, afterRender, shownRows, moveSelection, copyRole, commandAction, rowMenuSpec } from "./lib/nav.js";
@@ -248,6 +248,7 @@ class Pane extends View {
       this.model.connection("signedOut");
       this.hubLabels = this.hubUsers = this.hubWorkers = null;
       this.timelines = null;
+      this.localMain = null; // the Local reader's cached checkout was the old repo's
       if (this.role !== "split") { this.nav = createNav(); this.detailId = null; }
     }
     this.cfg = cfg;
@@ -582,7 +583,8 @@ class Pane extends View {
       this.runsQueued = false;
       const r = this.runsNow();
       const issues = this.model.all();
-      this.publishRuns(r, issues);
+      // v4: copies can follow different repos, and each would overwrite the others' map: the panel copy publishes.
+      if (this.role === "main") this.publishRuns(r, issues);
       if (reviewsPending(issues)) this.pollReviewers(cx);
       this.heartbeat(cx);
       this.localTick(cx);
@@ -1599,11 +1601,11 @@ const hubs = {
   },
 
   /** The Project picker card: the repo has 2+ linked Projects and no saved choice (v4 "Project picker"). */
-  pickerEl(s, h) {
+  pickerEl(s, h, { strip = false } = {}) {
     if (h.mode !== "board" || !h.repo || h.entry?.project != null) return null;
     const projects = this.model.sync?.projects ?? [];
     if (projects.length < 2) return null;
-    return projectPickerCard(s, this.pickerVm(h), { pick: (p, ...a) => this.pickProject(h.repo, p, lastCx(a)) });
+    return (strip ? projectPickerStrip : projectPickerCard)(s, this.pickerVm(h), { pick: (p, ...a) => this.pickProject(h.repo, p, lastCx(a)) });
   },
 
   pickerVm(h) {

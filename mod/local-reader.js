@@ -56,7 +56,7 @@ export const localReader = {
     const now = Date.now();
     const cached = cachedCheckout(this.localMain, now);
     if (cached) return cached;
-    const repo = this.model.meta?.repo;
+    const repo = this.model.meta?.repo ?? this.cfg?.repo ?? null; // v4: the copy's hub is its Space's repo
     let folder = null;
     // This Mac only: a Space on another machine has folders this exec can't see.
     for (const c of startCandidates(focused(), panes(), spaces().filter((sp) => !sp.machine))) {

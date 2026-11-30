@@ -181,7 +181,7 @@ export const boardTab = {
         .on_size_change((size, cx) => { this.mainSize = { ...logicalSize(size, settings()?.zoom), detail: !!b.detail }; cx.notify(); })
         .child(main));
     if (b.detail) bodyRow = bodyRow.child(this.detailEl(s, b.detail, L.h - used, cx));
-    const picker = hub.mode === "board" ? this.pickerEl?.(s, hub) : null;
+    const picker = hub.mode === "board" ? this.pickerEl?.(s, hub, { strip: true }) : null;
     return root.child(boardHeader(s, hv, this.boardHeaderOpts()))
       .child(this.filterBarEl(s, { ...L, bp: "board" }, { tab: true, searchW: hv.searchW, wrap: hv.wrap }))
       .child(banners(s, bannerList))
