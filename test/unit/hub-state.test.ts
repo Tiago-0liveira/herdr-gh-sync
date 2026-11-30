@@ -62,6 +62,13 @@ describe("points", () => {
     expect(p.byHour.reduce((a, b) => a + b, 0)).toBe(26);
     expect(p.avgPerFetch).toBe(6);
   });
+  test("the reading's window has reset (asleep since) → thisHour 0, today unchanged", () => {
+    const later = Date.parse("2026-11-30T13:00:00Z");
+    const p = pointsSummary({ fetchLog: log, account, now: later, local: utcLocal });
+    expect(p.thisHour).toBe(0);
+    expect(p.today).toBe(26);
+    expect(pointsSummary({ fetchLog: log, account, now: Date.parse(account.resetAt), local: utcLocal }).thisHour).toBe(0);
+  });
   test("no reading → thisHour 0; no fetch → avgPerFetch null", () => {
     expect(pointsSummary({ fetchLog: log, account: null, now: T0, local: utcLocal }).thisHour).toBe(0);
     const empty = pointsSummary({ fetchLog: [], account, now: T0, local: utcLocal });

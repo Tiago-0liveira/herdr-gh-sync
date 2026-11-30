@@ -57,10 +57,13 @@ export function pruneFetchLog(log: FetchLogEntry[], now: number): FetchLogEntry[
   return log.filter((e) => Date.parse(e.at) > now - FETCH_LOG_MS);
 }
 
-/** thisHour since `account.resetAt − 60 min` (0 with no reading); today and byHour in local time; avg of the last 12. */
+/**
+ * thisHour since `account.resetAt − 60 min` (0 with no reading, or once that window has reset: GitHub's hour is over);
+ * today and byHour in local time; avg of the last 12.
+ */
 export function pointsSummary(o: { fetchLog: FetchLogEntry[]; account: AccountReading | null; now: number; local?: LocalTime }): PointsSummary {
   const local = o.local ?? systemLocal;
-  const hourStart = o.account ? Date.parse(o.account.resetAt) - 60 * MIN : null;
+  const hourStart = o.account && o.now < Date.parse(o.account.resetAt) ? Date.parse(o.account.resetAt) - 60 * MIN : null;
   const midnight = local.midnight(o.now);
   const byHour: number[] = Array(24).fill(0);
   let thisHour = 0, today = 0;
