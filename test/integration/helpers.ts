@@ -17,7 +17,12 @@ export const FIELD_DEFS: ProjectFieldDef[] = [
 ];
 
 export function idleStatus(): SyncStatus {
-  return { repo: REPO, project: "herdr-gh-sync sandbox", lastCycle: null, nextCycleAt: null, running: false, budget: null, paused: null, recent: [], cycleIntervalS: 300 };
+  return {
+    repo: REPO, lastCycle: null, nextCycleAt: null, running: false, budget: null, paused: null, recent: [], cycleIntervalS: 300,
+    state: "live", stateSince: "2026-11-19T10:00:00.000Z", error: null, lastActionAt: null, sleepsAt: null, herdrOpen: false, pausedUntil: null,
+    account: null, points: { thisHour: 0, today: 0, byHour: Array(24).fill(0), avgPerFetch: null },
+    project: { id: "PVT_kwHOAMdnz84BsVcV", number: 5, title: "herdr-gh-sync sandbox" }, projects: [],
+  };
 }
 
 export function makeHub(opts: { sync?: Partial<SyncControl> } = {}) {

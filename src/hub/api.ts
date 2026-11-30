@@ -2,7 +2,7 @@ import type { Store } from "../store/store.ts";
 import type { Auth, Identity } from "./auth.ts";
 import { ROLE_RANK, checkIdentity } from "./auth.ts";
 import type { EventHub } from "./events.ts";
-import type { CycleReport, EventType, FieldName, HubIssue, Json, ProjectFieldDef, RepoLabel, Role, SyncStatus } from "../shared/types.ts";
+import type { CycleReport, EventType, FieldName, HubIssue, Json, ProjectFieldDef, ProjectRef, RepoLabel, Role, SyncStatus } from "../shared/types.ts";
 import { nextProgress } from "../shared/agent-runs.ts";
 import { checkOptions } from "../sync/needs.ts";
 import { BusyError, ForbiddenError, NotFoundError, ScopeError, StaleVersionError, StateError, ValidationError } from "../shared/errors.ts";
@@ -10,6 +10,12 @@ import { BusyError, ForbiddenError, NotFoundError, ScopeError, StaleVersionError
 export interface SyncControl {
   status(): SyncStatus;
   runNow(): Promise<CycleReport>;
+  /** Activity: POST /activity ("pane") or any request with `x-hgs-client: cli` ("cli"). Wakes an asleep hub. */
+  activity?(source: "pane" | "cli"): void;
+  /** A pane's /events socket opened (+1) or closed (−1). */
+  panes?(delta: 1 | -1): void;
+  /** POST /project: switch now, save in store meta, fetch once. */
+  chooseProject?(p: ProjectRef | "none"): void;
 }
 export interface FieldOptions {
   assignable(): string[];
@@ -153,6 +159,15 @@ const TABLE: Route[] = [
   { method: "GET", path: "/workers", role: "read", handler: (d) => ok(d.store.claims()) },
   { method: "GET", path: "/events", role: "read", handler: () => json(426, { error: "upgrade to a WebSocket and send {token, since} first" }) },
   { method: "GET", path: "/sync", role: "read", handler: (d) => ok(d.sync.status()) },
+  { method: "POST", path: "/activity", role: "read", handler: (d) => {
+    d.sync.activity?.("pane");
+    return ok({ state: d.sync.status().state });
+  } },
+  { method: "POST", path: "/project", role: "admin", handler: (d, c) => {
+    const p = projectBody(c.body?.project);
+    d.sync.chooseProject?.(p);
+    return ok({ project: p, state: d.sync.status().state });
+  } },
   { method: "POST", path: "/sync/run", role: "admin", handler: async (d) => ok(await d.sync.runNow()) },
   { method: "POST", path: "/users", role: "admin", handler: (d, c) => {
     const { name, role, owner } = c.body ?? {};
@@ -169,6 +184,20 @@ const TABLE: Route[] = [
 ];
 
 const str = (v: unknown) => (typeof v === "string" && v !== "" ? v : null);
+
+/** POST /project's `project`: "none" or { id, number, title } (number and title may be null). */
+function projectBody(v: any): ProjectRef | "none" {
+  if (v === "none") return "none";
+  const bad = () => new ValidationError('project must be "none" or { id, number, title }', { field: "project" });
+  if (!v || typeof v !== "object" || typeof v.id !== "string" || v.id === "") throw bad();
+  if (v.number != null && (typeof v.number !== "number" || !Number.isInteger(v.number))) throw bad();
+  if (v.title != null && typeof v.title !== "string") throw bad();
+  return { id: v.id, number: v.number ?? null, title: v.title ?? null };
+}
+
+/** Every hgs command sends this header: it counts as activity (reading /sync never does). */
+export const CLI_HEADER = "x-hgs-client";
+export const isCli = (req: Request) => req.headers.get(CLI_HEADER)?.toLowerCase() === "cli";
 
 export const ROUTES: readonly string[] = TABLE.map((r) => `${r.method} ${r.path}`);
 
@@ -199,6 +228,7 @@ export function createApi(deps: ApiDeps): (req: Request) => Promise<Response> {
     if (!me) return json(401, { error: "a valid hub token is required" });
     if (!route) return pathMatches.length ? json(405, { error: "method not allowed" }) : json(404, { error: "not found" });
     if (ROLE_RANK[me.role] < ROLE_RANK[route.role]) return json(403, { error: `needs the ${route.role} role` });
+    if (isCli(req) && !(route.method === "GET" && route.path === "/sync")) deps.sync.activity?.("cli");
     try {
       let body: any = null;
       if (req.method !== "GET") {

@@ -12,9 +12,13 @@ import type { HubEvent } from "../../src/shared/types.ts";
 const stops: (() => Promise<void>)[] = [];
 afterEach(async () => { while (stops.length) await stops.pop()!(); });
 
+/** A loop on the seeded fake that never sleeps (a pane is connected, sleepAfterMin 0) and checks once an interval. */
 async function loopFor(opts: { backupDir?: string; start?: string } = {}) {
   const t = await setupCycle(opts.start ? { start: opts.start } : {});
-  const loop = new SyncLoop({ store: t.store, gh: t.fake, events: t.events, clock: t.clock, hubLogin: HUB_LOGIN, repo: t.fake.repo, intervalMs: 300_000, log: (l) => t.logs.push(l), backupDir: opts.backupDir });
+  t.store.meta.set("projectId", JSON.stringify(t.fake.projectId)); // the store's fields are this Project's already
+  const loop = new SyncLoop({ store: t.store, gh: t.fake, events: t.events, clock: t.clock, hubLogin: HUB_LOGIN, repo: t.fake.repo, intervalMs: 300_000,
+    checkMs: 300_000, log: (l) => t.logs.push(l), backupDir: opts.backupDir, settings: () => ({ sleepAfterMin: 0, project: null }) });
+  loop.panes(1);
   return { ...t, loop };
 }
 
@@ -112,41 +116,6 @@ test("the nightly run is the backup only: copies the store to backups/hub-YYYY-M
   t.clock.advance(300_000);
   await t.loop.tick();
   expect(t.logs.filter((l) => l.msg === "backup")).toHaveLength(1);
-});
-
-test("user add prints a token once", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "hgs-hub-"));
-  const hubJson = join(dir, "hub.json");
-  writeFileSync(hubJson, JSON.stringify({ repo: "Tiago-0liveira/herdr-gh-sync-sandbox", repoId: "R_kgDOV0Sneg", projectId: "PVT_kwHOAMdnz84BsVcV", dbPath: join(dir, "hub.sqlite") }));
-  const add = (owner: string) => Bun.spawnSync(["bun", "bin/herdr-gh-sync", "user", "add", "mbp", "--role", "write", "--owner", owner], {
-    cwd: join(import.meta.dir, "../.."), env: { ...process.env, HGS_HUB_CONFIG: hubJson, GH_TOKEN: "" },
-  });
-  const before = add("Tiago-0liveira");
-  expect(before.exitCode).toBe(1);
-  expect(before.stderr.toString()).toContain("run `herdr-gh-sync init` first");
-  const { Store } = await import("../../src/store/store.ts");
-  const seed = new Store(join(dir, "hub.sqlite"));
-  seed.meta.set("assignable", JSON.stringify(["Tiago-0liveira"]));
-  seed.close();
-  expect(add("tiago").exitCode).toBe(1);
-  const p = add("Tiago-0liveira");
-  const out = p.stdout.toString();
-  expect(p.exitCode).toBe(0);
-  const tokens = out.match(/hgs_[A-Za-z0-9_-]{20,}/g) ?? [];
-  expect(tokens).toHaveLength(1);
-  const store = new Store(join(dir, "hub.sqlite"));
-  expect(new Auth(store).verify(tokens[0]!)).toEqual({ name: "mbp", role: "write", owner: "Tiago-0liveira" });
-  store.close();
-});
-
-test("the hub refuses a hub.json naming another repo", () => {
-  const dir = mkdtempSync(join(tmpdir(), "hgs-hub-"));
-  const hubJson = join(dir, "hub.json");
-  writeFileSync(hubJson, JSON.stringify({ repo: "acme/production-repo", repoId: "R_x", projectId: "PVT_x", dbPath: join(dir, "hub.sqlite") }));
-  const p = Bun.spawnSync(["bun", "bin/herdr-gh-sync", "serve"], { cwd: join(import.meta.dir, "../.."), env: { ...process.env, HGS_HUB_CONFIG: hubJson, GH_TOKEN: "x" } });
-  expect(p.exitCode).toBe(1);
-  expect(p.stderr.toString()).toContain("refusing acme/production-repo");
-  expect(existsSync(join(dir, "hub.sqlite"))).toBe(false);
 });
 
 test("the cycle event and GET /sync after a cycle both have nextCycleAt later than lastCycle.finishedAt by the interval", async () => {

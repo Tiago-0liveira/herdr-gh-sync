@@ -1,18 +1,24 @@
 import type { ServerWebSocket } from "bun";
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { createApi, type ApiDeps, type SyncControl } from "./api.ts";
+import { createApi, isCli, type ApiDeps, type SyncControl } from "./api.ts";
 import type { EventHub } from "./events.ts";
 import type { Store } from "../store/store.ts";
 import type { GitHubClient } from "../sync/github.ts";
 import { runCycle, type Clock } from "../sync/cycle.ts";
-import type { CycleReport, HubEvent, Json, SyncStatus } from "../shared/types.ts";
-import { BusyError } from "../shared/errors.ts";
+import { classifyError } from "../sync/errors.ts";
+import type { AccountReading, CycleReport, ErrorCause, FetchLogEntry, HubEvent, HubStateName, Json, LinkedProject, ProjectRef, SyncStatus } from "../shared/types.ts";
+import { BusyError, GitHubError } from "../shared/errors.ts";
+import {
+  DEFAULT_SLEEP_AFTER_MIN, LINKED_REREAD_MS, effectiveProject, pointsSummary, pruneFetchLog, sleepDue, sleepsAt, stateAfterFetch,
+  type FetchOutcome, type LocalTime,
+} from "./state.ts";
 
 export const WS_AUTH_TIMEOUT_MS = 5000;
 export const CLOSE_UNAUTHORIZED = 4401;
 
-interface WsData { authed: boolean; timer: ReturnType<typeof setTimeout> | null; unsubscribe: (() => void) | null }
+/** pane: the hello said `client: "pane"` (Herdr is open while one is). cli: the upgrade carried `x-hgs-client: cli`. */
+interface WsData { authed: boolean; timer: ReturnType<typeof setTimeout> | null; unsubscribe: (() => void) | null; pane: boolean; cli: boolean }
 
 export interface ServerDeps extends ApiDeps { port: number; authTimeoutMs?: number }
 export interface RunningServer { url: string; hostname: string; port: number; stop(): Promise<void> }
@@ -28,7 +34,7 @@ export function startServer(deps: ServerDeps): RunningServer {
     fetch(req, srv) {
       const url = new URL(req.url);
       if (url.pathname === "/events" && req.headers.get("upgrade")?.toLowerCase() === "websocket") {
-        if (srv.upgrade(req, { data: { authed: false, timer: null, unsubscribe: null } })) return undefined;
+        if (srv.upgrade(req, { data: { authed: false, timer: null, unsubscribe: null, pane: false, cli: isCli(req) } })) return undefined;
         return new Response(JSON.stringify({ error: "upgrade failed" }), { status: 400 });
       }
       return handle(req);
@@ -40,12 +46,14 @@ export function startServer(deps: ServerDeps): RunningServer {
       },
       message(ws, raw) {
         if (ws.data.authed) return; // clients only speak once
-        let msg: { token?: unknown; since?: unknown } = {};
+        let msg: { token?: unknown; since?: unknown; client?: unknown } = {};
         try { msg = JSON.parse(String(raw)); } catch { /* falls through to unauthorized */ }
         const me = typeof msg.token === "string" ? deps.auth.verify(msg.token) : null;
         if (!me) { ws.close(CLOSE_UNAUTHORIZED, "invalid token"); return; }
         ws.data.authed = true;
         if (ws.data.timer) clearTimeout(ws.data.timer);
+        if (msg.client === "pane") { ws.data.pane = true; deps.sync.panes?.(1); }
+        if (ws.data.cli) deps.sync.activity?.("cli");
         const send = (e: HubEvent | Record<string, unknown>) => ws.send(JSON.stringify(e));
         send({ type: "hello", seq: deps.events.lastSeq });
         if (typeof msg.since === "number") {
@@ -59,6 +67,7 @@ export function startServer(deps: ServerDeps): RunningServer {
         sockets.delete(ws);
         if (ws.data.timer) clearTimeout(ws.data.timer);
         ws.data.unsubscribe?.();
+        if (ws.data.pane) { ws.data.pane = false; deps.sync.panes?.(-1); }
       },
     },
   });
@@ -88,20 +97,164 @@ export function nightlyDue(now: Date, lastBackupIso: string | null): boolean {
   return !lastBackupIso || localDate(new Date(lastBackupIso)) !== localDate(now);
 }
 
+export interface LoopSettings { sleepAfterMin: number; project: ProjectRef | "none" | null }
+
 export interface LoopDeps {
   store: Store; gh: GitHubClient; events: EventHub; clock: Clock; hubLogin: string; repo: string; intervalMs: number;
   log?: (l: Record<string, unknown>) => void;
   /** Where nightly copies of the store go; none means no backups (tests, :memory:). */
   backupDir?: string;
+  /** The registry's view of this hub, re-read every check (main.ts reads hubs.json). Default: 30 min and the store's choice. */
+  settings?: () => LoopSettings;
+  /** How often the loop wakes locally to re-read settings, apply the sleep rule and start a due fetch. Default min(60 s, intervalMs). */
+  checkMs?: number;
+  /** Local-time helpers for points.today/byHour (tests pass utcLocal). */
+  local?: LocalTime;
 }
 
-/** Runs a cycle every intervalMs and the nightly backup, never two at once. Also the API's SyncControl. */
+const MIN = 60_000;
+const parse = <T>(s: string | null, d: T): T => { if (!s) return d; try { return JSON.parse(s) as T; } catch { return d; } };
+
+/**
+ * The hub's heart: fetches every intervalMs while awake, sleeps by the rule in state.ts (zero GitHub calls asleep),
+ * wakes on activity, runs the nightly backup, never two fetches at once. Also the API's SyncControl.
+ */
 export class SyncLoop implements SyncControl {
   private running = false;
   private stopped = false;
-  private nextAt: string | null = null;
+  private nextAt: number | null = null;
   private log: (l: Record<string, unknown>) => void;
-  constructor(private d: LoopDeps) { this.log = d.log ?? ((l) => console.log(JSON.stringify(l))); }
+  private readonly startedAt: number;
+  private state: HubStateName = "starting";
+  private stateSince: string;
+  private error: { cause: ErrorCause; message: string } | null = null;
+  private pausedUntil: string | null = null;
+  private lastActionAt: number | null = null;
+  private lastCliAt: number | null = null;
+  private paneCount = 0;
+  private cfg: LoopSettings;
+  /** The Project id the client reads now (undefined: not applied yet). */
+  private applied: string | null | undefined = undefined;
+  private linkedReadAt: number | null = null;
+  private followUp = false;
+  private current: Promise<unknown> | null = null;
+
+  constructor(private d: LoopDeps) {
+    this.log = d.log ?? ((l) => console.log(JSON.stringify(l)));
+    this.startedAt = d.clock.now().getTime();
+    this.stateSince = d.clock.now().toISOString();
+    this.cfg = { sleepAfterMin: DEFAULT_SLEEP_AFTER_MIN, project: this.storedChoice() };
+    this.readSettings();
+  }
+
+  // ------------------------------------------------------------------ settings and Project
+
+  private storedChoice(): ProjectRef | "none" | null { return parse(this.d.store.meta.get("projectChoice"), null); }
+
+  /** Re-reads the registry's view (a file read, no GitHub call); keeps the last good one when it fails. */
+  private readSettings() {
+    if (!this.d.settings) { this.cfg = { sleepAfterMin: DEFAULT_SLEEP_AFTER_MIN, project: this.storedChoice() }; return; }
+    try {
+      const s = this.d.settings();
+      this.cfg = { sleepAfterMin: Number.isFinite(s.sleepAfterMin) ? s.sleepAfterMin : DEFAULT_SLEEP_AFTER_MIN, project: s.project ?? this.storedChoice() };
+    } catch (e) { this.log({ level: "warn", msg: "settings unreadable", error: (e as Error).message }); }
+  }
+
+  private linked(): { at: string; projects: LinkedProject[] } | null { return parse(this.d.store.meta.get("linkedProjects"), null); }
+
+  /** What GET /sync calls `project`. */
+  private projectNow(): ProjectRef | "none" | null {
+    if (this.cfg.project === "none") return "none";
+    return effectiveProject(this.cfg.project, this.linked()?.projects ?? null);
+  }
+
+  /** Linked Projects are read at start, then hourly while no Project is chosen (1 point). */
+  private async readLinkedIfDue() {
+    const now = this.d.clock.now().getTime();
+    const due = this.linkedReadAt === null || (this.cfg.project === null && now - this.linkedReadAt >= LINKED_REREAD_MS);
+    if (!due) return;
+    this.linkedReadAt = now;
+    try {
+      const info = await this.d.gh.repoInfo();
+      this.d.store.meta.set("linkedProjects", JSON.stringify({ at: new Date(now).toISOString(), projects: info.projects }));
+      this.d.store.meta.set("repoId", info.repoId);
+    } catch (e) {
+      // Transient: the cycle meets it too and records it; read again on the next fetch. Without a Project it doesn't matter.
+      const transient = e instanceof GitHubError && !e.permanent;
+      if (transient) this.linkedReadAt = null;
+      if (transient || this.cfg.project === "none") { this.log({ level: "warn", msg: "linked Projects unreadable", error: (e as Error).message }); return; }
+      throw e;
+    }
+  }
+
+  /** Points the client at the effective Project; a switch (or the first time) clears the field cache so the next fetch reads the new one. */
+  private applyProject() {
+    const { store, gh } = this.d;
+    const eff = effectiveProject(this.cfg.project, this.linked()?.projects ?? null);
+    const id = eff?.id ?? null;
+    if (id === this.applied) return;
+    // meta projectId: JSON of the id the store's Status and fields belong to (null = none); absent before per-repo hubs.
+    const raw = store.meta.get("projectId");
+    gh.useProject(id);
+    this.applied = id;
+    if (raw !== null && parse<string | null>(raw, null) === id) return;
+    store.meta.set("projectId", JSON.stringify(id));
+    // Re-read the fields (free without a Project). Status follows on the next listing: its closed search reaches back the
+    // whole Archive window once, so closed issues drop the old Project's Status too.
+    store.meta.set("fieldDefs", null);
+    store.meta.set("lastCycleAt", null);
+    const old = parse<{ title?: string; url?: string; number?: number } | null>(store.meta.get("project"), null);
+    const number = eff?.number ?? old?.number ?? 0, sameOld = old?.number === number;
+    store.meta.set("project", eff ? JSON.stringify({ title: eff.title ?? (sameOld ? old?.title : "") ?? "", number, url: sameOld ? old?.url ?? "" : "" }) : null);
+    this.log({ msg: "project", id, title: eff?.title ?? null });
+  }
+
+  /** POST /project: saves the choice, switches now and fetches once (after the running one, if any). */
+  chooseProject(p: ProjectRef | "none"): void {
+    this.d.store.meta.set("projectChoice", JSON.stringify(p));
+    this.cfg = { ...this.cfg, project: p };
+    this.kick(true);
+  }
+
+  // ------------------------------------------------------------------ activity and sleep
+
+  /** A "still here" from the pane, or any request from hgs. Wakes an asleep hub. */
+  activity(source: "pane" | "cli"): void {
+    const now = this.d.clock.now().getTime();
+    this.lastActionAt = now;
+    if (source === "cli") this.lastCliAt = now;
+    if (this.state === "asleep") {
+      this.setState("waking");
+      this.log({ msg: "waking", source });
+      this.kick();
+    }
+  }
+
+  /** A pane's /events socket opened (+1) or closed (−1): Herdr is open while one is. */
+  panes(delta: 1 | -1): void { this.paneCount = Math.max(0, this.paneCount + delta); }
+  get herdrOpen() { return this.paneCount > 0; }
+
+  private sleepInput() {
+    return { lastActionAt: this.lastActionAt ?? this.startedAt, lastCliAt: this.lastCliAt, herdrOpen: this.herdrOpen, sleepAfterMin: this.cfg.sleepAfterMin };
+  }
+
+  private checkSleep(now: number) {
+    if (this.state === "asleep" || this.state === "waking" || this.running) return;
+    if (!sleepDue({ ...this.sleepInput(), now })) return;
+    this.nextAt = null;
+    this.log({ msg: "asleep", herdrOpen: this.herdrOpen });
+    this.setState("asleep");
+  }
+
+  private setState(state: HubStateName, extra: { error?: { cause: ErrorCause; message: string } | null; pausedUntil?: string | null } = {}) {
+    const error = extra.error ?? null, pausedUntil = extra.pausedUntil ?? null;
+    const same = state === this.state && JSON.stringify(error) === JSON.stringify(this.error) && pausedUntil === this.pausedUntil;
+    if (state !== this.state) this.stateSince = this.d.clock.now().toISOString();
+    this.state = state; this.error = error; this.pausedUntil = pausedUntil;
+    if (!same) this.d.events.publish("hub.state", this.status() as unknown as Json);
+  }
+
+  // ------------------------------------------------------------------ status
 
   status(): SyncStatus {
     const { store } = this.d;
@@ -110,19 +263,31 @@ export class SyncLoop implements SyncControl {
     const since = store.meta.get("pausedSince");
     const reason = store.meta.get("pausedReason") as "budget" | "unreachable" | null;
     const budget = store.meta.get("budget");
-    const project = store.meta.get("project");
+    const now = this.d.clock.now().getTime();
+    const account = parse<AccountReading | null>(store.meta.get("account"), null);
+    const fetchLog = parse<FetchLogEntry[]>(store.meta.get("fetchLog"), []);
+    const held = parse<Record<string, number>>(store.meta.get("projectHeld"), {});
+    const at = this.state === "asleep" ? null : sleepsAt(this.sleepInput());
     return {
       repo: store.meta.get("repo") ?? "",
-      project: project ? (JSON.parse(project) as { title: string }).title : "",
       lastCycle: r ? { startedAt: r.startedAt, finishedAt: r.finishedAt, durationMs: Date.parse(r.finishedAt) - Date.parse(r.startedAt), points: r.points, pulled: r.pulled } : null,
-      nextCycleAt: this.nextAt, running: this.running,
+      nextCycleAt: this.nextAt === null ? null : new Date(this.nextAt).toISOString(), running: this.running,
       recent: JSON.parse(store.meta.get("recentCycles") ?? "[]"), cycleIntervalS: Math.round(this.d.intervalMs / 1000),
       budget: budget ? JSON.parse(budget) : null,
       paused: since && reason ? { since, reason, banner: `GitHub reads paused since ${since.replace(/\.\d{3}Z$/, "Z")}` } : null,
+      state: this.state, stateSince: this.stateSince, error: this.error,
+      lastActionAt: this.lastActionAt === null ? null : new Date(this.lastActionAt).toISOString(),
+      sleepsAt: at === null ? null : new Date(at).toISOString(), herdrOpen: this.herdrOpen, pausedUntil: this.pausedUntil,
+      account,
+      points: pointsSummary({ fetchLog, account, now, local: this.d.local }),
+      project: this.projectNow(),
+      projects: (this.linked()?.projects ?? []).map((p) => ({ ...p, held: held[p.id] ?? 0 })),
     };
   }
 
   private publishStatus(type: "cycle" | "sync.state") { this.d.events.publish(type, this.status() as unknown as Json); }
+
+  // ------------------------------------------------------------------ fetching
 
   private async exclusive<T>(fn: () => Promise<T>): Promise<T> {
     if (this.running) throw new BusyError("cycle running");
@@ -134,37 +299,73 @@ export class SyncLoop implements SyncControl {
       this.running = false;
       this.publishStatus("cycle");
       if (wasPaused !== this.d.store.meta.get("pausedSince")) this.publishStatus("sync.state");
+      if (this.followUp && !this.stopped) { this.followUp = false; this.kick(); }
     }
   }
 
-  private cycle() {
+  /** One fetch: linked Projects when due, the Project, a cycle; then the points, the reading and the state. */
+  private async fetchOnce(): Promise<{ report: CycleReport | null; error: unknown }> {
     const { store, gh, events, clock, hubLogin, repo } = this.d;
-    return runCycle({ store, gh, events, clock, hubLogin, repo, log: this.log });
+    const p0 = gh.pointsUsed();
+    let report: CycleReport | null = null, error: unknown = null, outcome: FetchOutcome;
+    try {
+      await this.readLinkedIfDue();
+      this.applyProject();
+      report = await runCycle({ store, gh, events, clock, hubLogin, repo, log: this.log });
+      const account = gh.lastRate();
+      outcome = report.paused === "budget" ? { kind: "budget", resetAt: account?.resetAt ?? parse<{ resetAt?: string } | null>(store.meta.get("budget"), null)?.resetAt ?? null }
+        : report.paused === "unreachable" ? { kind: "error", error: report.error ?? { cause: "unreachable", message: "GitHub unreachable" } }
+        : { kind: "ok" };
+    } catch (e) {
+      error = e;
+      outcome = { kind: "error", error: classifyError(e) };
+      this.log({ level: "error", msg: "fetch failed", cause: outcome.error.cause, error: String((e as Error)?.stack ?? e) });
+    }
+    const now = clock.now();
+    const reading = gh.lastRate();
+    if (reading) store.meta.set("account", JSON.stringify(reading));
+    const log = pruneFetchLog(parse<FetchLogEntry[]>(store.meta.get("fetchLog"), []), now.getTime());
+    store.meta.set("fetchLog", JSON.stringify([...log, { at: now.toISOString(), points: gh.pointsUsed() - p0 }]));
+    this.nextAt = now.getTime() + this.d.intervalMs;
+    const next = stateAfterFetch(outcome);
+    this.setState(next.state, next);
+    return { report, error };
   }
 
-  runNow(): Promise<CycleReport> { return this.exclusive(() => this.cycle()); }
+  /** Starts a fetch now unless one runs (then, with followUp, one more right after it). */
+  private kick(followUp = false): Promise<unknown> {
+    if (this.running) { if (followUp) this.followUp = true; return this.current ?? Promise.resolve(); }
+    this.current = this.exclusive(() => this.fetchOnce()).catch((e) => this.log({ level: "error", msg: "fetch failed", error: String(e) }));
+    return this.current;
+  }
 
-  /** One scheduled turn: the nightly work when due, then a cycle. */
-  async tick(): Promise<"ran" | "skipped"> {
+  /** Resolves when the fetch running now (and its follow-up) is done. For tests and shutdown. */
+  async idle(): Promise<void> { while (this.running || this.current) { const c = this.current; await c; if (this.current === c) this.current = null; } }
+
+  /** POST /sync/run and `sync run`: one fetch now, its report; a failure is still thrown (after the state records it). */
+  async runNow(): Promise<CycleReport> {
+    const r = await this.exclusive(() => this.fetchOnce());
+    if (r.error) throw r.error;
+    return r.report!;
+  }
+
+  /** One scheduled turn: settings, the nightly backup when due, the sleep rule, then a fetch when one is due. */
+  async tick(): Promise<"ran" | "skipped" | "idle"> {
     if (this.running) return "skipped";
-    try {
-      await this.exclusive(async () => {
-        const { store, clock } = this.d;
-        try {
-          if (nightlyDue(clock.now(), store.meta.get("lastBackup"))) await this.nightly();
-          await this.cycle();
-        } finally {
-          // The next scheduled cycle is one interval after this one finished (the loop sleeps that long next).
-          this.nextAt = new Date(clock.now().getTime() + this.d.intervalMs).toISOString();
-        }
-      });
-    } catch (e) {
-      this.log({ level: "error", msg: "tick failed", error: String((e as Error)?.stack ?? e) });
-    }
+    this.readSettings();
+    const { store, clock } = this.d;
+    try { if (nightlyDue(clock.now(), store.meta.get("lastBackup"))) await this.nightly(); }
+    catch (e) { this.log({ level: "error", msg: "nightly failed", error: String((e as Error)?.stack ?? e) }); }
+    const now = clock.now().getTime();
+    this.checkSleep(now);
+    if (this.state === "asleep" || this.running) return "idle";
+    if (this.state === "paused" && this.pausedUntil && now < Date.parse(this.pausedUntil)) return "idle";
+    if (this.nextAt !== null && now < this.nextAt) return "idle";
+    try { await this.exclusive(() => this.fetchOnce()); } catch (e) { if (e instanceof BusyError) return "skipped"; throw e; }
     return "ran";
   }
 
-  /** The nightly run: a backup of the store, nothing else. */
+  /** The nightly run: a backup of the store, nothing else (local: runs asleep too). */
   private async nightly() {
     const { store, clock, backupDir } = this.d;
     if (backupDir) {
@@ -179,15 +380,17 @@ export class SyncLoop implements SyncControl {
     store.meta.set("lastBackup", clock.now().toISOString());
   }
 
-  /** Sleeps an interval, ticks, repeats (maxTicks for tests). */
+  private get checkMs() { return this.d.checkMs ?? Math.min(MIN, this.d.intervalMs); }
+
+  /** Sleeps checkMs, ticks, repeats (maxTicks for tests). */
   async runLoop(maxTicks = Infinity) {
     for (let i = 0; i < maxTicks && !this.stopped; i++) {
-      this.nextAt = new Date(this.d.clock.now().getTime() + this.d.intervalMs).toISOString();
-      await this.d.clock.sleep(this.d.intervalMs);
+      await this.d.clock.sleep(this.checkMs);
       if (this.stopped) break;
-      await this.tick();
+      try { await this.tick(); } catch (e) { this.log({ level: "error", msg: "tick failed", error: String((e as Error)?.stack ?? e) }); }
     }
   }
-  start() { void this.runLoop(); }
+  /** Fetches at once (state starting → live), then the loop. */
+  start() { void (async () => { await this.tick().catch(() => "idle"); await this.runLoop(); })(); }
   stop() { this.stopped = true; }
 }
