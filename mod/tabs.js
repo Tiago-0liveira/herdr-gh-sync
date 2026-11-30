@@ -2,6 +2,8 @@
 // Decisions are in ./lib/board-tab.js; this file only calls Herdr.
 import { checking, readTextFile, home, layout, run, shared, setShared, spaces, panes, focused, settings } from "herdr";
 import { createApi, parseConfig, AuthError } from "./lib/api.js";
+import { parseRegistry, registryPath, hubOf, legacyHub } from "./lib/registry.js";
+import { issuesButtonMark } from "./lib/hubstate.js";
 import { buttonView, buttonStatus, buttonClick, panelState, boardTabAction, newBoardTab, ownBoardTab, panelsWithIssues, buttonBlockPx, issuesBlockPx, BOARDS_KEY, PANEL_CHILD } from "./lib/board-tab.js";
 import { style } from "./ui/kit.js";
 import { issuesButton } from "./ui/button.js";
@@ -10,11 +12,16 @@ import { PREFS_KEY, parsePrefs } from "./lib/settings.js";
 
 const CONFIG = () => `${home()}/.config/herdr-gh-sync/config.json`;
 export const OPEN_KEY = "herdr-gh-sync.open";
+/** Written by the panel copy (main.js publishHubs): { legacy, shown: { repo, kind, state, space, machine, pane }, elsewhere: [{ repo, count, space }] }. */
+export const HUBS_KEY = "herdr-gh-sync.hubs";
 
-/** The block beside the tab bar, as wide as the button plus 10 px. It polls the local hub gently for the badge (no GitHub cost). */
+/** The block beside the tab bar, as wide as the button plus 10 px. It follows the shown Space's repo (what the panel copy
+ *  publishes in HUBS_KEY) and polls that hub gently for the badge: GET /meta and /sync are status reads (no GitHub cost,
+ *  they wake nothing). Before a registry exists it polls config.json's hub, as in v3. */
 export class ButtonCopy {
   constructor(cx) {
     this.last = { cfg: null };
+    this.cx = cx;
     if (checking()) return;
     const panels = panelsWithIssues(shared("workspace.panels"));
     if (panels) setShared("workspace.panels", panels);
@@ -24,7 +31,11 @@ export class ButtonCopy {
 
   poll(cx) {
     cx.spawn(async (cx) => {
-      const cfg = parseConfig(await readTextFile(CONFIG()).catch(() => null));
+      await cx.sleep(0); // render may call this: nothing runs in the render phase
+      const [regText, cfgText] = await Promise.all([readTextFile(registryPath(home())).catch(() => null), readTextFile(CONFIG()).catch(() => null)]);
+      const reg = parseRegistry(regText);
+      const shown = shared(HUBS_KEY)?.shown ?? null;
+      const cfg = legacyHub(reg, parseConfig(cfgText)) ?? (shown?.repo ? hubOf(reg, shown.repo) : null);
       if (!cfg) { this.last = { cfg: null }; cx.notify(); return; }
       const api = createApi({ fetch: (url, o) => fetch(url, o), baseUrl: cfg.hubUrl, token: cfg.token });
       try {
@@ -36,8 +47,21 @@ export class ButtonCopy {
   }
 
   render() {
-    const bv = buttonView({ ...panelState(layout()), ...buttonStatus(this.last, { blocked: blockedFromShared(shared(RUNS_KEY), Date.now()), badge: parsePrefs(shared(PREFS_KEY)).badge }) });
-    return issuesButton(style(), bv, () => { for (const [name, args] of buttonClick(bv.on)) run(name, args); }, (size) => {
+    const hubs = shared(HUBS_KEY);
+    // The panel moved to another repo than the one polled: poll again now (after this render).
+    const want = hubs?.shown?.repo ?? null;
+    if (!checking() && !hubs?.legacy && want !== (this.last.cfg?.repo ?? null) && want !== this.polledFor && this.cx) { this.polledFor = want; this.poll(this.cx); }
+    const status = buttonStatus(this.last, { blocked: blockedFromShared(shared(RUNS_KEY), Date.now()), badge: parsePrefs(shared(PREFS_KEY)).badge });
+    let bv = buttonView({ ...panelState(layout()), ...status });
+    const s = style();
+    // v4 (hubstate.js issuesButtonMark): spinner, moon, dots, "+1" for a question in another repo; the count wins over a mark.
+    if (hubs && !hubs.legacy && hubs.shown) {
+      const sh = hubs.shown;
+      const hub = issuesButtonMark({ state: sh.state, repo: sh.repo, count: status.needsYou, sync: this.last.sync ?? null, login: hubs.login ?? null,
+        error: sh.pane?.error ?? null, machine: sh.machine, elsewhere: hubs.elsewhere ?? [] });
+      bv = { ...bv, dot: null, hub };
+    }
+    return issuesButton(s, bv, () => { for (const [name, args] of buttonClick(bv.on)) run(name, args); }, (size) => {
       // The block fits the button (a badge widens it): measured width + Herdr's 10 px right padding.
       const px = buttonBlockPx(size, settings()?.zoom, issuesBlockPx(layout()));
       if (px != null && !checking()) run("layout.resize", { id: "issues-button", px });

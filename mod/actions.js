@@ -102,13 +102,15 @@ export const actions = {
       case "row": return this.rowAction(i, pick.value, cx);
       case "agents": this.nav.push({ kind: "issue", id: pick.value }); return;
       case "issueAgents": if (pick.value?.agent) await this.agentGo(pick.value.agent, pick.value.how === "peek" ? "peek" : "go", cx); return;
+      // Settings › This repo › Project › Change (v4): a Project id or "none", saved through hgs.
+      case "project": if (this.projectPickRepo && pick.value) this.pickProject(this.projectPickRepo, pick.value, cx); return;
     }
   },
 
   async rowAction(i, action, cx) {
     if (!i) return;
     if (action === "open" || action === "openBeside") return this.open(i.id, cx, action === "openBeside");
-    if (action === "copyLink") { cx.write_to_clipboard(issueUrl(this.model.meta?.repo, i) ?? `${this.cfg.hubUrl}/issues/${i.id}`); return; }
+    if (action === "copyLink") { cx.write_to_clipboard(issueUrl(this.model.meta?.repo ?? this.cfg?.repo, i) ?? `${this.cfg?.hubUrl ?? ""}/issues/${i.id}`); return; }
     if (action === "github") { await this.openOnGithub(i); return; }
     if (action === "start") return this.startWithAgent(i, cx);
   },
