@@ -2,6 +2,7 @@
 // GitHub budget, token, this pane's options. Plain data; mod/ui/settings.js draws it.
 import { clock } from "./format.js";
 import { DEFAULT_REVIEW_PROMPT, DEFAULT_START_PROMPT, parseLaunch } from "./runs.js";
+import { usageView } from "./usage.js";
 
 export const PREFS_KEY = "herdr-gh-sync.prefs";
 const BADGE = [["needsYou", "Needs you"], ["myOpen", "My open"], ["nothing", "Nothing"]];
@@ -107,7 +108,52 @@ function syncHealth(y, now) {
 
 const initials = (login) => login.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase();
 
-/** ctx: { cfg, meta, sync, connection, since, lastEventAt, latencyMs, chips (filterChips of the saved filters), prefs, configPath, version, now } */
+// ------------------------------------------------------------------ v4 tabs (pane-design v4 "Settings: tabs, and GitHub usage")
+
+export const SETTINGS_TABS = [{ key: "usage", text: "GitHub usage" }, { key: "repo", text: "This repo" }, { key: "pane", text: "This pane" }];
+/** Shared key holding the tab used last (Settings opens on it; GitHub usage the first time). */
+export const SETTINGS_TAB_KEY = "herdr-gh-sync.settingsTab";
+export const parseTab = (raw) => (SETTINGS_TABS.some((t) => t.key === raw) ? raw : "usage");
+
+/** ← → on the tab row: the previous or next tab, or null at the ends and for other keys. */
+export function settingsTabKey(tab, key) {
+  if (key !== "left" && key !== "right") return null;
+  const j = SETTINGS_TABS.findIndex((t) => t.key === parseTab(tab)) + (key === "left" ? -1 : 1);
+  return SETTINGS_TABS[j]?.key ?? null;
+}
+
+const REPO_HERO = {
+  live: ["ok", "Live", "server"], asleep: ["none", "Asleep", "moon"], paused: ["working", "Paused", "server"], error: ["blocked", "Error", "server"],
+  starting: ["working", "Starting", "server"], waking: ["working", "Waking", "server"],
+};
+
+/** Settings › This repo: v2's Hub card for the shown Space's repo, its Spaces, Project and Issues, the Fetch card, the GitHub login. */
+function thisRepoModel(r, ctx) {
+  if (!r) return null;
+  if (r.state === "notRepo" || r.state === "otherMachine" || !r.repo) return { hero: null, note: r.state === "otherMachine" ? `This Space runs on ${r.machine ?? "another machine"}.` : "This Space isn't a GitHub repo." };
+  if (!REPO_HERO[r.state]) return { hero: null, note: `hgs sync is off for ${r.repo}. Turn it on in GitHub usage.` };
+  const [tone, pill, icon] = REPO_HERO[r.state], now = ctx.now;
+  const up = ctx.connection === "live";
+  const hero = {
+    tone, pill, icon, title: r.repo, url: r.port ? `127.0.0.1:${r.port}` : "—",
+    stats: [
+      { k: "Latency", v: up && ctx.latencyMs != null ? `${Math.round(ctx.latencyMs)} ms` : "—" },
+      { k: "Connected", v: up && ctx.since ? span(now - ms(ctx.since)) : "—" },
+      { k: "Last event", v: ctx.lastEventAt ? span(now - ms(ctx.lastEventAt)) : "—" },
+    ],
+  };
+  const p = r.project;
+  const project = p && typeof p === "object" ? { name: p.title ?? `#${p.number}`, number: p.number != null ? `#${p.number}` : null } : { name: "No Project", number: null };
+  const rows = [{ label: "Spaces", chips: r.spaces ?? [] }, { label: "Project", project, change: true }, ...(r.login ? [{ label: "Issues", text: `assigned to @${r.login}` }] : [])];
+  const y = r.sync;
+  let fetch = y ? syncHealth(y, now) : null;
+  if (fetch && r.state === "waking") fetch = { ...fetch, countdown: "–:––", countdownMuted: true, until: "waking now · fetching…", bar: 1 };
+  const login = r.login ? { initials: initials(r.login), login: r.login, line: `from gh${r.scopes?.length ? ` · scopes ${r.scopes.join(", ")}` : ""}` } : null;
+  return { hero, rows, fetch, login };
+}
+
+/** ctx: { cfg, meta, sync, connection, since, lastEventAt, latencyMs, chips (filterChips of the saved filters), prefs, configPath, version, now,
+ *  v4: tab, usage ({ account, repos, sleepAfterMin, login, history, notListed }), thisRepo ({ repo, port, state, sync, spaces, project, login, scopes }) } */
 export function settingsModel(ctx) {
   const { cfg, meta, sync, connection, now } = ctx;
   const live = connection === "live";
@@ -135,7 +181,11 @@ export function settingsModel(ctx) {
   const footer = { config: ctx.configPath ?? "~/.config/herdr-gh-sync/config.json", versions: `pane ${ctx.version ?? "?"}` };
   const signedIn = !!cfg;
   const me = meta?.me;
+  const tab = parseTab(ctx.tab);
   return {
+    tab, tabs: SETTINGS_TABS.map((t) => ({ ...t, on: t.key === tab })),
+    usage: ctx.usage ? usageView({ ...ctx.usage, now }) : null,
+    repo: thisRepoModel(ctx.thisRepo ?? null, ctx),
     hero,
     sync: signedIn && sync ? syncHealth(sync, now) : null,
     budget: signedIn && sync?.budget ? { ...budgetMeter(sync.budget), spark: spark(sync.recent) } : null,
