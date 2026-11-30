@@ -53,7 +53,8 @@ herdr-gh-sync/
 
   mod/                       the Herdr app mod: plain JS, run by Herdr, imports nothing from src/
     mod.json                 { "place": "right", "size": 340, "focusable": true }
-    main.js                  View: screen routing, connection lifecycle, on_size_change
+    main.js                  View: screen routing, connection to the shown Space's hub, on_size_change
+    keeper.js                the hub keeper, run by the always-shown Issues button copy (one copy holds a lease): starts, restarts and stops hubs, the activity check, toasts and toast clicks
     lib/                     pure logic, no "herdr"/"gpui-kit" imports; unit-tested with bun test
       api.js                 REST calls with fetch
       live.js                WebSocket: token first, since=<seq> replay, backoff
@@ -67,6 +68,12 @@ herdr-gh-sync/
       placement.js           an issue's column (Needs you, Status, Archive) and the card drop (imports asks.js)
       asks.js                the Needs you card's view, the reply target, the hc send args and the 409 retry
       keys.js                key → action per view
+      registry.js            hubs.json parser (mirrors src/shared/registry.ts)
+      spaces.js              Spaces → repos (this Mac, other machine, not a repo)
+      activity.js            the once-a-minute "still here" check (changes, not state)
+      keeper.js              the keeper's decisions: start backoff, reload rule, lease, first-run flag
+      hubstate.js            pane state of the shown repo, strip text, Issues button mark
+      usage.js               GitHub points maths: hour bar, pace, keep-under, landing, today's forecast
     ui/                      render functions, one file per component in pane-design.md
     icons/                   16 px stroke SVGs not shipped by Herdr
 
