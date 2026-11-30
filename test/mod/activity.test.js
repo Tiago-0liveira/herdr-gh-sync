@@ -66,3 +66,13 @@ test("a shown Space that isn't a repo pings nothing", () => {
   const r = rows.map((x) => ({ ...x, active: x.spaceId === "s4" }));
   expect(activityCheck(null, state({ rows: r, focused: { space: "s4", pane: "p", terminal: null } }), { now: NOW, usedFlag: true, immediate: true }).ping).toEqual([]);
 });
+
+test("activity inside the 5-minute spacing waits as pending and goes out at the first check after it (final review M1)", () => {
+  const lastPing = { "t/app": NOW - 60_000 };
+  const r = activityCheck(state(), state(), { now: NOW, usedFlag: true, lastPing });
+  expect(r.ping).toEqual([]);
+  expect(r.pending).toEqual(["t/app"]);
+  const later = activityCheck(state(), state(), { now: NOW + PING_EVERY_MS, lastPing, pending: r.pending });
+  expect(later.ping).toEqual(["t/app"]);
+  expect(later.pending).toEqual([]);
+});

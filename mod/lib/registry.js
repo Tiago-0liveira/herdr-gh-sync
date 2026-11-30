@@ -34,7 +34,8 @@ export function parseRegistry(text) {
       repoId: typeof e.repoId === "string" ? e.repoId : null,
     };
   }
-  return { exists: true, sleepAfterMin: sleep, repos };
+  // chooseReposShown: the first-run dialog was answered (hgs config set chooseReposShown true); a migration doesn't set it.
+  return { exists: true, sleepAfterMin: sleep, repos, ...(raw.chooseReposShown === true ? { chooseReposShown: true } : {}) };
 }
 
 /** The registry entry of a repo, matched without case (GitHub names aren't case-sensitive), as [name, entry]. */

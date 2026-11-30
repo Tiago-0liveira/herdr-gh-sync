@@ -148,3 +148,8 @@ test("answers gives up after its timeout (a hung port mustn't stall the plan)", 
   const never = () => new Promise(() => {});
   expect(await answers(never, "http://127.0.0.1:7420", { sleep: async () => {}, timeoutMs: 1 })).toBe(false);
 });
+
+test("hgsArgs: restart and the Choose repos flag (final review I5, I6, I7)", () => {
+  expect(hgsArgs.restart("a/b")).toEqual(["hub", "restart", "a/b", "--json"]);
+  expect(hgsArgs.chooseReposShown()).toEqual(["config", "set", "chooseReposShown", "true", "--json"]);
+});

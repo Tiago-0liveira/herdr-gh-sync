@@ -125,6 +125,9 @@ export function hgsJson(r) {
 /** The hgs commands the pane runs (spec 2026-11-30 §4), always with --json. */
 export const hgsArgs = {
   start: (repo) => ["hub", "start", repo, "--json"],
+  /** Stop then start: a new token (after gh auth), or a hub running pre-v4 code. */
+  restart: (repo) => ["hub", "restart", repo, "--json"],
+  chooseReposShown: () => ["config", "set", "chooseReposShown", "true", "--json"],
   stop: (repo) => ["hub", "stop", repo, "--json"],
   scan: (folders) => ["repos", "scan", ...folders, "--json"],
   /** answer: "on" | "off" | "never"; project (on only): a Project id or "none". */

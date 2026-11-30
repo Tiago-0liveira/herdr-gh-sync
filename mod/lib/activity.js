@@ -23,10 +23,10 @@ export function activityState({ rows, focused, agents }) {
  * prev: the last check's snapshot (null on pane load); cur: activityState() now.
  * Counts for repo X: the shown Space changed to X's (or the pane loaded), focus moved into X's Spaces, an agent is
  * working in X's Spaces, or the used flag is set (the shown repo). Drops repos pinged < 5 min ago, except the shown
- * repo when `immediate`. eligible: repos that may be pinged (on, hub running); null = all.
- * → { ping: repo[], snapshot: cur }.
+ * repo when `immediate`. eligible: repos that may be pinged (on, hub running); null = all. pending: repos counted at an
+ * earlier check but not sent (inside the spacing). → { ping: repo[], pending: repo[], snapshot: cur }.
  */
-export function activityCheck(prev, cur, { usedFlag = false, now = Date.now(), lastPing = {}, immediate = false, eligible = null } = {}) {
+export function activityCheck(prev, cur, { usedFlag = false, now = Date.now(), lastPing = {}, immediate = false, eligible = null, pending = [] } = {}) {
   const counted = [];
   const add = (spaceId) => { const r = cur.repoOf[spaceId]; if (r && !counted.some((c) => low(c) === low(r))) counted.push(r); };
   const shownRepo = cur.repoOf[cur.shown] ?? null;
@@ -34,13 +34,15 @@ export function activityCheck(prev, cur, { usedFlag = false, now = Date.now(), l
   if (prev && cur.focus && prev.focus !== cur.focus) add(cur.focus.split("/")[0]);
   for (const sp of cur.working) add(sp);
   if (usedFlag) add(cur.shown);
+  for (const r of pending) if (!counted.some((c) => low(c) === low(r))) counted.push(r); // counted earlier, inside the spacing
   const ok = eligible ? new Set(eligible.map(low)) : null;
   const last = (r) => Object.entries(lastPing).find(([k]) => low(k) === low(r))?.[1] ?? null;
-  const ping = counted.filter((r) => {
-    if (ok && !ok.has(low(r))) return false;
+  const allowed = counted.filter((r) => !ok || ok.has(low(r)));
+  const due = (r) => {
     if (immediate && low(r) === low(shownRepo)) return true;
     const t = last(r);
     return t == null || now - t >= PING_EVERY_MS;
-  });
-  return { ping, snapshot: cur };
+  };
+  // Not due yet: kept as pending and sent at the first check after the spacing, so the sleep clock starts from the last use.
+  return { ping: allowed.filter(due), pending: allowed.filter((r) => !due(r)), snapshot: cur };
 }
