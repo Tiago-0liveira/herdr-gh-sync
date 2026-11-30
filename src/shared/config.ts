@@ -1,4 +1,5 @@
-// Client config (config.json, shared by hgs and the pane) and hub config (hub.json).
+// Client config (config.json, shared by hgs and the pane) and the sandbox-era hub config (hub.json, read only by the
+// registry migration; see registry.ts).
 // Paths are passed in: only the two main.ts files read the environment.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -18,7 +19,7 @@ export const DEFAULT_INTERVAL_MS = 300_000;
 export function configPaths(env: Record<string, string | undefined>, home: string) {
   const dir = join(home, ".config", "herdr-gh-sync");
   const hub = env.HGS_HUB_CONFIG ?? join(dir, "hub.json");
-  return { client: env.HGS_CONFIG ?? join(dir, "config.json"), hub, ghToken: join(dirname(hub), "gh-token") };
+  return { client: env.HGS_CONFIG ?? join(dir, "config.json"), hub, ghToken: join(dirname(hub), "gh-token"), registry: env.HGS_REGISTRY ?? join(dir, "hubs.json") };
 }
 
 export function loadClientConfig(path: string): ClientConfig {
@@ -52,7 +53,7 @@ export function saveClientConfig(path: string, patch: ClientConfig): ClientConfi
 
 const STEP_ID = /^[a-z][a-z0-9-]{0,20}$/;
 
-function parseSteps(v: unknown): Step[] | null {
+export function parseSteps(v: unknown): Step[] | null {
   if (v === undefined) return null;
   if (!Array.isArray(v) || !v.length) throw new ValidationError("hub.json steps must be a non-empty list of { id, label }", { field: "steps" });
   const seen = new Set<string>();

@@ -55,9 +55,9 @@ test("assignees is ignored", () => {
   expect(load({}).ignoredKeys).toEqual([]);
 });
 
-test("config paths honour HGS_CONFIG and HGS_HUB_CONFIG", () => {
-  expect(configPaths({ HGS_CONFIG: "/t/c.json", HGS_HUB_CONFIG: "/t/h.json" }, "/home/x")).toEqual({ client: "/t/c.json", hub: "/t/h.json", ghToken: "/t/gh-token" });
-  expect(configPaths({}, "/home/x")).toEqual({ client: "/home/x/.config/herdr-gh-sync/config.json", hub: "/home/x/.config/herdr-gh-sync/hub.json", ghToken: "/home/x/.config/herdr-gh-sync/gh-token" });
+test("config paths honour HGS_CONFIG, HGS_HUB_CONFIG and HGS_REGISTRY", () => {
+  expect(configPaths({ HGS_CONFIG: "/t/c.json", HGS_HUB_CONFIG: "/t/h.json", HGS_REGISTRY: "/t/r.json" }, "/home/x")).toEqual({ client: "/t/c.json", hub: "/t/h.json", ghToken: "/t/gh-token", registry: "/t/r.json" });
+  expect(configPaths({}, "/home/x")).toEqual({ client: "/home/x/.config/herdr-gh-sync/config.json", hub: "/home/x/.config/herdr-gh-sync/hub.json", ghToken: "/home/x/.config/herdr-gh-sync/gh-token", registry: "/home/x/.config/herdr-gh-sync/hubs.json" });
 });
 
 test("loadClientConfig keeps launch, reviewers and reviewPrompt and drops malformed ones", () => {
