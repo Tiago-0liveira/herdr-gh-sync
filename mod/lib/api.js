@@ -118,7 +118,13 @@ export async function answers(fetch, hubUrl, { sleep = null, timeoutMs = 2000 } 
 
 /** An `hgs … --json` run (Herdr's exec result) → { ok: true, data } or { ok: false, error }. */
 export function hgsJson(r) {
-  if (r.code !== 0) return { ok: false, error: (r.stderr || r.stdout || `hgs exited ${r.code}`).trim() };
+  if (r.code !== 0) {
+    // `hub start|restart` exit 1 with { started: false, error } on stdout: its error is the message.
+    let data = null;
+    try { data = JSON.parse(r.stdout); } catch { /* plain text */ }
+    if (data && typeof data.error === "string") return { ok: false, error: data.error, data };
+    return { ok: false, error: (r.stderr || r.stdout || `hgs exited ${r.code}`).trim() };
+  }
   try { return { ok: true, data: JSON.parse(r.stdout) }; } catch { return { ok: false, error: "hgs printed something that isn't JSON" }; }
 }
 
@@ -131,7 +137,8 @@ export const hgsArgs = {
   stop: (repo) => ["hub", "stop", repo, "--json"],
   scan: (folders) => ["repos", "scan", ...folders, "--json"],
   /** answer: "on" | "off" | "never"; project (on only): a Project id or "none". */
-  answer: (repo, answer, { project = null } = {}) => ["repo", answer, repo, ...(answer === "on" && project ? ["--project", project] : []), "--json"],
+  answer: (repo, answer, { project = null, repoId = null } = {}) => ["repo", answer, repo, ...(answer === "on" && project ? ["--project", project] : []),
+    ...(answer === "on" && repoId ? ["--repo-id", repoId] : []), "--json"],
   project: (repo, id) => ["repo", "project", repo, id, "--json"],
   sleepAfter: (min) => ["config", "set", "sleepAfterMin", String(min), "--json"],
 };

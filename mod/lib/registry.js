@@ -100,8 +100,8 @@ export function dialogAnswers({ rows, switches = {}, picks = {}, turnOn = false 
     if (!turnOn) { if (prior == null) out.push({ repo: r.repo, answer: "off", project: null }); continue; }
     const on = !!switches[r.repo];
     const pick = on ? picks[r.repo] ?? null : null;
-    if (prior == null) out.push({ repo: r.repo, answer: on ? "on" : "off", project: pick });
-    else if (on && (prior !== "on" || pick)) out.push({ repo: r.repo, answer: "on", project: pick });
+    if (prior == null) out.push({ repo: r.repo, answer: on ? "on" : "off", project: pick, ...(on && r.repoId ? { repoId: r.repoId } : {}) });
+    else if (on && (prior !== "on" || pick)) out.push({ repo: r.repo, answer: "on", project: pick, ...(r.repoId ? { repoId: r.repoId } : {}) });
     else if (!on && prior === "on") out.push({ repo: r.repo, answer: "off", project: null });
   }
   return out;

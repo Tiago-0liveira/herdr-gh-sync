@@ -36,7 +36,9 @@ export function createLive({ connect, url, token, since, onEvent, onState, onSna
           onState("live");
           if (last == null) { last = hubSeq; onSnapshotRequired(hubSeq); }
         } else if (msg.type === "snapshot.required") {
-          last = hubSeq; onSnapshotRequired(hubSeq);
+          // The hub's own (after a first import or a Project switch) carries its seq; a replay gap uses hello's.
+          const at = typeof msg.seq === "number" ? msg.seq : hubSeq;
+          last = at; onSnapshotRequired(at);
         } else {
           if (typeof msg.seq === "number") last = msg.seq;
           onEvent(msg);

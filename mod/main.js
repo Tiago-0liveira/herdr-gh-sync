@@ -1407,7 +1407,7 @@ const hubs = {
   },
 
   saveAnswer(repo, answer, cx, { project = null } = {}) {
-    const args = hgsArgs.answer(repo, answer, { project });
+    const args = hgsArgs.answer(repo, answer, { project, repoId: this.lookups?.[repo]?.repoId ?? null });
     if (answer === "on") args.splice(args.length - 1, 0, "--no-start"); // the keeper starts it if a Space has it open
     this.hgsSave(repo, args, cx);
   },
@@ -1763,9 +1763,9 @@ const hubs = {
     // Before hgs's scan answers, the rows carry no saved answers: write nothing (the dialog asks again next session).
     const writes = d.scan ? dialogAnswers({ rows: d.scan.repos ?? [], switches: this.dialogSwitchesNow(), picks: d.picks, turnOn }) : [];
     const work = async () => {
-      for (const { repo, answer, project } of writes) {
+      for (const { repo, answer, project, repoId } of writes) {
         const on = answer === "on";
-        const args = hgsArgs.answer(repo, answer, { project });
+        const args = hgsArgs.answer(repo, answer, { project, repoId }); // the scan's repoId: hgs skips its own lookup (1 point)
         if (on) args.splice(args.length - 1, 0, "--no-start"); // the panel copy starts each hub (one owner per hub command)
         try { const r = hgsJson(await exec("hgs", args, { timeout: 60_000 })); if (!r.ok) notify({ title: `hgs couldn't save ${repo}`, body: r.error, level: "error" }); }
         catch (e) { notify({ title: "Couldn't run hgs", body: `${e.message}. Is it on your PATH?`, level: "error" }); break; }

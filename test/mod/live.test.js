@@ -121,3 +121,10 @@ test("stop closes the socket and ends the loop", async () => {
   l.stop();
   expect(srv.sockets[0].closed).toBe(true);
 });
+
+test("the hub's own snapshot.required (after an import or a Project switch) carries its seq: the reload starts there", async () => {
+  const { l, snaps } = live([[{ type: "hello", seq: 40 }, { type: "snapshot.required", seq: 57, data: { reason: "import" } }, "hang"]], { since: 40 });
+  await new Promise((r) => setTimeout(r, 20));
+  expect(snaps).toContain(57);
+  l.stop();
+});

@@ -153,3 +153,12 @@ test("hgsArgs: restart and the Choose repos flag (final review I5, I6, I7)", () 
   expect(hgsArgs.restart("a/b")).toEqual(["hub", "restart", "a/b", "--json"]);
   expect(hgsArgs.chooseReposShown()).toEqual(["config", "set", "chooseReposShown", "true", "--json"]);
 });
+
+test("hgsJson: a failed start exits 1 with { started: false, error } on stdout: the error is its message", () => {
+  expect(hgsJson({ code: 1, stdout: '{"repo":"a/b","started":false,"error":"port 7423 is already in use"}', stderr: "" })).toEqual({ ok: false, error: "port 7423 is already in use", data: { repo: "a/b", started: false, error: "port 7423 is already in use" } });
+});
+
+test("hgsArgs.answer passes the scan's repoId so hgs skips its own lookup", () => {
+  expect(hgsArgs.answer("a/b", "on", { project: "P", repoId: "R_1" })).toEqual(["repo", "on", "a/b", "--project", "P", "--repo-id", "R_1", "--json"]);
+  expect(hgsArgs.answer("a/b", "off", { repoId: "R_1" })).toEqual(["repo", "off", "a/b", "--json"]);
+});
