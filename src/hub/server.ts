@@ -54,7 +54,7 @@ export function startServer(deps: ServerDeps): RunningServer {
         ws.data.authed = true;
         if (ws.data.timer) clearTimeout(ws.data.timer);
         if (msg.client === "pane") { ws.data.pane = true; deps.sync.panes?.(1); }
-        if (ws.data.cli) deps.sync.activity?.("cli");
+        if (ws.data.cli || msg.client === "cli") deps.sync.activity?.("cli"); // hgs events: Bun's WebSocket sends no header
         const send = (e: HubEvent | Record<string, unknown>) => ws.send(JSON.stringify(e));
         send({ type: "hello", seq: deps.events.lastSeq });
         if (typeof msg.since === "number") {
@@ -228,14 +228,14 @@ export class SyncLoop implements SyncControl {
   // ------------------------------------------------------------------ activity and sleep
 
   /** A "still here" from the pane, or any request from hgs. Wakes an asleep hub. */
-  activity(source: "pane" | "cli"): void {
+  activity(source: "pane" | "cli", opts: { fetch?: boolean } = {}): void {
     const now = this.d.clock.now().getTime();
     this.lastActionAt = now;
     if (source === "cli") this.lastCliAt = now;
     if (this.state === "asleep") {
       this.setState("waking");
       this.log({ msg: "waking", source });
-      this.kick();
+      if (opts.fetch !== false) this.kick();
     }
   }
 

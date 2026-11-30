@@ -346,4 +346,54 @@ describe("HTTP and the event stream", () => {
     expect(h.loop.status().herdrOpen).toBe(false);
     cli.close();
   });
+
+  test("hgs sync run on an asleep hub runs one fetch and answers its report (no 409)", async () => {
+    const h = await served();
+    await h.loop.tick();
+    await h.minutes(10);
+    expect(h.loop.status().state).toBe("asleep");
+    h.fake.calls = [];
+    const r = await h.call("POST", "/sync/run", h.admin, undefined, { "x-hgs-client": "cli" });
+    expect(r.status).toBe(200);
+    expect(r.body).toHaveProperty("pulled");
+    await h.loop.idle();
+    expect(h.loop.status().state).toBe("live");
+    expect(h.fake.calls.length).toBeGreaterThan(0);
+  });
+
+  test("POST /project from hgs on an asleep hub runs one fetch, with the new Project", async () => {
+    const h = await served();
+    await h.loop.tick();
+    await h.minutes(10);
+    let fetches = 0;
+    h.events.subscribe((e) => { if (e.type === "cycle" && (e.data as any).running) fetches++; });
+    expect((await h.call("POST", "/project", h.admin, { project: "none" }, { "x-hgs-client": "cli" })).status).toBe(200);
+    await h.loop.idle();
+    expect(fetches).toBe(1);
+    expect(h.loop.status()).toMatchObject({ state: "live", project: "none" });
+  });
+
+  test("hgs events (hello client: cli, no header) counts as activity and wakes the hub", async () => {
+    const h = await served();
+    await h.loop.tick();
+    await h.minutes(10);
+    expect(h.loop.status().state).toBe("asleep");
+    const ws = new WebSocket(h.s.url.replace("http", "ws") + "/events");
+    await new Promise((r) => ws.addEventListener("open", r));
+    const hello = new Promise((r) => ws.addEventListener("message", r, { once: true }));
+    ws.send(JSON.stringify({ token: h.read, client: "cli" }));
+    await hello;
+    await h.loop.idle();
+    expect(h.states().slice(-3)).toEqual(["asleep", "waking", "live"]);
+    ws.close();
+  });
+
+  test("a pane socket that closes before its hello leaves Herdr closed", async () => {
+    const h = await served();
+    const ws = new WebSocket(h.s.url.replace("http", "ws") + "/events");
+    await new Promise((r) => ws.addEventListener("open", r));
+    ws.close();
+    await Bun.sleep(20);
+    expect(h.loop.status().herdrOpen).toBe(false);
+  });
 });

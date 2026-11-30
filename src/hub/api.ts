@@ -11,7 +11,8 @@ export interface SyncControl {
   status(): SyncStatus;
   runNow(): Promise<CycleReport>;
   /** Activity: POST /activity ("pane") or any request with `x-hgs-client: cli` ("cli"). Wakes an asleep hub. */
-  activity?(source: "pane" | "cli"): void;
+  /** fetch: false when the request runs its own fetch right after (POST /sync/run, POST /project): no second one. */
+  activity?(source: "pane" | "cli", opts?: { fetch?: boolean }): void;
   /** A pane's /events socket opened (+1) or closed (−1). */
   panes?(delta: 1 | -1): void;
   /** POST /project: switch now, save in store meta, fetch once. */
@@ -228,7 +229,10 @@ export function createApi(deps: ApiDeps): (req: Request) => Promise<Response> {
     if (!me) return json(401, { error: "a valid hub token is required" });
     if (!route) return pathMatches.length ? json(405, { error: "method not allowed" }) : json(404, { error: "not found" });
     if (ROLE_RANK[me.role] < ROLE_RANK[route.role]) return json(403, { error: `needs the ${route.role} role` });
-    if (isCli(req) && !(route.method === "GET" && route.path === "/sync")) deps.sync.activity?.("cli");
+    if (isCli(req) && !(route.method === "GET" && route.path === "/sync")) {
+      const fetches = route.method === "POST" && (route.path === "/sync/run" || route.path === "/project");
+      deps.sync.activity?.("cli", fetches ? { fetch: false } : undefined);
+    }
     try {
       let body: any = null;
       if (req.method !== "GET") {
