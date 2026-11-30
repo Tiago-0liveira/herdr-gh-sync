@@ -59,7 +59,7 @@ export class ButtonCopy {
       const sh = hubs.shown;
       const hub = issuesButtonMark({ state: sh.state, repo: sh.repo, count: status.needsYou, sync: this.last.sync ?? null, login: hubs.login ?? null,
         error: sh.pane?.error ?? null, machine: sh.machine, elsewhere: hubs.elsewhere ?? [] });
-      bv = { ...bv, dot: null, hub };
+      bv = { ...bv, dot: null, dim: !!hub?.dim, hub };
     }
     return issuesButton(s, bv, () => { for (const [name, args] of buttonClick(bv.on)) run(name, args); }, (size) => {
       // The block fits the button (a badge widens it): measured width + Herdr's 10 px right padding.

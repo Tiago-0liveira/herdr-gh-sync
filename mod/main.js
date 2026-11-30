@@ -16,7 +16,7 @@ import { reposDialogView, reposDialogHeight, reposDialogKey, hubStateView, panel
 import { SETTINGS_TAB_KEY, parseTab, settingsTabKey } from "./lib/settings.js";
 import { reposDialog } from "./ui/repos.js";
 import { hubStateBody, hubStrip } from "./ui/hubstate.js";
-import { projectPickerCard, projectPickerStrip } from "./ui/picker.js";
+import { projectPickerCard, projectPickerStrip, projectChangePopup } from "./ui/picker.js";
 import { createLive, wsUrl } from "./lib/live.js";
 import { createModel } from "./lib/model.js";
 import { createNav, createPicks, afterRender, shownRows, moveSelection, copyRole, commandAction, rowMenuSpec } from "./lib/nav.js";
@@ -74,6 +74,20 @@ const REG_NUDGE_KEY = "herdr-gh-sync.registryAt";
 /** Shared: the dialog's "See usage in Settings" asks the panel copy to open Settings on that tab. */
 const OPEN_SETTINGS_KEY = "herdr-gh-sync.openSettings";
 
+/** Settings › This repo › Project › "Change" (props.menu "project"): F2's 44 px rows; a pick goes back through PICK_KEY. */
+class ProjectPopup {
+  constructor(handle, p = props() ?? {}) { this.p = p; this.handle = handle; this.seq = 0; handle.focus(); }
+  pick(value) {
+    setShared(PICK_KEY, { nonce: this.p.nonce, owner: this.p.owner, seq: ++this.seq, value });
+    if (this.p.overlay) closeOverlay(this.p.overlay);
+  }
+  render(s) {
+    return v_flex().id("project-popup").size_full().track_focus(this.handle)
+      .on_key_down((e, cx) => { if ((e.keystroke ?? e.key) === "escape" && this.p.overlay) { closeOverlay(this.p.overlay); cx.stop_propagation(); } })
+      .child(projectChangePopup(s, this.p.vm, { pick: (value) => this.pick(value) }));
+  }
+}
+
 class Pane extends View {
   init(p, cx) {
     ({ role: this.role, props: this.props } = copyRole(p, props));
@@ -83,7 +97,7 @@ class Pane extends View {
     this.reg = parseRegistry(null);
     this.remotes = {}; // folder → origin URL | null, read once per folder (this Mac only)
     if (this.role === "dialog") { this.initDialog(cx); return; }
-    if (this.role === "menu") { this.popup = this.props.menu === "output" ? new OutputPopup(this.handle) : this.props.menu === "filter" ? new FilterPopup(this.handle) : this.props.menu === "sort" ? new SortPopup(this.handle) : this.props.menu === "issueAgents" ? new AgentsPopup(this.handle) : new PopupCopy(cx, this.handle); return; }
+    if (this.role === "menu") { this.popup = this.props.menu === "output" ? new OutputPopup(this.handle) : this.props.menu === "filter" ? new FilterPopup(this.handle) : this.props.menu === "sort" ? new SortPopup(this.handle) : this.props.menu === "issueAgents" ? new AgentsPopup(this.handle) : this.props.menu === "project" ? new ProjectPopup(this.handle) : new PopupCopy(cx, this.handle); return; }
     if (this.role === "button") { this.button = new ButtonCopy(cx); return; }
     this.owner = `${this.role}-${Math.random().toString(36).slice(2, 10)}`;
     this.nav = createNav();
@@ -506,11 +520,41 @@ class Pane extends View {
     const projects = [{ id: "P1", number: 4, title: "Roadmap", held: 8, statusOptions: [{ name: "Todo", color: "GRAY" }, { name: "Done", color: "GREEN" }] }, { id: "P2", number: 7, title: "Bugs", held: 1, statusOptions: [] }];
     const scan = { login: "tiago", hasProjectScope: false, points: 2, repos: [{ repo, readable: true, projects, spaces: ["app"] }, { repo: "tiago/lib", readable: false, projects: [], spaces: ["lib"] }], notRepos: ["/w/notes"] };
     return [
-      body("new", { project: undefined }), body("off"), body("notRepo"), body("error", { error: { cause: "no_project_scope", message: null } }),
+      body("new", { project: undefined }), body("error", { error: { cause: "no_project_scope", message: null } }),
       box(340, 28, hubStrip(s, asleep.strip)),
       box(340, 300, projectPickerCard(s, projectPickerView({ repo, projects, total: 9 }), {})),
       box(600, 640, reposDialog(s, reposDialogView({ scan, switches: { [repo]: true }, spaces: [] }), { toggle() {}, pickProject() {}, skip() {}, turnOn() {} })),
+      ...this.settingsGallery(s, repo, projects, now),
+      this.noProjectShot(),
     ];
+  }
+
+  /** Settings › GitHub usage and This repo with sample numbers (two hubs, one asleep, one off; an hour's reading). */
+  settingsGallery(s, repo, projects, now) {
+    const iso = (m) => new Date(now + m * 60_000).toISOString();
+    const account = { limit: 5000, used: 1672, remaining: 3328, resetAt: iso(24), at: iso(-1) };
+    const byHour = Array.from({ length: 24 }, (_, i) => (i < new Date(now).getHours() ? (i % 3) * 40 : 0));
+    const live = { ...SAMPLE_SYNC, state: "live", stateSince: iso(-50), account, points: { thisHour: 144, today: 1100, byHour, avgPerFetch: 8 }, project: projects[0], projects, sleepsAt: iso(30), lastActionAt: iso(-4), herdrOpen: true };
+    const asleep = { ...live, state: "asleep", stateSince: iso(-40), points: { thisHour: 0, today: 210, byHour, avgPerFetch: 7 } };
+    const usage = { account, sleepAfterMin: 30, login: "tiago", history: [{ ...account, used: 1500, at: iso(-15) }], notListed: [{ name: "notes", why: "not a GitHub repo" }, { name: "vps-infra", why: "on vps" }],
+      repos: [{ repo, answer: "on", sync: live, running: true, shown: true, spaces: ["app"], agentWorking: true },
+        { repo: "tiago/lib", answer: "on", sync: asleep, running: true, shown: false, spaces: ["lib"] },
+        { repo: "tiago/old", answer: "off", sync: null, running: false, shown: false, spaces: [] }] };
+    const thisRepo = { repo, spaces: ["app", "app 2"], project: projects[0], port: 7420, sync: live, state: "live", login: "tiago", scopes: ["repo", "project"] };
+    const pane = (tab) => v_flex().w(368).h(900).flex_none().child(settingsPane(s, settingsView({ cfg: { hubUrl: "http://127.0.0.1:7420", token: "sample", repo }, meta: SAMPLE_META, sync: live, connection: "live",
+      since: iso(-30), lastEventAt: iso(-1), latencyMs: 3, filters: {}, prefs: {}, configPath: "~/.config/herdr-gh-sync/config.json", version: VERSION, now, launch: this.launch, knownAgents: [],
+      tab, usage, thisRepo }), { startInputs: { name: this.startName, prompt: this.startPrompt, review: this.reviewPrompt }, onPref() {}, onResetFilters() {}, tab() {}, toggleRepo() {}, sleepAfter() {}, changeProject() {} }));
+    return [pane("usage"), pane("repo")];
+  }
+
+  /** The panel's board with no Project: Needs you, Open, Done, Archive. */
+  noProjectShot() {
+    const keep = { size: this.size, nav: this.nav, sync: this.model.sync };
+    this.size = { width: 340, height: 600 }; this.nav = createNav(); this.model.sync = { ...SAMPLE_SYNC, project: "none" };
+    this.filters = { q: "u" }; // four rows: the check renders the gallery under a time limit
+    const el = v_flex().w(340).h(600).flex_none().child(this.renderPane(null));
+    this.size = keep.size; this.nav = keep.nav; this.model.sync = keep.sync; this.filters = {};
+    return el;
   }
 
   /** "starting…" for two minutes after Start, until the claim shows. */
@@ -657,10 +701,10 @@ class Pane extends View {
     const screen = hubBody ? "hub" : screenFor({ connection: this.connection, hasSnapshot: this.model.hasSnapshot, view });
     L.bp = screenBreakpoint(L.w, this.role, screen === "hub" ? "board" : screen);
     const sync = this.model.sync;
-    const synced = !v4 || hub.mode === "board";
+    const { title, subtitle, boardButton: titleBoard } = this.paneTitle(hub, view, L);
+    const synced = !v4 || (hub.mode === "board" && titleBoard !== false);
     const h = headerView({ view, bp: L.bp, h: L.h, filtersActive: activeFilters(this.filters), sync: screen === "board" || screen === "issue" ? sync : null, connection: this.connection, split: this.role === "split", boardButton: this.role === "main" && synced });
-    const bannerList = this.model.hasSnapshot && !hubBody ? bannerView(sync, this.connection, L.h, { copyAt: this.copyAt, retryIn: this.retryIn }) : [];
-    const { title, subtitle } = this.paneTitle(hub, view, L);
+    const bannerList = this.model.hasSnapshot && !hubBody ? this.bannersOf(sync, L.h, hub) : [];
     const agentsV = this.agentsView(L);
     // v4: the hub strip (F2's hubStrip) says what the hub is doing, in every state; legacy keeps v3's cycle strip.
     const strip = screen === "board" || screen === "issue" ? (v4 ? hubStrip(s, hub.ps?.strip ?? null) : h.cycle === "strip" ? cycleStrip(s, cycleText(sync, L.bp, this.now), this.connection) : null) : null;
@@ -677,12 +721,32 @@ class Pane extends View {
       .child(header(s, h, { title, subtitle, issue: screen === "issue" ? this.issueHeader(view.id, L) : null, agentsCount: this.model.myClaims().length,
         onIcon: (name, e, cx) => this.onIcon(name, e, cx), onCycle: (e, cx) => this.openCycle(), cycleTip: sync ? cycleText(sync, "board", this.now) : "" }))
       .when(!!strip, (x) => x.child(strip))
-      .child(banners(s, bannerList))
+      .child(banners(s, bannerList, this.bannersOn(hub)))
       .when(!!picker, (x) => x.child(picker))
       .when(screen === "board" && L.hm !== "tiny" && L.bp !== "narrow", (x) => x.child(this.filterBarEl(s, L)))
       .when(screen === "board" && (L.bp === "narrow" || L.hm === "tiny") && (this.searchOpen || this.filters.q), (x) => x.child(this.filterBarEl(s, L)))
       .child(screen === "hub" ? (hub.mode === "loading" ? states.skeleton(s) : this.hubStateEl(s, hub, cx)) : this.body(s, screen, L, { used }, cx))
       .when(screen === "board" && this.role === "main", (x) => { const el = myAgents(s, agentsV, { onOpen: (id, cx) => this.open(id, cx), onPopup: () => this.openAgents() }); return el ? x.child(el) : x; });
+  }
+
+  /** The banners under the header: v4 passes the hub's state (paused, error with a stored board); legacy keeps v3's. */
+  bannersOf(sync, h, hub) {
+    const v4 = hub && hub.mode !== "legacy";
+    return bannerView(sync, this.connection, h, { copyAt: this.copyAt, retryIn: this.retryIn,
+      ...(v4 ? { hub: hub.ps ?? null, login: this.ghLogin ?? null, repo: hub.repo ?? null, hasStored: this.model.hasSnapshot } : {}) });
+  }
+
+  /** A banner's link ("GitHub usage") and its one button (Try again, a terminal, the log). */
+  bannersOn(hub) {
+    return {
+      openSettings: (tab, ...a) => this.openSettingsTab(lastCx(a), tab ?? "usage"),
+      bannerButton: (b, ...a) => {
+        const cx = lastCx(a);
+        if (b?.act === "retry") this.retryHub(hub?.repo ?? this.cfg?.repo, cx);
+        else if (b?.act === "terminal" && b.argv) run("terminal.open", { argv: b.argv, place: "down" });
+        else if (b?.act === "log") run("terminal.open", { argv: ["hgs", "hubs"], place: "down" });
+      },
+    };
   }
 
   /** The panel header's title and subtitle: v4 names the Space's repo ("Issues" in a Space with none); legacy the Project. */
@@ -693,7 +757,7 @@ class Pane extends View {
     }
     const open = this.model.hasSnapshot ? this.model.all().filter((i) => i.fields?.state !== "CLOSED").length : null;
     const t = panelTitle({ state: hub.state, repo: hub.repo, openCount: open, hasStored: this.model.hasSnapshot });
-    return { title: t.title, subtitle: t.subtitle };
+    return { title: t.title, subtitle: t.subtitle, boardButton: t.boardButton };
   }
 
   /** "Open in panel" from a Board tab: push that issue here (once per request). */
@@ -849,7 +913,7 @@ class Pane extends View {
     const now = Date.now(), opts = this.model.statusOptions();
     const needs = sections.find((x) => x.key === NEEDS_YOU)?.issues ?? [];
     const askOf = (i) => askCard(i, { ...runs.askOf(i), now });
-    return { askOf, goneOf: runs.goneOf, colorOf: (i) => opts.find((o) => o.name === i.fields.Status)?.color ?? "GRAY", inNeeds: needsByStatus(needs, { options: opts, now }),
+    return { askOf, goneOf: runs.goneOf, colorOf: (i) => opts.find((o) => o.name === i.fields.Status)?.color ?? "GRAY", inNeeds: needsByStatus(needs, { options: opts, now, project: this.model.project() }),
       archiveCount: sections.find((x) => x.key === ARCHIVE)?.count ?? 0 };
   }
 
@@ -915,7 +979,7 @@ class Pane extends View {
       onEarlier: (cx) => { this.setArchiveFold(false); cx.notify(); },
       onNeedsLine: (status, cx) => {
         const needs = sections.find((x) => x.key === NEEDS_YOU)?.issues ?? [], opts = this.model.statusOptions();
-        const first = needs.find((i) => (needsByStatus([i], { options: opts, now: Date.now() }).has(status)));
+        const first = needs.find((i) => (needsByStatus([i], { options: opts, now: Date.now(), project: this.model.project() }).has(status)));
         if (first) { this.nav.board.selection = first.id; cx.notify(); }
       },
       onAgents: (id, e, cx) => this.openIssueAgents?.(this.model.issue(id)),
@@ -955,7 +1019,7 @@ class Pane extends View {
   /** Where the dragged card lands: its Status column without the flag. */
   dragHome(id) {
     const i = this.model.issue(id);
-    return i ? columnOf({ ...i, needsYou: null }, { options: this.model.statusOptions(), now: Date.now() }) : null;
+    return i ? columnOf({ ...i, needsYou: null }, { options: this.model.statusOptions(), now: Date.now(), project: this.model.project() }) : null;
   }
 
   /** "Show N more" under Archive: 10 more at a time. */
@@ -994,8 +1058,14 @@ class Pane extends View {
 
   /** v4 keys, before the board's: ↵ / Esc on the New repo prompt (Turn on / Not now), ↵ on Off, 1–9 on the Project picker. */
   hubKey(view, e, cx) {
-    if (view.kind === "settings" || this.editing()) return false;
-    const k = e.keystroke ?? e.key, hub = this.hubNow();
+    if (this.editing()) return false;
+    const k = e.keystroke ?? e.key;
+    if (view.kind === "settings") { // ← → on the tab row: the previous or next tab
+      const next = settingsTabKey(this.settingsTab(), k);
+      if (next) { setShared(SETTINGS_TAB_KEY, next); if (next === "usage") this.pollUsage(cx); return true; }
+      return false;
+    }
+    const hub = this.hubNow();
     if (hub.mode === "state" && hub.repo) {
       if (k === "enter" && (hub.state === "new" || hub.state === "off")) { this.saveAnswer(hub.repo, "on", cx); return true; }
       if (k === "escape" && hub.state === "new") { this.saveAnswer(hub.repo, "off", cx); return true; }
@@ -1627,9 +1697,8 @@ const hubs = {
   changeProject(repo) {
     this.projectPickRepo = repo;
     const v = projectChangeView({ repo, projects: (this.cfg?.repo === repo ? this.model.sync?.projects : null) ?? [], current: entryOf(this.reg, repo)?.[1]?.project ?? null, total: this.model.all().length });
-    // The filter menus' frame (PopupCopy): one group of Projects, then "No Project". A pick comes back as "project".
-    const opt = (r) => ({ value: r.id ?? "none", text: r.title, hint: r.sub, checked: !!r.on });
-    this.openPick("project", { title: v.title, groups: [{ options: v.rows.map(opt) }, { options: [opt({ ...v.none, id: "none" })] }] }, { width: v.width });
+    const nonce = this.picks.request("project", null, null, null);
+    openOverlay({ mod: "herdr-gh-sync", kind: "popup", at: "pointer", width: v.width, height: v.height, props: { menu: "project", vm: v, nonce, owner: this.owner } });
   },
 
   /** What the Issues button (another copy) shows: published by the panel copy, only when it changes. */
@@ -1669,10 +1738,14 @@ const hubs = {
     const open = reposOf(this.rowsNow()).map((g) => g.repo);
     const names = [...Object.keys(this.reg.repos)];
     for (const r of open) if (!entryOf(this.reg, r)) names.push(r);
+    // "awake: an agent is working": an agent working in one of that repo's Spaces (agents() is live).
+    const working = new Set((checking() ? [] : agents()).filter((a) => a.status === "working").map((a) => a.space));
+    const groups = reposOf(this.rowsNow());
+    const agentWorking = (repo) => !!groups.find((g) => g.repo.toLowerCase() === repo.toLowerCase())?.spaces.some((x) => working.has(x.spaceId));
     const syncOf = (repo) => (this.cfg?.repo === repo ? this.model.sync : null) ?? this.listeners.get(repo)?.sync ?? this.usageSyncs[repo] ?? null;
     const repos = names.map((repo) => {
       const e = entryOf(this.reg, repo)?.[1] ?? null, sync = syncOf(repo);
-      return { repo, answer: e?.answer ?? null, sync, running: !!sync && (this.usageRunning?.[repo] ?? true), shown: repo === h.repo, open: open.some((o) => o.toLowerCase() === repo.toLowerCase()), spaces: this.spacesOf(repo) };
+      return { repo, answer: e?.answer ?? null, sync, running: !!sync && (this.usageRunning?.[repo] ?? true), shown: repo === h.repo, open: open.some((o) => o.toLowerCase() === repo.toLowerCase()), spaces: this.spacesOf(repo), agentWorking: agentWorking(repo) };
     });
     const readings = repos.map((r) => r.sync?.account).filter(Boolean).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
     const account = readings[0] ?? null;

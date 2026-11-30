@@ -76,7 +76,7 @@ export const boardTab = {
     const W = M.w - (s.win98 ? 2 : 0); // win98's sunken edge is a 1 px border on each side
     const runs = this.runsNow();
     const cc = this.columnCtx(this.sectionsNow(runs), runs);
-    const tv = tableView(this.model.all(), this.model.meta, { width: W, folds: this.tableFolds(), filters: this.filters ?? {}, selected: this.nav.board.selection, isFresh: (id) => this.model.isFresh(id), sort: this.sortNow(), now: Date.now(), layout: this.colPreview ?? this.tableLayout(), runOf: runs.runOf, localOf: runs.localOf, agentsOf: runs.agentsOf,
+    const tv = tableView(this.model.all(), this.model.meta, { project: this.model.project(), width: W, folds: this.tableFolds(), filters: this.filters ?? {}, selected: this.nav.board.selection, isFresh: (id) => this.model.isFresh(id), sort: this.sortNow(), now: Date.now(), layout: this.colPreview ?? this.tableLayout(), runOf: runs.runOf, localOf: runs.localOf, agentsOf: runs.agentsOf,
       blocked: runs.blocked, askOf: cc.askOf, goneOf: cc.goneOf, archiveFolded: this.archiveFolded(), archiveShown: this.archiveShown ?? ARCHIVE_PAGE });
     for (const r of tv.rows) if (r.kind === "issue" && r.startable && this.startingOf(this.model.issue(r.key) ?? { id: r.key })) r.startable = false; // no second Start while starting
     this.tableRows = tv.rows;
@@ -151,7 +151,7 @@ export const boardTab = {
       .track_focus(this.handle)
       .on_mouse_down("left", (_e, cx) => { this.handle.focus(); this.noteUse?.(cx); })
       .on_key_down((e, cx) => { this.noteUse?.(cx); this.onKey(e, cx); });
-    const bannerList = this.model.hasSnapshot && !hubBody ? bannerView(sync, this.connection, L.h, { copyAt: this.copyAt, retryIn: this.retryIn }) : [];
+    const bannerList = this.model.hasSnapshot && !hubBody ? this.bannersOf(sync, L.h, hub) : [];
     const bannersH = bannerList.reduce((n, b) => n + (b.oneLine ? 28 : 52), 0);
     if (view.kind === "settings") {
       return root.child(boardBackHeader(s, "Settings", { onBack: (e, cx) => { this.nav.back(); cx.notify(); } })).child(this.settingsEl(s, L, cx));
@@ -167,7 +167,7 @@ export const boardTab = {
       const text = i ? `${issueId(i)} ${i.fields.title ?? ""}` : b.id;
       const IL = { ...L, h: L.h - 40 - bannersH, bp: screenBreakpoint(L.w, "board", "issue") };
       return root.child(boardBackHeader(s, text, { onBack: (e, cx) => { this.nav.back(); cx.notify(); } }))
-        .child(banners(s, bannerList))
+        .child(banners(s, bannerList, this.bannersOn(hub)))
         .child(v_flex().flex_1().min_h(0).child(this.issueEl(s, IL, cx, b.id)));
     }
     const hv = this.boardHv(hub, { w: L.w, title, count: this.model.all().length, sync, now: this.now, titleBar });
@@ -184,7 +184,7 @@ export const boardTab = {
     const picker = hub.mode === "board" ? this.pickerEl?.(s, hub, { strip: true }) : null;
     return root.child(boardHeader(s, hv, this.boardHeaderOpts()))
       .child(this.filterBarEl(s, { ...L, bp: "board" }, { tab: true, searchW: hv.searchW, wrap: hv.wrap }))
-      .child(banners(s, bannerList))
+      .child(banners(s, bannerList, this.bannersOn(hub)))
       .when(!!picker, (x) => x.child(picker))
       .child(bodyRow);
   },
