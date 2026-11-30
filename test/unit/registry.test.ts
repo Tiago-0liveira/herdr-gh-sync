@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   allocatePort, defaultDbPath, emptyRegistry, findRepo, isRepoName, loadRegistry, migrateFromHubJson, newToken,
-  registryReader, saveRegistry, type Registry, type RepoEntry,
+  registryReader, saveRegistry, updateRegistry, withFileLock, type Registry, type RepoEntry,
 } from "../../src/shared/registry.ts";
 import { ValidationError } from "../../src/shared/errors.ts";
 
@@ -126,4 +126,40 @@ test("registryReader: the entry's sleepAfterMin and project, re-read at most onc
   writeFileSync(p, "{broken");
   now = 200_000;
   expect(read()).toEqual({ sleepAfterMin: 60, project: "none" }); // a bad read keeps the last good one
+});
+
+test("updateRegistry: overlapping updates each re-read inside the lock, so none is lost", async () => {
+  const p = join(tmp(), "hubs.json");
+  const slow = (repo: string, ms: number) => updateRegistry(p, async (reg) => {
+    const r = reg ?? emptyRegistry();
+    await Bun.sleep(ms); // a slow writer holding the lock
+    return { ...r, repos: { ...r.repos, [repo]: entry({ port: await allocatePort(r, async () => false) }) } };
+  });
+  await Promise.all([slow("a/one", 30), slow("a/two", 5), updateRegistry(p, (r) => ({ ...(r ?? emptyRegistry()), sleepAfterMin: 10 }))]);
+  const reg = loadRegistry(p)!;
+  expect(Object.keys(reg.repos).sort()).toEqual(["a/one", "a/two"]);
+  expect(new Set(Object.values(reg.repos).map((e) => e.port)).size).toBe(2);
+  expect(reg.sleepAfterMin).toBe(10);
+  expect(existsSync(p + ".lock")).toBe(false);
+});
+
+test("updateRegistry: fn returning null writes nothing; temp files are unique and cleaned up", async () => {
+  const d = tmp(), p = join(d, "hubs.json");
+  expect(await updateRegistry(p, () => null)).toBeNull();
+  expect(existsSync(p)).toBe(false);
+  await Promise.all([1, 2, 3, 4].map((n) => updateRegistry(p, (r) => ({ ...(r ?? emptyRegistry()), sleepAfterMin: n * 10 }))));
+  expect(require("node:fs").readdirSync(d)).toEqual(["hubs.json"]);
+  expect(loadRegistry(p)).not.toBeNull();
+});
+
+test("withFileLock removes a stale lock and releases on a throw", async () => {
+  const d = tmp(), lock = join(d, "x.lock");
+  writeFileSync(lock, "999999");
+  const old = new Date(Date.now() - 60_000);
+  require("node:fs").utimesSync(lock, old, old);
+  expect(await withFileLock(lock, async () => 1, { staleMs: 10_000 })).toBe(1);
+  await expect(withFileLock(lock, async () => { throw new Error("boom"); })).rejects.toThrow("boom");
+  expect(existsSync(lock)).toBe(false);
+  writeFileSync(lock, "1"); // fresh and held
+  await expect(withFileLock(lock, async () => 1, { waitMs: 100 })).rejects.toThrow("busy");
 });

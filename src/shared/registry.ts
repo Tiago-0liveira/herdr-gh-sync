@@ -1,6 +1,6 @@
 // The registry (hubs.json): one entry per GitHub repo, its answer and its hub's port, store and token.
 // Only hgs writes it (temp file, then rename); the hub and the pane read it. Paths are passed in (configPaths().registry).
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Step } from "./types.ts";
 import { DEFAULT_PORT, loadClientConfig, loadHubConfig, parseSteps } from "./config.ts";
@@ -89,13 +89,55 @@ export function loadRegistry(path: string): Registry | null {
   return { version: 1, sleepAfterMin: typeof s === "number" && s >= 0 ? s : DEFAULT_SLEEP_AFTER_MIN, repos };
 }
 
-/** Writes `<path>.tmp` (mode 600), then renames it over `path`. */
+/** Writes a temp file of its own (mode 600), then renames it over `path`. Writers go through updateRegistry. */
 export function saveRegistry(path: string, reg: Registry): void {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const tmp = `${path}.tmp`;
+  const tmp = `${path}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
   writeFileSync(tmp, JSON.stringify(reg, null, 2) + "\n", { mode: 0o600 });
   chmodSync(tmp, 0o600);
   renameSync(tmp, path);
+}
+
+/** Writes `reg` only if `path` doesn't exist yet (atomic: a hard link of a temp file); returns what is on disk after. */
+export function createRegistryIfMissing(path: string, reg: Registry): Registry {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const tmp = `${path}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+  writeFileSync(tmp, JSON.stringify(reg, null, 2) + "\n", { mode: 0o600 });
+  chmodSync(tmp, 0o600);
+  try { linkSync(tmp, path); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; }
+  finally { rmSync(tmp, { force: true }); }
+  return loadRegistry(path) ?? reg;
+}
+
+/**
+ * Runs fn while holding `lockPath` (created exclusively). Waits up to waitMs for another holder; a lock older than
+ * staleMs (its holder died) is removed. Released when fn settles.
+ */
+export async function withFileLock<T>(lockPath: string, fn: () => Promise<T>, o: { waitMs?: number; staleMs?: number } = {}): Promise<T> {
+  const waitMs = o.waitMs ?? 20_000, staleMs = o.staleMs ?? 60_000, end = Date.now() + waitMs;
+  mkdirSync(dirname(lockPath), { recursive: true, mode: 0o700 });
+  for (;;) {
+    try { closeSync(openSync(lockPath, "wx", 0o600)); break; } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      try { if (Date.now() - statSync(lockPath).mtimeMs > staleMs) { rmSync(lockPath, { force: true }); continue; } } catch { continue; }
+      if (Date.now() >= end) throw new Error(`${lockPath} is busy (another hgs is writing); try again`);
+      await Bun.sleep(20 + Math.random() * 30);
+    }
+  }
+  try { return await fn(); } finally { rmSync(lockPath, { force: true }); }
+}
+
+/**
+ * The one way to change the registry: under `<path>.lock`, re-reads the file, applies fn, saves what it returns
+ * (null: write nothing). Do slow work (GitHub lookups) before calling; fn gets the current registry.
+ */
+export async function updateRegistry(path: string, fn: (reg: Registry | null) => Registry | null | Promise<Registry | null>): Promise<Registry | null> {
+  return withFileLock(`${path}.lock`, async () => {
+    const cur = loadRegistry(path);
+    const next = await fn(cur);
+    if (next) saveRegistry(path, next);
+    return next ?? cur;
+  });
 }
 
 /** The registry built from the sandbox-era hub.json and config.json's token; null when there is no hub.json. Writes nothing. */

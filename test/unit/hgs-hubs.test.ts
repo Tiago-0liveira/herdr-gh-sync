@@ -2,7 +2,10 @@
 import { test, expect } from "bun:test";
 import { COMMANDS, parseArgs, type Ctx } from "../../src/cli/commands.ts";
 import { hubStart, hubStop, resolveHub } from "../../src/cli/hubs.ts";
-import { emptyRegistry, type Registry, type RepoEntry } from "../../src/shared/registry.ts";
+import { emptyRegistry, loadRegistry, saveRegistry, updateRegistry, type Registry, type RepoEntry } from "../../src/shared/registry.ts";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Lookup } from "../../src/sync/lookup.ts";
 import type { HubClient } from "../../src/cli/client.ts";
 
@@ -18,8 +21,12 @@ function fake(o: {
   registry?: Registry | null; up?: number[]; origins?: Record<string, string>; hc?: boolean; files?: Record<string, string>;
   legacy?: { hubUrl?: string; token?: string }; lookup?: Partial<Lookup>; onRun?: (c: Call) => Reply | undefined;
   sync?: Record<number, Record<string, unknown>>; startUp?: boolean;
+  /** A real hubs.json (with its lock) instead of the in-memory one. */
+  file?: string;
 } = {}) {
-  let reg: Registry | null = o.registry === undefined ? null : structuredClone(o.registry);
+  let mem: Registry | null = o.registry === undefined ? null : structuredClone(o.registry);
+  if (o.file && mem) saveRegistry(o.file, mem);
+  const current = () => (o.file ? loadRegistry(o.file) : mem);
   const up = new Set(o.up ?? []);
   const calls: Call[] = [], saved: Registry[] = [], outs: string[] = [], lookups: string[][] = [], posts: { url: string; project: unknown }[] = [];
   const files = { ...(o.files ?? {}) };
@@ -34,7 +41,7 @@ function fake(o: {
     }
     if (cmd === "gh") return { code: 0, stdout: "gho_x\n", stderr: "" };
     if (cmd === "hc" && args[0] === "ls") return o.hc ? { code: 0, stdout: JSON.stringify({ terminals: [] }), stderr: "" } : { code: 1, stdout: "", stderr: "no herdr" };
-    const startUp = () => { const e = Object.entries(reg?.repos ?? {}).find(([k]) => args.includes(k))?.[1]; if (e && o.startUp !== false) up.add(e.port); };
+    const startUp = () => { const e = Object.entries(current()?.repos ?? {}).find(([k]) => args.includes(k))?.[1]; if (e && o.startUp !== false) up.add(e.port); };
     if (cmd === "hc" && args[0] === "run") { startUp(); return { code: 0, stdout: "w1:t7\n", stderr: "" }; }
     if (cmd === "sh") { startUp(); return { code: 0, stdout: "", stderr: "" }; }
     return { code: 0, stdout: "", stderr: "" };
@@ -46,7 +53,14 @@ function fake(o: {
       setProject: async (project: unknown) => { posts.push({ url, project }); return {}; },
     }) as unknown as HubClient,
     config: { load: () => o.legacy ?? {}, save: () => {} },
-    registry: { load: () => (reg ? structuredClone(reg) : null), save: (r) => { reg = structuredClone(r); saved.push(structuredClone(r)); } },
+    registry: o.file ? { load: () => loadRegistry(o.file!), update: (fn) => updateRegistry(o.file!, fn) } : {
+      load: () => (mem ? structuredClone(mem) : null),
+      update: async (fn) => {
+        const next = await fn(mem ? structuredClone(mem) : null);
+        if (next) { mem = structuredClone(next); saved.push(structuredClone(next)); }
+        return next ?? mem;
+      },
+    },
     lookupRepos: async ({ repos }) => {
       lookups.push(repos);
       return {
@@ -66,7 +80,7 @@ function fake(o: {
     env: { agent: null, host: null, terminal: null, cwd: "/work/here" },
     paths: { home: "/home/x", installDir: "/opt/hgs", stateDir: "/home/x/.local/state/herdr-gh-sync" },
   };
-  return { ctx, calls, saved, outs, lookups, posts, files, up, get reg() { return reg; } };
+  return { ctx, calls, saved, outs, lookups, posts, files, up, get reg() { return current(); } };
 }
 
 const cmd = async (f: ReturnType<typeof fake>, argv: string[]) => {
@@ -306,4 +320,20 @@ test("config set sleepAfterMin writes the registry; only the presets", async () 
 test("repo commands refuse a malformed name", async () => {
   await expect(cmd(fake(), ["repo", "on", "nope"])).rejects.toThrow("expected owner/name");
   await expect(cmd(fake(), ["repo", "dance", "a/b"])).rejects.toThrow("repo on|off|never|project");
+});
+
+test("two repo on at once against one hubs.json: both entries kept, different ports (the registry lock)", async () => {
+  const file = join(mkdtempSync(join(tmpdir(), "hgs-race-")), "hubs.json");
+  const f = fake({ file, registry: reg({}) });
+  f.ctx.lookupRepos = async ({ repos }) => { await Bun.sleep(repos[0] === "a/one" ? 40 : 5); return { login: "t", scopes: [], hasProjectScope: true, points: 1, results: repos.map((repo) => ({ repo, readable: true, repoId: `R_${repo}`, projects: [] })) }; };
+  await Promise.all([
+    cmd(f, ["repo", "on", "a/one", "--no-start"]),
+    cmd(f, ["repo", "on", "a/two", "--no-start"]),
+    cmd(f, ["config", "set", "sleepAfterMin", "10"]),
+  ]);
+  const r = loadRegistry(file)!;
+  expect(Object.keys(r.repos).sort()).toEqual(["a/one", "a/two"]);
+  expect(r.repos["a/one"]!.port).not.toBe(r.repos["a/two"]!.port);
+  expect(r.repos["a/one"]!.repoId).toBe("R_a/one");
+  expect(r.sleepAfterMin).toBe(10);
 });

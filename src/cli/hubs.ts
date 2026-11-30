@@ -20,8 +20,11 @@ export interface HubsCtx {
   run: Runner;
   makeClient(hubUrl: string, token: string): HubClient;
   config: { load(): { hubUrl?: string; token?: string } };
-  /** load() migrates hub.json into a new registry when there is none (main.ts). */
-  registry: { load(): Registry | null; save(reg: Registry): void };
+  /**
+   * load() migrates hub.json into a new registry when there is none (main.ts). update() is the only writer: it takes
+   * the registry lock, re-reads, applies fn and saves (fn returning null saves nothing).
+   */
+  registry: { load(): Registry | null; update(fn: (reg: Registry | null) => Registry | null | Promise<Registry | null>): Promise<Registry | null> };
   lookupRepos(o: { token: string; repos: string[] }): Promise<Lookup>;
   /** Something answers HTTP on 127.0.0.1:<port>. */
   answers(port: number): Promise<boolean>;
@@ -170,19 +173,26 @@ export async function hubStop(ctx: HubsCtx, repoName: string): Promise<{ repo: s
 
 function now(ctx: HubsCtx) { return ctx.now().toISOString(); }
 
-/** The registry entry for `repo` with `answer`, created (port, store, token) when new. */
-async function answer(ctx: HubsCtx, name: string, a: Answer): Promise<{ reg: Registry; key: string; entry: RepoEntry; created: boolean }> {
-  const reg = ctx.registry.load() ?? emptyRegistry();
-  const hit = findRepo(reg, name);
-  if (hit) {
-    const entry = { ...hit[1], answer: a, answeredAt: now(ctx) };
-    return { reg, key: hit[0], entry, created: false };
-  }
-  const entry: RepoEntry = {
-    answer: a, repoId: null, port: await allocatePort(reg, ctx.answers), dbPath: defaultDbPath(ctx.paths.home, name),
-    token: newToken(), project: null, answeredAt: now(ctx),
-  };
-  return { reg, key: name, entry, created: true };
+/**
+ * Saves `answer` for `repo` under the registry lock, creating the entry (port, store, token) when new; `patch` adds
+ * fields learnt before the lock (repoId, project). Returns the entry as saved and whether it was new.
+ */
+async function saveAnswer(ctx: HubsCtx, name: string, a: Answer, patch: (e: RepoEntry) => Partial<RepoEntry> = () => ({})) {
+  let out: { key: string; entry: RepoEntry; before: RepoEntry | null } | null = null;
+  await ctx.registry.update(async (cur) => {
+    const reg = cur ?? emptyRegistry();
+    const hit = findRepo(reg, name);
+    const base: RepoEntry = hit ? hit[1] : {
+      answer: a, repoId: null, port: await allocatePort(reg, ctx.answers), dbPath: defaultDbPath(ctx.paths.home, name),
+      token: newToken(), project: null, answeredAt: now(ctx),
+    };
+    const entry: RepoEntry = { ...base, answer: a, answeredAt: now(ctx) };
+    Object.assign(entry, patch(entry));
+    const key = hit?.[0] ?? name;
+    out = { key, entry, before: hit?.[1] ?? null };
+    return { ...reg, repos: { ...reg.repos, [key]: entry } };
+  });
+  return out!;
 }
 
 const toChoice = (p: LinkedProject | { id: string; number: number | null; title: string | null }) => ({ id: p.id, number: p.number ?? null, title: p.title ?? null });
@@ -207,31 +217,29 @@ async function setHubProject(ctx: HubsCtx, e: RepoEntry, project: ProjectChoice)
 }
 
 export async function repoOn(ctx: HubsCtx, name: string, opts: { project?: string; noStart: boolean }) {
-  const { reg, key, entry, created } = await answer(ctx, repoArg(name), "on");
-  const wantsLookup = !entry.repoId || (opts.project !== undefined && opts.project !== "none");
-  const found = wantsLookup ? await lookupOne(ctx, key) : null;
-  if (found?.repoId) entry.repoId = found.repoId;
-  const before = JSON.stringify(entry.project);
-  if (opts.project !== undefined) entry.project = projectChoice(opts.project, found?.projects ?? []);
-  reg.repos[key] = entry;
-  ctx.registry.save(reg);
-  if (!created && opts.project !== undefined && JSON.stringify(entry.project) !== before) await setHubProject(ctx, entry, entry.project);
+  repoArg(name);
+  // GitHub first, outside the lock: the repoId when unknown, the Project's number and title when one is named.
+  const known = findRepo(ctx.registry.load(), name);
+  const wantsLookup = !known?.[1].repoId || (opts.project !== undefined && opts.project !== "none");
+  const found = wantsLookup ? await lookupOne(ctx, known?.[0] ?? name) : null;
+  const { key, entry, before } = await saveAnswer(ctx, name, "on", (e) => ({
+    ...(found?.repoId && !e.repoId ? { repoId: found.repoId } : {}),
+    ...(opts.project !== undefined ? { project: projectChoice(opts.project, found?.projects ?? []) } : {}),
+  }));
+  if (before && opts.project !== undefined && JSON.stringify(entry.project) !== JSON.stringify(before.project)) await setHubProject(ctx, entry, entry.project);
   const started = opts.noStart ? false : (await hubStart(ctx, key)).started;
   return { repo: key, answer: "on" as const, port: entry.port, started };
 }
 
 export async function repoOffOrNever(ctx: HubsCtx, name: string, a: "off" | "never") {
-  const { reg, key, entry } = await answer(ctx, repoArg(name), a);
-  reg.repos[key] = entry;
-  ctx.registry.save(reg);
+  const { key } = await saveAnswer(ctx, repoArg(name), a);
   await hubStop(ctx, key);
   return { repo: key, answer: a };
 }
 
 export async function repoProject(ctx: HubsCtx, name: string, id: string | undefined) {
   if (!id) throw new UsageError("repo project <owner/name> <projectId|none>");
-  const reg = ctx.registry.load();
-  const [key, e] = mustFind(reg, repoArg(name));
+  const [key, e] = mustFind(ctx.registry.load(), repoArg(name));
   let known: LinkedProject[] = [];
   if (id !== "none") {
     if (await ctx.answers(e.port)) {
@@ -240,8 +248,10 @@ export async function repoProject(ctx: HubsCtx, name: string, id: string | undef
     if (!known.some((p) => p.id === id)) known = (await lookupOne(ctx, key))?.projects ?? [];
   }
   const project = projectChoice(id, known);
-  reg!.repos[key] = { ...e, project };
-  ctx.registry.save(reg!);
+  await ctx.registry.update((reg) => {
+    const hit = mustFind(reg, key);
+    return { ...reg!, repos: { ...reg!.repos, [hit[0]]: { ...hit[1], project } } };
+  });
   await setHubProject(ctx, e, project);
   return { repo: key, project };
 }
@@ -279,7 +289,7 @@ export async function reposScan(ctx: HubsCtx, folders: string[]) {
   const reg = ctx.registry.load();
   const groups = [...byRepo.values()].map((g) => ({ ...g, repo: findRepo(reg, g.repo)?.[0] ?? g.repo }));
   const look = await ctx.lookupRepos({ token: await ghToken(ctx), repos: groups.map((g) => g.repo) });
-  let changed = false;
+  const learnt = new Map<string, string>(); // registry key → repoId the lookup found
   const repos = [];
   for (const g of groups) {
     const r = look.results.find((x) => x.repo.toLowerCase() === g.repo.toLowerCase());
@@ -291,23 +301,28 @@ export async function reposScan(ctx: HubsCtx, folders: string[]) {
         measuredPerHour = typeof avg === "number" ? Math.round(avg * FETCHES_PER_HOUR) : null;
       } catch { measuredPerHour = null; }
     }
-    if (hit && !hit[1].repoId && r?.repoId) { reg!.repos[hit[0]] = { ...hit[1], repoId: r.repoId }; changed = true; }
+    if (hit && !hit[1].repoId && r?.repoId) learnt.set(hit[0], r.repoId);
     repos.push({
       repo: g.repo, folders: g.folders, readable: r?.readable ?? false, repoId: r?.repoId ?? null, projects: r?.projects ?? [],
       answer: hit?.[1].answer ?? null, measuredPerHour, ...(r?.error ? { error: r.error } : {}),
     });
   }
-  if (changed) ctx.registry.save(reg!);
+  if (learnt.size) {
+    await ctx.registry.update((cur) => {
+      if (!cur) return null;
+      const repos = { ...cur.repos };
+      for (const [k, id] of learnt) if (repos[k] && !repos[k]!.repoId) repos[k] = { ...repos[k]!, repoId: id };
+      return { ...cur, repos };
+    });
+  }
   return { login: look.login, hasProjectScope: look.hasProjectScope, points: look.points, repos, notRepos };
 }
 
 // ------------------------------------------------------------------------------------------------ sleepAfterMin
 
-export function setSleepAfter(ctx: HubsCtx, v: string | undefined) {
+export async function setSleepAfter(ctx: HubsCtx, v: string | undefined) {
   const n = Number(v);
   if (v === undefined || !(SLEEP_PRESETS as readonly number[]).includes(n) || !/^\d+$/.test(v)) throw new UsageError(`sleepAfterMin is one of ${SLEEP_PRESETS.join(", ")} (0 = never)`);
-  const reg = ctx.registry.load() ?? emptyRegistry();
-  reg.sleepAfterMin = n;
-  ctx.registry.save(reg);
+  await ctx.registry.update((reg) => ({ ...(reg ?? emptyRegistry()), sleepAfterMin: n }));
   return { sleepAfterMin: n };
 }

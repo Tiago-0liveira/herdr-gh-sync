@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSy
 import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { configPaths, loadClientConfig, saveClientConfig } from "../shared/config.ts";
-import { loadRegistry, migrateFromHubJson, saveRegistry, type Registry } from "../shared/registry.ts";
+import { createRegistryIfMissing, loadRegistry, migrateFromHubJson, updateRegistry, type Registry } from "../shared/registry.ts";
 import { HttpError, UsageError } from "../shared/errors.ts";
 import { HubClient } from "./client.ts";
 import { COMMANDS, USAGE, parseArgs, type Ctx } from "./commands.ts";
@@ -13,9 +13,14 @@ import { COMMANDS, USAGE, parseArgs, type Ctx } from "./commands.ts";
 function loadOrMigrate(paths: ReturnType<typeof configPaths>): Registry | null {
   const reg = loadRegistry(paths.registry);
   if (reg) return reg;
-  const m = migrateFromHubJson({ hubJsonPath: paths.hub, clientConfigPath: paths.client, home: homedir(), now: new Date() });
-  if (m) saveRegistry(paths.registry, m);
-  return m;
+  let m: Registry | null;
+  try { m = migrateFromHubJson({ hubJsonPath: paths.hub, clientConfigPath: paths.client, home: homedir(), now: new Date() }); }
+  catch (e) {
+    // A broken leftover hub.json mustn't stop hgs: carry on without a registry (config.json's hub).
+    console.error(`hgs: not migrating ${paths.hub}: ${(e as Error).message}`);
+    return null;
+  }
+  return m ? createRegistryIfMissing(paths.registry, m) : null;
 }
 
 /** Something answers HTTP on the port (any status counts). No x-hgs-client header: a probe isn't activity. */
@@ -40,7 +45,10 @@ async function main(argv: string[]): Promise<number> {
       out: (s) => console.log(s),
       config: { load: () => loadClientConfig(path), save: (p) => { saveClientConfig(path, p); } },
       makeClient: (url, token) => new HubClient(url, token),
-      registry: { load: () => loadOrMigrate(paths), save: (r) => saveRegistry(paths.registry, r) },
+      registry: {
+        load: () => loadOrMigrate(paths),
+        update: (fn) => { loadOrMigrate(paths); return updateRegistry(paths.registry, fn); },
+      },
       lookupRepos: async (o) => (await import("../sync/lookup.ts")).lookupRepos(o),
       answers,
       sleep: (ms) => Bun.sleep(ms),

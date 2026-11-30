@@ -76,3 +76,13 @@ test("no hubs.json and a hub.json → migrated (mode 600; hub.json and config.js
   expect(existsSync(hubJson) && existsSync(client)).toBe(true);
   expect(seen.find((s) => s.path === "/sync")).toEqual({ path: "/sync", client: "cli", auth: "Bearer hgs_old" });
 });
+
+test("a broken leftover hub.json doesn't stop hgs: it warns and uses config.json", async () => {
+  const d = join(dir, "badmig"); mkdirSync(d);
+  writeFileSync(join(d, "hub.json"), JSON.stringify({ repo: "a/b" })); // no repoId/projectId
+  writeFileSync(join(d, "config.json"), JSON.stringify({ hubUrl: `http://127.0.0.1:${hub.port}`, token: "hgs_c" }));
+  const r = await hgs(["list", "--json"], { cwd: dir, env: { HGS_REGISTRY: join(d, "hubs.json"), HGS_HUB_CONFIG: join(d, "hub.json"), HGS_CONFIG: join(d, "config.json") } });
+  expect(r.code).toBe(0);
+  expect(r.err).toContain("not migrating");
+  expect(existsSync(join(d, "hubs.json"))).toBe(false);
+});

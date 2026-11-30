@@ -90,7 +90,7 @@ export const COMMANDS: Record<string, (ctx: Ctx, a: Args) => Promise<number>> = 
     if (!["get", "set", "unset"].includes(op ?? "")) throw new UsageError("config get <key> | config set <key> <value> | config unset <key>");
     if (!key || !CONFIG_KEYS.includes(key)) throw new UsageError(`config keys are ${CONFIG_KEYS.join(", ")}`);
     if (key === "sleepAfterMin") {
-      const r = op === "get" ? { sleepAfterMin: ctx.registry.load()?.sleepAfterMin ?? DEFAULT_SLEEP_AFTER_MIN } : setSleepAfter(ctx, op === "set" ? a.pos[3] : String(DEFAULT_SLEEP_AFTER_MIN));
+      const r = op === "get" ? { sleepAfterMin: ctx.registry.load()?.sleepAfterMin ?? DEFAULT_SLEEP_AFTER_MIN } : await setSleepAfter(ctx, op === "set" ? a.pos[3] : String(DEFAULT_SLEEP_AFTER_MIN));
       show(ctx, r, () => (op === "get" ? String(r.sleepAfterMin) : `sleepAfterMin = ${r.sleepAfterMin}${r.sleepAfterMin ? "" : " (never)"}`));
       return 0;
     }
