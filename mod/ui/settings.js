@@ -1,6 +1,8 @@
 // The in-pane settings view, v2 (pane-design.md §8 "Settings view (v2)"): it draws settingsModel's data.
 import { Input, Textarea } from "gpui-base";
-import { div, h_flex, v_flex, kicker, button, icon, dot } from "./kit.js";
+import { div, h_flex, v_flex, kicker, button, icon, dot, spaceChip, repoName } from "./kit.js";
+import { repoTitle } from "../lib/view.js";
+import { usageTab } from "./usage.js";
 
 const toneColor = (s, tone) => (tone === "ok" ? s.t.ansi2 : tone === "working" ? s.r.workingText : tone === "blocked" ? s.r.errorText : s.r.sec);
 const mono = (s, el) => (s.mono ? el.font_family(s.mono) : el);
@@ -142,16 +144,94 @@ function startCard(s, st, o) {
       .child(button(s, "set-start-save", "Save", o.onSaveStart, { kind: "primary" })));
 }
 
-/** m from settingsModel; o: { urlInput, editingUrl, saveNote, onEditUrl, onSaveUrl, onLogin, onPref(key, value, cx), onResetFilters } */
+/** v4 This repo: v2's Hub card for the shown Space's repo (state tile and pill, 127.0.0.1 and its port, the stats), then
+ *  Spaces, Project (with "Change") and Issues rows. */
+function repoHero(s, r, o) {
+  const h = r.hero, c = toneColor(s, h.tone);
+  const label = (t) => div().w(56).flex_none().text_size(s.ts(12)).text_color(s.r.textMuted).child(t);
+  const rowEl = (x, i) => h_flex().id(`set-row-${i}`).w_full().min_h(26).gap(8).items_center().child(label(x.label))
+    .when(Boolean(x.chips), (y) => y.child(h_flex().flex_1().min_w(0).gap(4).flex_wrap().children(x.chips.map((n) => spaceChip(s, n)))))
+    .when(Boolean(x.project), (y) => y.child(h_flex().flex_1().min_w(0).gap(6).items_center().text_size(s.ts(12.5))
+      .child(icon(s, "board", 12, s.r.textMuted)).child(div().min_w(0).truncate().text_color(s.r.text).child(x.project.name))
+      .when(Boolean(x.project.number), (z) => z.child(mono(s, div().flex_none().text_size(s.ts(11)).text_color(s.r.sec).child(x.project.number))))
+      .child(div().flex_1())
+      .when(!!x.change, (z) => z.child(button(s, "set-change-project", "Change", (_e, cx) => o.changeProject?.(cx), { kind: "plain", px: 8 })))))
+    .when(Boolean(x.text), (y) => y.child(div().flex_1().min_w(0).truncate().text_size(s.ts(12.5)).text_color(s.r.text).child(x.text)));
+  return card(s, "set-hub").bg(s.t.raised)
+    .child(h_flex().w_full().gap(12).items_center()
+      .child(div().size(36).flex_none().rounded(s.rad(9)).bg(s.alpha(c, 16)).flex().items_center().justify_center().child(icon(s, h.icon ?? "server", 18, c)))
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .child(repoName(s, repoTitle(h.title), 14, "semibold"))
+        .child(mono(s, div().truncate().text_size(s.ts(11.5)).text_color(s.r.textMuted).child(h.url))))
+      .child(tonePill(s, h.pill, h.tone, h.icon !== "moon")))
+    .child(stats(s, h.stats))
+    .child(v_flex().w_full().pt(6).border_t_1().border_color(s.r.divider).children(r.rows.map(rowEl)));
+}
+
+/** v3's Fetch card, v4 words: while it wakes "–:––" in muted and "waking now · fetching…". */
+function fetchCard(s, y) {
+  return card(s, "set-sync")
+    .child(h_flex().w_full().gap(8).items_center().child(div().flex_1().child(kicker(s, "Fetch"))).child(tonePill(s, y.pill.text, y.pill.tone, false)))
+    .child(h_flex().w_full().gap(10).items_end()
+      .when(y.countdown != null, (x) => x.child(mono(s, div().flex_none().text_size(s.ts(26)).font_semibold().line_height("30px").text_color(y.countdownMuted ? s.r.textMuted : s.r.text).child(y.countdown))))
+      .child(div().min_w(0).truncate().pb(4).text_size(s.ts(12)).text_color(s.r.textMuted).child(y.until)))
+    .child(bar(s, y.bar))
+    .child(stats(s, y.stats));
+}
+
+/** The GitHub login: the avatar, the login, "from gh · scopes repo, project". */
+function loginCard(s, l) {
+  return card(s, "set-login-card")
+    .child(h_flex().w_full().gap(12).items_center()
+      .child(div().size(32).flex_none().rounded(16).bg(s.t.hover).text_color(s.r.textMuted).text_size(s.ts(11)).font_bold().flex().items_center().justify_center().child(l.initials))
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .child(div().text_size(s.ts(13)).font_semibold().child(l.login))
+        .child(div().truncate().text_size(s.ts(11.5)).text_color(s.r.sec).child(l.line))));
+}
+
+/** The segmented tab row (padding 10 12 0): three equal segments h26, 12, 1 px input, radius 6; the selected one hover bg + foreground medium. */
+function tabRow(s, tabs, onTab) {
+  return h_flex().id("set-tabs").flex_none().w_full().px(12).pt(10)
+    .child(h_flex().w_full().rounded(s.rad(6)).border_1().border_color(s.r.inputBorder).overflow_hidden().children(tabs.map((t, i) => div().id(`set-tab-${t.key}`)
+      .flex_1().min_w(0).h(26).flex().items_center().justify_center().text_size(s.ts(12)).cursor_pointer()
+      .when(i > 0, (x) => x.border_l_1().border_color(s.r.inputBorder))
+      .when(t.on, (x) => x.bg(s.t.hover).text_color(s.r.text).font_medium())
+      .when(!t.on, (x) => x.text_color(s.r.textMuted).hover((y) => y.text_color(s.r.text)))
+      .on_click((_e, cx) => { cx.stop_propagation(); onTab?.(t.key, cx); })
+      .child(div().truncate().child(t.text)))));
+}
+
+/** v2's single page, kept for a pane with no registry (legacy): hub, sync, budget, token. */
+function legacyRepo(s, m, o) {
+  return [
+    hero(s, m.hero, o),
+    ...(m.sync ? [syncCard(s, m.sync)] : []),
+    ...(m.budget ? [budgetCard(s, m.budget)] : []),
+    m.token ? tokenCard(s, m.token, o) : h_flex().px(4).child(button(s, "set-login", "Run hgs login", o.onLogin, { icon: "terminal" })),
+  ];
+}
+
+const note = (s, text) => card(s, "set-note").child(div().w_full().whitespace_normal().text_size(s.ts(12)).line_height("17px").text_color(s.r.textMuted).child(text));
+
+/**
+ * m from settingsModel (view.js settingsView); o: { urlInput, editingUrl, saveNote, onEditUrl, onSaveUrl, onLogin, onPref(key, value, cx),
+ * onResetFilters, startInputs, …; v4: tab(name, cx), toggleRepo(repo, on, cx), sleepAfter(min, cx), changeProject(cx), runTerminal(argv, cx) }.
+ * Three tabs: GitHub usage, This repo, This pane. Without a registry (m.usage and m.repo null) the usage and repo tabs show v2's cards.
+ */
 export function settingsPane(s, m, o) {
-  return v_flex().id("settings").flex_1().min_h(0).p(12).gap(10).overflow_y_scrollbar()
-    .child(hero(s, m.hero, o))
-    .when(Boolean(m.sync), (x) => x.child(syncCard(s, m.sync)))
-    .when(Boolean(m.budget), (x) => x.child(budgetCard(s, m.budget)))
-    .when(Boolean(m.token), (x) => x.child(tokenCard(s, m.token, o)))
-    .when(!m.token, (x) => x.child(h_flex().px(4).child(button(s, "set-login", "Run hgs login", o.onLogin, { icon: "terminal" }))))
-    .child(paneCard(s, m.pane, o))
-    .child(startCard(s, m.start, o))
-    .child(h_flex().flex_none().flex_wrap().px(4).py(2).gap(4).text_size(s.ts(11)).line_height("16px").text_color(s.r.sec)
-      .child("Config").child(mono(s, div().text_size(s.ts(10.5)).child(m.footer.config))).child("·").child(m.footer.versions));
+  const tab = m.tab ?? "usage";
+  let content;
+  if (tab === "usage") content = m.usage ? [usageTab(s, m.usage, o)] : m.budget ? [budgetCard(s, m.budget)] : [note(s, "No hub is synced yet: turn a repo on to see its GitHub points here.")];
+  else if (tab === "repo") {
+    const r = m.repo;
+    content = !r ? legacyRepo(s, m, o) : !r.hero ? [note(s, r.note)]
+      : [repoHero(s, r, o), ...(r.fetch ? [fetchCard(s, r.fetch)] : []), ...(r.login ? [loginCard(s, r.login)] : [])];
+  } else {
+    content = [paneCard(s, m.pane, o), startCard(s, m.start, o),
+      h_flex().flex_none().flex_wrap().px(4).py(2).gap(4).text_size(s.ts(11)).line_height("16px").text_color(s.r.sec)
+        .child("Config").child(mono(s, div().text_size(s.ts(10.5)).child(m.footer.config))).child("·").child(m.footer.versions)];
+  }
+  return v_flex().id("settings").flex_1().min_h(0)
+    .when(Boolean(m.tabs), (x) => x.child(tabRow(s, m.tabs, o.tab)))
+    .child(v_flex().id(`settings-${tab}`).flex_1().min_h(0).p(12).gap(10).overflow_y_scrollbar().children(content));
 }

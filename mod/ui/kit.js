@@ -8,7 +8,7 @@ import { wellIn, raised } from "./win98.js";
 
 const OWN = new Set(["filter", "git-pull-request", "link", "ban", "more", "key", "unplug", "corner-down-right", "pause-circle", "issues", "board", "table", "circle-slash", "arrow-up-down", "arrow-up", "arrow-down", "grip", "play",
   "external-link", "git-pull-request-draft", "git-pull-request-closed", "git-merge", "user", "user-check", "user-x", "circle-x", "square-terminal", "eye", "archive",
-  "message-circle-question", "shield-alert", "corner-down-left", "reply"]);
+  "message-circle-question", "shield-alert", "corner-down-left", "reply", "moon", "gauge", "power"]);
 export const iconPath = (name) => (OWN.has(name) ? `mods/herdr-gh-sync/icons/${name}.svg` : name === "agent" ? "icons/agent.svg" : `mods/workspace-chrome/${name}.svg`);
 
 /** over: { win98 } forces the win98 look (the check's gallery draws it in any theme). */
@@ -207,3 +207,80 @@ export function well(s, el) {
 }
 
 export { div, svg, h_flex, v_flex };
+
+// ------------------------------------------------------------------ v4 parts (pane-design v4 "Words and tokens")
+
+const monoEl = (s, el) => (s.mono ? el.font_family(s.mono) : el);
+export { monoEl as mono };
+
+/** `owner/name`: the owner and the slash in sec regular, the name in the row's own weight; one truncate on the whole.
+ *  t: view.js repoTitle() or a plain string. */
+export function repoName(s, t, size = 13, weight = "medium") {
+  const el = div().min_w(0).flex_shrink_1().truncate().text_size(s.ts(size)).text_color(s.r.text);
+  if (!t || typeof t === "string") return (weight === "semibold" ? el.font_semibold() : el.font_medium()).child(t ?? "");
+  const name = div().flex_none().text_color(s.r.text).child(t.name);
+  return h_flex().min_w(0).flex_shrink_1().overflow_hidden().items_baseline().text_size(s.ts(size))
+    .child(div().flex_none().text_color(s.r.sec).child(t.owner))
+    .child(weight === "semibold" ? name.font_semibold() : weight === "regular" ? name : name.font_medium());
+}
+
+/** A Space chip: h16, px5, radius 4, 11, hover bg, muted text (win98: a square white well with a 1 px border). */
+export const spaceChip = (s, name) => div().flex_none().h(16).px(5).rounded(s.rad(4)).text_size(s.ts(11)).flex().items_center()
+  .bg(s.win98 ? s.t.input : s.t.hover).when(s.win98, (x) => x.border_1().border_color(s.t.border)).text_color(s.r.textMuted).child(name);
+
+/** The state mark in a 12 px box: live dot, asleep moon, starting/waking spinner, stopped square, off ring, error "!". */
+export function stateMark(s, state) {
+  const box = div().size(12).flex_none().flex().items_center().justify_center();
+  switch (state) {
+    case "live": return box.child(dot(s.t.ansi2, 6));
+    case "asleep": return box.child(icon(s, "moon", 12, s.r.textMuted));
+    case "starting": case "waking": return box.child(spinner(s, s.r.textMuted, 11));
+    case "paused": return box.child(dot(s.r.workingText, 6));
+    case "stopped": return box.child(div().size(7).rounded(s.rad(2)).border(1.5).border_color(s.win98 ? s.r.textMuted : s.t.dim));
+    case "error": return box.child(bang(s).size(12));
+    default: return box.child(div().size(8).rounded(8).border(1.5).border_color(s.win98 ? s.r.textMuted : s.t.dim));
+  }
+}
+
+/** §8's 28×16 switch (`input` off, `solid` on, a 12 px knob sliding); win98: a 13 px sunken check box with a black check. */
+export function switchEl(s, id, on, onClick, o = {}) {
+  const disabled = !!o.disabled;
+  let el;
+  if (s.win98) {
+    el = div().id(id).flex_none().size(13).child(wellIn(s, div().size_full().flex().items_center().justify_center()
+      .when(on, (x) => x.child(icon(s, "check", 9, s.t.ring)))));
+  } else {
+    el = div().id(id).relative().flex_none().w(28).h(16).rounded(s.rad(8)).bg(on ? s.t.solid : s.r.inputBorder)
+      .child(div().absolute().top(2).left(on ? 14 : 2).size(12).rounded(s.rad(6)).bg(on ? s.t.solid_foreground : s.t.background).transition("left", { duration: 120 }));
+  }
+  if (disabled) return el.opacity(0.4);
+  return el.cursor_pointer().on_click((e, cx) => { cx.stop_propagation(); onClick?.(e, cx); });
+}
+
+/**
+ * Mixed text that wraps: one element per word (each carrying its following space as a no-break space, as markdown.js
+ * flows), so strong words and links share lines. parts: [{ text, strong?, link?, tone?, mono? }]; onLink(link, e, cx).
+ */
+export function richText(s, id, parts, onLink, o = {}) {
+  let n = 0;
+  return h_flex().min_w(0).flex_wrap().text_size(s.ts(o.size ?? 12)).line_height(o.line ?? "17px").text_color(o.color ?? s.r.textMuted)
+    .when(o.grow !== false, (x) => x.flex_1())
+    .children(parts.flatMap((p) => [...String(p.text).matchAll(/\s*\S+\s*|\s+/g)].map((m) => {
+      const t = m[0], core = t.trim();
+      const text = core ? (/^\s/.test(t) ? "\u00a0" : "") + core + (/\S\s+$/.test(t) ? "\u00a0" : "") : "\u00a0";
+      let w = div().id(`${id}-${n++}`).flex_none().child(text);
+      if (p.strong) w = w.font_medium().text_color(s.r.text);
+      if (p.tone) w = w.text_color(tone(s, p.tone));
+      if (p.mono) w = monoEl(s, w.text_size(s.ts(11)));
+      if (p.link) w = w.text_color(s.t.accent).cursor_pointer().hover((x) => x.underline()).on_click((e, cx) => { cx.stop_propagation(); onLink?.(p.link, e, cx); });
+      return w;
+    })));
+}
+
+/** The points note: hover bg, radius 8, padding 9/11, gap 9: gauge 14 muted, then 12 muted text with "GitHub points" in
+ *  foreground medium and the link in accent (win98: a white well). parts: view.js note parts; onLink(tab, e, cx). */
+export function pointsNote(s, id, parts, onLink) {
+  const body = h_flex().id(id).w_full().px(11).py(9).gap(9).items_start().rounded(s.rad(8)).when(!s.win98, (x) => x.bg(s.t.hover))
+    .child(div().pt(1).flex_none().child(icon(s, "gauge", 14, s.r.textMuted))).child(richText(s, `${id}-t`, parts, onLink));
+  return s.win98 ? wellIn(s, body) : body;
+}

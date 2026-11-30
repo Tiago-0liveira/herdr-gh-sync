@@ -1,5 +1,5 @@
 // The 42 px pane header: title + subtitle and icon buttons, or the issue header.
-import { div, h_flex, icon, iconButton, idText, button } from "./kit.js";
+import { div, h_flex, icon, iconButton, idText, button, repoName } from "./kit.js";
 import { connDot } from "./cycle.js";
 
 const TIPS = { search: "Search ( / )", filter: "Filters ( f )", settings: "Settings ( ⌘, )", back: "Back ( Esc )", openBeside: "Open beside ( ⇧↵ )", more: "More", agents: "My agents" };
@@ -9,10 +9,13 @@ const ICON = { search: "search", filter: "filter", settings: "settings", back: "
 const openOnGitHub = (s, id, onClick) => button(s, id, "Open on GitHub", onClick, { h: 24, icon: "external-link", tooltip: "Open on GitHub ( g )" });
 
 /** The Board tab's row 1 (h48): project, count, [view switch], spacer, cycle summary, My agents, Project on GitHub, gear.
- *  hv: boardHeaderView(); o: { switcher?, agentsCount, onAgents, onProject?, onSettings } */
+ *  hv: boardHeaderView() (v4: title may be view.js repoTitle(), count "<Project> · 14 open", cycle the paneState summary,
+ *  github "Project on GitHub" | "Issues on GitHub" from boardTitleView); o: { switcher?, agentsCount, onAgents, onProject?, onSettings } */
 export function boardHeader(s, hv, o) {
   return h_flex().id("bt-head").h(48).flex_none().pl(16).pr(12).gap(10).items_center()
-    .when(Boolean(hv.title), (x) => x.child(div().min_w(0).flex_shrink_1().truncate().text_size(s.ts(15)).font_semibold().line_height("21px").text_color(s.r.text).child(hv.title)))
+    .when(Boolean(hv.title), (x) => x.child(typeof hv.title === "string"
+      ? div().min_w(0).flex_shrink_1().truncate().text_size(s.ts(15)).font_semibold().line_height("21px").text_color(s.r.text).child(hv.title)
+      : repoName(s, hv.title, 15, "semibold").line_height("21px")))
     .when(Boolean(hv.count), (x) => x.child(div().flex_none().text_size(s.ts(12)).text_color(s.r.sec).child(hv.count)))
     .when(Boolean(o.switcher), (x) => x.child(o.switcher))
     .child(div().flex_1())
@@ -20,7 +23,7 @@ export function boardHeader(s, hv, o) {
     .child(h_flex().id("bt-agents").h(28).px(8).gap(4).flex_none().items_center().rounded(s.rad(6)).cursor_pointer().text_size(s.ts(12)).text_color(s.r.textMuted)
       .hover((x) => x.bg(s.r.rowHover).text_color(s.r.text)).on_click((e, cx) => o.onAgents(e, cx))
       .child(`My agents ${o.agentsCount ?? 0}`).child(icon(s, "chevron-down", 11, s.r.sec)))
-    .when(Boolean(o.onProject), (x) => x.child(button(s, "bt-project", "Project on GitHub", (e, cx) => o.onProject(e, cx), { h: 28, icon: "external-link", tooltip: "Open the Project on github.com" })))
+    .when(Boolean(o.onProject), (x) => x.child(button(s, "bt-project", hv.github ?? "Project on GitHub", (e, cx) => o.onProject(e, cx), { h: 28, icon: "external-link", tooltip: hv.github === "Issues on GitHub" ? "Open your issues on github.com" : "Open the Project on github.com" })))
     .child(iconButton(s, "bt-settings", "settings", (e, cx) => o.onSettings(e, cx), { tooltip: TIPS.settings }));
 }
 
@@ -46,7 +49,7 @@ export function detailHeader(s, d, o) {
     .child(iconButton(s, "dp-close", "x", (e, cx) => o.onClose(e, cx), { tooltip: "Close ( Esc )" }));
 }
 
-/** h: { icons, filterCount, cycle, connection }; o: { title, subtitle, issue?, cycleTip, agentsCount, onIcon(name, e, cx), onCycle } */
+/** h: { icons, filterCount, cycle, connection }; o: { title (a string or view.js repoTitle()), subtitle, issue?, cycleTip, agentsCount, onIcon(name, e, cx), onCycle } */
 export function header(s, h, o) {
   const icons = h.icons;
   let bar = h_flex().id("header").h(42).flex_none().pl(14).pr(8).gap(4).items_center().border_b(1).border_color(s.r.divider);
@@ -56,7 +59,9 @@ export function header(s, h, o) {
       .when(Boolean(o.issue.crumb), (x) => x.child(div().min_w(0).truncate().text_size(s.ts(12)).text_color(s.r.sec).child(o.issue.crumb)))
       .child(div().flex_1());
   } else {
-    bar = bar.child(div().min_w(0).flex_shrink_1().truncate().font_semibold().text_size(s.ts(13)).text_color(s.r.text).child(o.title))
+    // v4: o.title is view.js panelTitle().title: the repo (owner in sec, name 13 semibold) or "Issues".
+    bar = bar.child(o.title && typeof o.title === "object" ? repoName(s, o.title, 13, "semibold")
+      : div().min_w(0).flex_shrink_1().truncate().font_semibold().text_size(s.ts(13)).text_color(s.r.text).child(o.title))
       .when(Boolean(o.subtitle), (x) => x.child(div().flex_none().text_size(s.ts(12)).text_color(s.r.sec).child(o.subtitle)))
       .child(div().flex_1());
     if (h.cycle === "dot") {
