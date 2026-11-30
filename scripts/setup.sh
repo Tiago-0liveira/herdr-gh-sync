@@ -69,6 +69,7 @@ else
 fi
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "add ~/.local/bin to your PATH to use hgs from any folder" ;; esac
 found="$(command -v hgs 2>/dev/null || true)"
+case "$found" in /*) ;; *) found="" ;; esac # an alias or function prints its name, not a path
 if [ -n "$found" ] && [ "$found" != "$link" ]; then warn "another hgs comes first on your PATH: $found"; fi
 
 # 6. Registry ----------------------------------------------------------------------------------
