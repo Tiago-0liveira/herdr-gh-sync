@@ -12,6 +12,7 @@ Source of truth for building the pane mod (`mods/herdr-gh-sync/`). It covers des
   - `#artboard-Settings`: the settings view, filter, cycle and My agents popups, the comment menu, and the issue opened beside
   - v2 artboards (right-hand column of the canvas): `#artboard-V2Topbar` (the Issues button and its states), `#artboard-V2Panel` (the panel at 368 px, graphite and paper), `#artboard-V2BoardTab` (the Board tab at 1500 px with the detail pane, at 900 px, and with an issue open at 900 px), `#artboard-V2Filters` (the three filter menus and the closed filter buttons), `#artboard-V2Labels` (colored labels in graphite, paper and win98), `#artboard-V2Settings` (the new Settings), `#artboard-V2Issue` (GitHub-style properties and GitHub markdown)
   - v3 artboards, read-only hub (the column right of the sync-log one): `#artboard-V3Board` (the Board tab at 1500 px with compact Needs you cards, Done today and Archive; the same board with the side detail pane open on a question; a quiet day in paper; the panel at 368 px in graphite and paper), `#artboard-V3NeedsYou` (the compact card and panel-row variants, win98, every state of the ask block with options and "Dismiss prompt & send", the empty states, the drag out, the pulse and the keys), `#artboard-V3Issue` (the read-only issue at 368 px in graphite and paper, and at 960 px), `#artboard-V3Table` (the Table with Needs you rows and the sub-issue tree, with and without the detail pane), `#artboard-V3Sync` (the Issues button count, the fetch strip and banners, the Settings Fetch card)
+  - v4 artboards, per-repo hubs and GitHub usage (the column right of the v3 one): `#artboard-V4ChooseRepos` (the first-run dialog in graphite, paper and win98, and its row states), `#artboard-V4NewRepo` (the prompt in the pane, the toast, and the Off and Never states), `#artboard-V4Usage` (Settings › GitHub usage: the hour bar, the pace bar, today, the repo rows, "Sleep after", and the too-fast, paused and no-reading variants), `#artboard-V4HubStates` (every hub state in the panel in graphite and paper, the Board tab header, the Issues button), `#artboard-V4ProjectPicker` (the picker in the panel and the Board tab, a repo with no Project, and changing it in Settings)
 - The mocks render the real hex values from `herdr-themes.json` under the same token names. The win98 mocks use Pixelify Sans in place of Pixelated MS Sans Serif, which the layout supplies at run time.
 - New icons: `docs/pane-icons/*.svg`, in the same Lucide style as Herdr's shipped icons.
 
@@ -31,6 +32,7 @@ Changes after the author used the built pane. Each section below is edited in pl
 10. **Board tab Table view** (§6a, v2.1): a GitHub-Projects-style table, the Board tab's default view, with a Table | Board switch. The design and source of truth are in §6a and on `#artboard-V2Table` / `#artboard-V2TableStates`. The width rules use the table's own width (940 / 800 / 680), Worker is a chip in the title cell, sync glyphs show only when not Synced, closed rows are muted, the blocked dot comes from GitHub, and there are no extra columns by default (an optional `+` column picker).
 11. **v2.6 (23 Nov): local changes, PR state, open in browser, agents in an issue** (§6a, §6d, §8, §10, §11, §14): a Local column (uncommitted files, +/− lines, ↑ ahead ↓ behind the base, from git on this Mac, with a 5-minute fetch of the base branch), a Linked PRs cell with draft, review on the newest commit and checks, open-in-browser buttons on the hovered and selected row, and the agents running in each issue with an "Agents on #n" popup that jumps to a terminal. Panel rows and board cards get a collapsed agent stack in the Worker chip's place. Spec `docs/superpowers/specs/2026-11-23-table-local-pr-agents-design.md`; plan `docs/superpowers/plans/2026-11-23-table-local-pr-agents.md`; design `#artboard-V2TableDev`.
 12. **v3 (27 Nov): read-only hub** ("Read-only hub (v3, 27 Nov)", at the end of this file): the hub never writes to GitHub, so every editor, picker, sync state and the New issue dialog go. A local **Needs you** column comes first, Done shows today only, and an **Archive** column holds the rest. Local notes join the timeline. That section lists every older section and artboard it makes obsolete, and wins where they disagree. Spec `docs/superpowers/specs/2026-11-27-read-only-hub-design.md`; design `#artboard-V3Board`, `#artboard-V3NeedsYou`, `#artboard-V3Issue`, `#artboard-V3Table`, `#artboard-V3Sync`.
+13. **v4 (30 Nov): per-repo hubs and GitHub usage** ("Per-repo hubs and GitHub usage (v4, 30 Nov)", near the end of this file): one hub per GitHub repo, turned on per repo from the open Spaces, with the pane following the shown Space. A first-run dialog to choose repos, a prompt in the pane for a new repo, hub states (Starting, Live, Asleep, Paused, Stopped, Error, Off), a Project picker for repos with several Projects, and Settings › GitHub usage with the hour bar, the pace bar and points per repo. Design `#artboard-V4ChooseRepos`, `#artboard-V4NewRepo`, `#artboard-V4Usage`, `#artboard-V4HubStates`, `#artboard-V4ProjectPicker`.
 
 ## 1. Principles
 
@@ -940,6 +942,308 @@ Decided by the author on 27 Nov: Needs you is first and folds when empty; a repl
 5. **A selected Needs you card rests its pulse** and takes the accent border, so the selection and the detail pane read as one thing. The designer's call.
 6. **Options at a permission prompt keep their words** and get one "Dismiss prompt & send:" label before the row, instead of a longer label on every button.
 
+## Per-repo hubs and GitHub usage (v4, 30 Nov)
+
+One hub per GitHub repo, turned on per repo from the Herdr Spaces that are open. The pane follows the shown Space: its header names that Space's repo, and a Board tab belongs to its Space's repo. GitHub points are shown per repo and for the whole account, and a repo nobody uses goes to sleep. Design: canvas artboards `#artboard-V4ChooseRepos`, `#artboard-V4NewRepo`, `#artboard-V4Usage`, `#artboard-V4HubStates`, `#artboard-V4ProjectPicker` (graphite and paper; win98 for the dialog). There is no spec yet: this section is the design the spec starts from. Where it and an older section disagree, this one wins; "Now obsolete" at the end lists what goes.
+
+### Words and tokens
+
+| Element | Spec |
+|---|---|
+| Repo name | `owner/name`: the owner and the slash in sec regular, the name in the row's own weight. One `truncate()` on the whole. |
+| Space chip | h16, px5, radius 4, 11, `hover` bg, `muted` text: a Space's name. Several chips on one repo mean those Spaces share its hub. win98: a square white well with a 1 px `border`. |
+| State mark (in a 12 px box) | Live: 6 px `ansi2` dot. Asleep: `moon` 12, `muted`. Starting and Waking: the spinner 11, `muted`. Stopped: a 7 px square, 1.5 px `dim` outline, radius 2. Off: an 8 px ring, 1.5 px `dim`. Error: §3's "!" pill. |
+| Words | "Asleep" for hibernating, with "wakes when you use Herdr"; "Waking now" as it wakes. "Turn on" and "off" for a repo. "hgs sync" for the feature. "points" for GitHub's rate-limit points. "fetch" for a cycle, as in v3. |
+| Points note | `hover` bg, radius 8, padding 9/11, gap 9: `gauge` 14 `muted`, then text 12, line `"17px"`, `muted`, with "GitHub points" in `foreground` medium and the link in `accent`. The same block in the dialog and in the prompt. |
+| Usage colours | Hubs: `accent`. Everything else: `muted` at 55 %. Left: the `input` track. Pause line: `working`. Keep marker: `foreground`. Past the marker: `working`. |
+| Switch | §8's 28×16 switch. win98: a 13 px sunken check box with a black check. |
+
+New icons in `docs/pane-icons/`: `moon` (asleep), `gauge` (points and pace), `power` (off). Already there: `key`, `unplug`, `circle-slash`, `pause-circle`, `board`, `issues`; `server` and the spinner come from `workspace-chrome`.
+
+### Repos, Spaces and states
+
+- **A Space's repo** is the GitHub `owner/name` of its folder's `origin` remote (`repoFromRemote`, which `startCandidates` already feeds). Spaces with the same repo share one hub, one store and one board. A folder with no GitHub remote is "not a GitHub repo". A Space whose `machine` isn't null is "on another machine".
+- **A repo's answer** is one of: none yet (new), on, off, never. It is saved with the repo in the registry and holds for every Space of that repo.
+
+| State | What the hub does | Where it rests |
+|---|---|---|
+| Off | No process. Its store is kept if it has one. | Pane, Settings |
+| Starting | The process is up. First time: nothing to show until the first fetch. Otherwise the stored board is served while the first fetch runs. | Passes in seconds |
+| Live | Fetches every 5 minutes (v3). | Pane, Settings |
+| Asleep | The process runs and answers the pane and `hgs`, and makes no GitHub call. Needs you, notes and agent progress still work. | Pane, Settings |
+| Waking | Something happened in the repo (below): it fetches at once, then every 5 minutes again. | Passes in seconds |
+| Paused | v3's pause: the account has under 500 points left this hour. | Pane, Settings |
+| Stopped | No Space has the repo open: no process, the store kept. | Settings only |
+| Error | It can't read: no access, no `project` scope, `gh` not logged in, or the process didn't start. | Pane, Settings |
+
+**What the pane does on its own:**
+- On load, and whenever `spaces()` changes, it reads each Space's repo. For every repo that is on and has a Space open, it checks the registry and asks `hgs` to start the hub when it isn't running. When the last Space of a repo closes, `hgs` stops its hub; nothing is erased.
+- The shown copy talks to the shown Space's hub (the registry gives its port and token). When the shown Space changes, the panel drops the old repo's list and shows the new one, from its stored board at once when that hub runs.
+- **Stopped never rests in the pane.** The pane always belongs to an open Space, so a stopped repo is started the moment its Space shows: the strip says "Starting · showing Fri 18:02" over the stored board.
+
+**What keeps a hub awake** (decided 30 Nov): **changes, not state.** A Space that just sits on screen, or a terminal that just has focus, keeps nothing awake. These count, for repo X:
+- the shown Space changed to one of X's Spaces;
+- focus moved to a pane or a terminal in one of X's Spaces (this stands in for typing there: Herdr gives mods no keystroke feed);
+- X's pane was used: a click, a key or a scroll in its panel, Board tab or Settings;
+- an agent is working in one of X's Spaces (`agents()` reports it as working);
+- any `hgs` command for X, from you or from an agent (`hgs ask`, `hgs start`, a progress step).
+
+**Nothing is sent per click or key**, so it costs next to nothing:
+- On its existing 60 s timer the pane reads `focused()`, `spaces()` and `agents()` and compares them with what it saw at the last check. The pane's own handlers set one "used" flag, which the check reads and clears. For each repo where something counted, it sends that repo's hub one small "still here", at most once every 5 minutes per repo.
+- The check also runs at once when the shown Space changes, when the pane loads (opening Herdr is using it), and when the pane is used while its hub is asleep, so a repo wakes the moment you come back to it.
+- `hgs` commands touch the hub on their own.
+- The pane's other reads (the event stream, Settings reading every hub's numbers) are status reads and never wake a hub, or Settings would wake them all.
+
+**When a hub sleeps:**
+- **Herdr open**: after "Sleep after" (30 minutes by default) with no "still here" and no `hgs` command. A Herdr left untouched overnight lets its repos sleep, the shown one included.
+- **Herdr closed**: hubs keep running, because agents can still be working and calling `hgs`. A hub then sleeps after 10 minutes without an `hgs` command; this is fixed, not a setting. Any `hgs` command wakes it, and opening Herdr wakes the shown Space's repo.
+- The process itself still stops only when no Space has the repo open, and nothing is erased.
+- **Asleep rests in the pane**: the shown Space's repo can sleep too. Its strip then says "Asleep since 03:10 · wakes when you use Herdr", and the first thing that counts turns it to "Waking now".
+
+### First run: Choose repos
+
+`#artboard-V4ChooseRepos`. A modal dialog: `openOverlay({ mod, props: { dialog: "repos" }, kind: "dialog", modal: true, width: 600 })`.
+
+- **When**: once, the first time the mod loads and finds no registry, if at least one open Space is a GitHub repo on this Mac. With none, nothing opens; the first GitHub Space later gets the New repo prompt.
+- **Frame**: §5's dialog: header 48 ("Choose repos to sync" 15 semibold, line `"21px"`, then "from your open Spaces" 12 sec), body padding 16/18 with gap 12, footer 56. The height follows the content up to 720; the repo list scrolls after 5 rows.
+- **Lead**: 12.5, line `"18px"`, `muted`: what hgs sync shows, how many repos it found in how many Spaces with "switch on the ones you want", and "Spaces in the same repo share one board."
+- **Repo list**: one box, 1 px `border`, radius 8, on `background`; rows split by 1 px `border` lines. A row is padding 9/12, gap 12, 61 px with two lines:
+  - the **switch**;
+  - line 1 (h20): the repo name 13 medium, then one Space chip per Space in that repo;
+  - line 2 (min_h 20, 12 `muted`, `board` 12): the Project. **One linked**: "Status columns from **`<name>`**" (the name in `foreground` medium) and its number in mono 11 sec. **Two to four**: "2 Projects:" and one button per Project (h20, px7, radius 5, 1 px `input`, 11.5 medium, its number 1–4 in mono 11 sec; picked: `solid` bg with `check` 10), then "or pick later in the pane". **Five or more**: "5 Projects: pick in the pane". **None**: "No Project: the board shows Open, Done and Archive";
+  - the **estimate**, a right-aligned column w88: "≈ 60–120" in mono 12 over "points an hour" 10.5 sec; a repo that was synced before shows its measured number over "measured, an hour"; a row that is off shows the figure in `muted` over "if turned on" (its name stays `foreground`: off is a choice, not a disabled row).
+- **Looking up**: the dialog opens at once with the repos found from the git remotes (local, free). It then asks GitHub once per repo whether the login can read it and which Projects are linked, about 1 point per repo. Until a row answers: its switch is disabled, line 2 is the spinner 11 + "Asking GitHub about this repo…", the estimate is "…". When it is done, the footer hint says what it cost ("The lookup used 5 points.").
+- **Defaults** (decided 30 Nov): every repo starts **off**. The lookup still runs first, so each row shows its Project and its cost before anything is switched on, and nothing is spent on syncing until a switch is flipped.
+- **A repo the login can't read** stays in the list: switch disabled at 40 %, line 2 in `blocked` with `key` 12: "@`<login>` can't read this repo on GitHub. Ask its owner for access."; the estimate is "–".
+- **Spaces that can't sync**: a kicker (11.5 medium sec), then one line each (min_h 22, 12 `muted`): the Space chip + "isn't a GitHub repo: `<folder>` has no GitHub remote", or "runs on another machine (`<machine>`), so this Mac can't read its folder".
+- **Points note** (the block above): "Each repo that is on reads your assigned issues from GitHub every 5 minutes. That spends GitHub points: about 60–120 an hour per repo, out of the 5,000 an hour your account gets. A repo nobody uses for 30 minutes goes to sleep and spends nothing. See what is used in Settings › GitHub usage". The link closes the dialog as "Not now" would and opens Settings on the GitHub usage tab.
+- **Total**: one line (12 `muted`; the figure in mono 15 semibold `foreground`): "No repos on · 0 points an hour" with "0 % of your 5,000 an hour" at the right as it opens; after two switches, "2 repos on · ≈ 180–240 points an hour" and "4–5 % of your 5,000 an hour". Under it a bar h6, radius 3, on the `input` track, drawn against 5,000: the low end in `accent`, the rest up to the high end in `alpha(accent, 45%)`. It starts empty and follows the switches.
+- **Estimate**: 12 fetches an hour at 5–10 points (10 measured on the sandbox; v3's "1 to 3 points" was too low). A repo with history shows its own average × 12.
+- **Footer**: a two-line hint (11.5 sec, line `"15px"`): "Change this any time in Settings." and "The lookup used 5 points."; then the buttons. **With no repo on**: one button, "Skip for now" (secondary, h32), which ↵ and Esc also press. **With one or more on**: "Not now" (plain, h32) and "Turn on 2 repos" (primary, h32; "Turn on 1 repo"), with ↵ on the primary and Esc on "Not now". The button is secondary while it skips and solid once there is something to turn on, so the change itself says a choice was made.
+- **The login lacks the `project` scope**: a `blocked` banner above the list (§3 banner): "Your GitHub login is missing the project scope" / "hgs sync needs it to read each issue's Status. Repos you turn on wait in Error until it is added." + "Add the scope" (secondary h24, `square-terminal` 12), which runs `run("terminal.open", { argv: ["gh", "auth", "refresh", "-s", "project"], place: "down" })`. The list re-reads when the terminal ends.
+
+**Actions:**
+- **Turn on n repos**: saves "on" for the repos switched on and "off" for the others, saves any Project picked in a row, starts a hub per repo switched on, closes. Each Space's pane goes to Starting.
+- **Skip for now**, and **Not now** (also Esc): saves "off" for every listed repo and closes. Each Space's pane shows Off with its own "Turn on". The dialog doesn't come back; Settings › GitHub usage has the same switches.
+- A switch only changes the row and the total. A Project button picks that Project for the row; a second click unpicks it.
+
+### New repo in a Space
+
+`#artboard-V4NewRepo`. A Space opens in a repo that has no answer yet. **The pane asks in place, and a toast points to it. It is not a modal**, for three reasons:
+- A new Space is the start of other work. A dialog would take the keyboard just as you start typing in the new terminal: the next ↵ could turn syncing on by accident, or the dialog would eat the keys.
+- Waiting costs nothing: off spends no points, and the pane of a repo that isn't synced has nothing else to show, so the question fills it and stays until it is answered.
+- `notify()` has one click action and no buttons, so the toast can't carry the three answers; it carries the way to them.
+
+**The prompt** is the pane's body (the §8 empty-state block, 28 px side padding, gap 10), under a header that reads "`<owner/name>` · not synced" with the gear and no Board button:
+- `issues` 22 `dim`; "Turn on hgs sync for `<owner/name>`?" 13 semibold; "This Space is in a repo that isn't synced yet. Turn it on to see the issues assigned to you, here and in a Board tab." 12, line `"17px"`, `muted`.
+- A facts box (1 px `border`, radius 8, padding 4/10; rows min_h 26 with a w56 `muted` 12 label and a 12.5 value): **Spaces** (chips) and **Project** ("`<name>`", "2 linked, you pick after the first fetch", or "none: Open, Done and Archive"). While GitHub is being asked, the Project row is the spinner + "asking GitHub…".
+- The points note, shortened: "Syncing reads GitHub every 5 minutes and spends GitHub points: about 60–120 an hour, of the 5,000 an hour your account gets. See usage in Settings".
+- Buttons: "Turn on" (primary h32, with a ↵ hint) and "Not now" (secondary h32) in a row with gap 8; under them "Never for this repo" (plain h24).
+
+**The toast**, only when the Issues panel is hidden as the Space opens, once per repo per Herdr session: `notify({ title: "<owner/name> isn't synced", body: "Click to choose. hgs sync reads GitHub every 5 minutes and spends GitHub points.", level: "info", action: { name: "herdr-gh-sync.open", args: { prompt: repo } } })`. A click shows the Issues panel (`layout.select` + `layout.show`) on the prompt. The Issues button carries a 6 px `accent` dot until the repo has an answer.
+
+**Actions:**
+- **Turn on** (↵ while the pane has focus): saves "on", starts the hub; the pane goes to Starting.
+- **Not now** (Esc while the pane has focus): saves "off". The pane shows Off; no toast again this session. The next new Space in this repo asks again.
+- **Never for this repo**: saves "never". The pane shows the Never state; nothing asks again. The switch in Settings › GitHub usage undoes it.
+- The pane never takes focus on its own, so no key reaches the prompt by accident.
+
+**Off** (after "Not now", or turned off in Settings): header "`<owner/name>` · off"; `power` 22 `dim`; "hgs sync is off for this repo"; "Turn it on to see the issues assigned to you. It reads GitHub every 5 minutes: about 60–120 points an hour, of your 5,000."; one secondary h32 "Turn on". **Never**: the same head; "You chose never to be asked about `<owner/name>`. It can be turned on in Settings › GitHub usage."; one plain "Open Settings".
+
+### Hub states in the pane
+
+`#artboard-V4HubStates`. The header names the repo; the 28 px strip says what its hub is doing; banners are for trouble only.
+
+- **Panel header**: the repo name as the title (the name 13 semibold, the owner in sec), then "· 14 open". While not synced the subtitle is "· not synced", "· off" or "· error" and the Board button is hidden. In a Space with no repo the title is "Issues".
+- **Board tab header**, row 1: the repo name 15 semibold (owner in sec), then "`<Project name>` · 14 open" 12 sec ("No Project · 9 open"; "no Project yet · 9 open" while the picker waits), the Table | Board switch, the summary, and "Project on GitHub" ("Issues on GitHub" with no Project).
+
+| State | Strip in the panel (11 px) | Board tab summary (11.5 px) | Body |
+|---|---|---|---|
+| Starting, nothing stored | spinner + "Starting · first fetch from GitHub…" | none: the tab can't exist yet | §13's skeleton rows |
+| Starting, stored board (Stopped, reopened) | spinner + "Starting · showing Fri 18:02" | the same | the stored board |
+| Live | v3: `ansi2` dot + "Fetched 15:32 · next 1m" | v3 | the board |
+| Asleep | `moon` 11 `muted` + "Asleep since 15:14" in `muted` + "· wakes when you use Herdr" | "Asleep since 15:14 · showing 15:12 · wakes when you use Herdr"; under 1100: "Asleep since 15:14" | the board as it was at the last fetch, not dimmed |
+| Waking | spinner + "Waking now · fetching… · last 15:12" | the same | the board |
+| Paused | `working` dot + "Paused until 16:00" in `working` + "· showing 15:42" | the same | the paused banner, then the board |
+| Error, stored board | `blocked` dot + "Can't fetch since 15:17" in `blocked` + "· showing 15:12" | the same | the error banner, then the board |
+| Error, nothing stored | none | none | the centered error state |
+| Off, new, not a repo, another machine | none | "off" as the subtitle, and the centered state, when a repo is turned off while its tab is open | the centered state |
+
+- **Asleep is quiet**: no colour, no banner, no dimming. It rests for as long as nothing happens in the repo: after a night untouched the strip reads "Asleep since 03:10 · wakes when you use Herdr". To fit 368 px the panel's strip leaves the last fetch to its tooltip ("last fetch 03:08"); the Board tab shows it as "showing 03:08". The first thing that counts turns the strip to "Waking now".
+- **Paused banner** (v3's, with numbers): "GitHub points are low: hubs paused until 16:00" / "@`<login>` has 480 of 5,000 left this hour. The board shows what it had at 15:42. Needs you and local notes still work." + the link "GitHub usage", which opens that Settings tab.
+- **Errors.** With a stored board: a `blocked` banner (§3) over it with one button. With nothing stored: the centered state (icon 22 in `blocked`, heading, text, buttons h32). The pane tries again every 30 s on a data timer, and at once on "Try again".
+
+| Cause | Icon | Heading | Text | Buttons |
+|---|---|---|---|---|
+| The login can't read the repo | `key` | "Can't read `<owner/name>`" | "GitHub says @`<login>` has no access to this repo. Ask its owner for access, or check which account gh uses." | Try again · `gh auth status` (plain, opens a terminal) |
+| No `project` scope | `key` | "The GitHub login lacks the project scope" | "The hub needs it to read each issue's Status. The board shows the copy from 15:12 until it is added." | Add the scope (terminal: `gh auth refresh -s project`) |
+| `gh` isn't logged in | `key` | "Not logged in to GitHub" | "The hub reads GitHub with your gh login." | `gh auth login` (terminal) |
+| The process didn't start | `unplug` | "The hub for this repo didn't start" | hgs's own message, e.g. "port 7423 is already in use", then "Nothing was erased." | Try again · See the log |
+| The process died (v3's "Can't reach the hub") | `unplug` | v3's banner | v3's text | none: the pane asks `hgs` to start it again after 3 failed reconnects |
+
+- **Not a GitHub repo**: title "Issues"; `circle-slash` 22 `dim`; "This Space isn't a GitHub repo"; "hgs sync follows the Space's folder, and `<folder>` has no GitHub remote. There are no issues to show here." No button.
+- **Another machine**: title "Issues"; `server` 22 `dim`; "This Space runs on `<machine>`"; "hgs sync reads Spaces on this Mac only. Open the repo in a Space here to see its issues." No button.
+
+**Issues button** (§2). It follows the shown Space. A count always wins over a mark; marks sit where the dots did.
+
+| State of the shown Space's repo | After the label | Tooltip |
+|---|---|---|
+| Live | the Needs you count, or nothing (v3) | v3 |
+| Starting, Waking | the spinner 11 `muted` | "Issues · starting `<repo>`" / "Issues · `<repo>` is waking now" |
+| Asleep | `moon` 11 `dim` | "Issues · `<repo>` is asleep since 15:14 · wakes when you use Herdr" |
+| Paused | 6 px `working` dot (v3) | "Issues · hubs paused until 16:00 · 480 points left this hour" |
+| Error | 6 px `blocked` dot | "Issues · can't read `<repo>` as @`<login>`" (the error's heading) |
+| New, no answer yet | 6 px `accent` dot | "Issues · `<repo>` isn't synced yet · click to choose" |
+| Off, Never | nothing; the icon and label in `dim` | "Issues · hgs sync is off for `<repo>`" |
+| Not a GitHub repo, another machine | nothing; the icon and label in `dim` | "Issues · this Space isn't a GitHub repo" / "Issues · this Space runs on `<machine>`" |
+| Needs you in another repo | "+1" (10.5 semibold `blocked`, no fill), after the count when there is one | "Issues · nothing waiting here · 1 question in `<repo>` (Space `<name>`)" |
+
+**Needs you in another repo.** The count stays the shown repo's, so it matches the panel. A question from another repo's agent also posts a toast: `notify({ title: "<session> asks in <owner/name>", body: <first line>, level: "warning", action: { name: "herdr-gh-sync.open", args: { repo, issue } } })`, which switches to a Space of that repo and opens the issue. For this the Issues button listens to every running hub, not only the shown one.
+
+### Settings: tabs, and GitHub usage
+
+`#artboard-V4Usage`. Settings gets a segmented row under its header (padding 10 12 0; three equal segments h26, 12, 1 px `input`, radius 6; the selected one `hover` bg + `foreground` medium): **GitHub usage**, **This repo**, **This pane**. It opens on the tab used last, on GitHub usage the first time, and every "See usage in Settings" link opens GitHub usage. Cards keep v2's shape (padding 12/14, radius 10, 1 px `border`, gap 10).
+
+**1. GitHub points this hour** (the whole account):
+- Kicker "GitHub points this hour" with "@`<login>`" (11 sec) at the right.
+- The figure: points left, mono 26 semibold, line `"30px"`; beside it two lines (12, line `"16px"`, `muted`): "left of 5,000" and "resets 16:00, in 24 min".
+- **The hour bar**: h8, radius 4, `input` track, 0 to 5,000. First the hubs' points this hour in `accent`, then everything else in `muted` at 55 %; the track is what is left. A 1×14 `working` tick at 90 %, where hubs pause.
+- Legend (11 `muted`, an 8 px swatch of radius 2, the value in mono 11 medium `foreground`, gap 10): "Hubs 144 · Everything else 1,528 · Left 3,328".
+- A 1 px `border` rule, then **the pace**: "Pace" 12 medium, and at the right the pace now in mono 13 medium + "points an hour now" (12 `muted`).
+- **The pace bar**: the same bar and scale, read as points an hour: the hubs' pace in `accent`, then everything else's. A 2×16 `foreground` marker at the pace you can keep. Under the bar (h16, 11 `muted`, the number in mono medium `foreground`): "keep under 5,000 an hour", right-aligned when the marker is at the end, else starting at the marker.
+- **The sentence** (12, line `"17px"`): quiet case, `check` 12 in `ansi2` + `foreground` text: "At this pace you reach 16:00 with about 2,700 points left."
+- A footnote (11, line `"16px"`, `muted`): "Hubs pause at the tick, when 500 are left, so they never take your last points. Everything else is whatever uses @`<login>`'s GitHub login besides the hubs: agents' gh commands and other tools."
+
+**The numbers:**
+- `limit`, `used`, `remaining` and `resetAt` are the newest `rateLimit` reading of any hub (each fetch takes one). The hour began at `resetAt` minus 60 minutes.
+- **Hubs** = the points of every hub's fetches since the hour began (each hub counts its own). **Everything else** = `used` − hubs, never under 0. **Left** = `remaining`.
+- **Pace now** = the growth of `used` over the last 15 minutes × 4 (with under 15 minutes of readings in this hour: `used` ÷ the hours since it began). The hubs' part is each awake hub's average fetch × 12.
+- **Keep under** = (`remaining` − 500) ÷ the hours to `resetAt`, never above 5,000 (GitHub's own limit an hour) and never under 0.
+- **Landing** = `remaining` − pace × the hours to `resetAt`, rounded to 100.
+- **Too fast** (pace above keep): the part of the fill past the marker is `working`, the pace figure is `working`, and the sentence is `gauge` 12 + `working` text: "Too fast. At this pace hubs pause at 15:46 and your login runs out at 15:56, before the reset at 16:00." (the second half only when it runs out before the reset). The footnote then says the hubs' share: "Hubs are 216 of the 2,900. The rest is other tools on your login."
+- **Paused**: the figure in `working`, a pill "Hubs paused until 16:00" (`working`, v2's pill) in the kicker, no pace rows, and `pause-circle` 12 + "Hubs stopped reading at 15:46 to leave you the last 500 points. They read again at 16:00."
+- **No reading** (every hub asleep or stopped, so nothing has asked GitHub): no figure and no bars. `moon` 12 `muted` + "No fresh reading: every hub is asleep, so nothing has asked GitHub since 14:40. Then it was 3,912 left of 5,000." and "Open a synced repo's pane to wake its hub and read again." Opening Settings is using the pane, which wakes the shown Space's repo, so this shows only from a Space whose repo isn't synced.
+
+**2. Repos** (one row per repo that was ever on, or is in an open Space):
+- Kicker "Repos" with "4 on · 2 awake" (11 sec). A column header (h18, 10.5 sec): "points", then right-aligned cells: **this hour** w56, **today** w44, **a fetch** w44.
+- **A row** is padding 8 0 with a `border_t`, three lines, about 74 px:
+  - line 1 (h20): the state mark, the repo name 13 medium (truncates), the tag "this Space" (the local tag's shape) on the shown Space's repo, a spacer, the switch;
+  - line 2 (min_h 16, indent 20, 11.5 `muted`): the state in words (below);
+  - line 3 (h16, indent 20): a share bar (h4, radius 2, `input` track, `accent` fill = this hour ÷ the largest this hour of any repo), then the three cells in mono 11.5; 0 and "–" in `dim`.
+- A totals row (h28, `border_t`): "All hubs" and the two sums in mono 11.5 semibold.
+- **Order**: the shown Space's repo, then repos that are on by points this hour, then Stopped, then Off.
+
+| State | Line 2 |
+|---|---|
+| Live | When it will sleep, or why it won't yet: "Fetched 15:32 · sleeps at 16:06 if left alone", or "Fetched 15:32 · awake: an agent is working" |
+| Asleep | "Asleep since 15:14 · last fetch 15:12"; after Herdr was closed: "Asleep since 02:10 · slept while Herdr was closed" |
+| Starting / Waking | "Starting · first fetch from GitHub…" / "Waking now · fetching… · last 15:12" |
+| Paused | "Paused until 16:00 · last fetch 15:42" |
+| Stopped | "Stopped · no Space open · last fetch Fri 18:02" |
+| Error | the error's heading in `blocked`; for the `project` scope a second line with "Add the scope" (secondary h24) |
+| Off | "Off · Space `<name>` is open", "Off · last fetch 12 Nov", or "Off · never asks · last fetch 12 Nov" |
+
+- **The switch.** On → off: the hub stops now and its store is kept; the row goes Off and that repo's panes show Off. Off → on: the hub starts (Starting); it also clears "never". A repo with no Space open can be on: it stays Stopped until a Space opens.
+- **Sleep after** (h28): the label, then a segmented control (h22, px6, 11.5): 10 min · 20 min · 30 min · 1 h · Never; 30 min by default; one setting for every repo. Under it two lines (11, line `"16px"`, `muted`): "A repo sleeps (stops reading GitHub) after 30 minutes in which nothing happened in it: you didn't switch to it or use it in Herdr, no agent worked in it and no hgs command ran. A Space just left on screen doesn't count. Using Herdr there wakes it, and it fetches at once." and "While Herdr is closed, hubs keep running for your agents and sleep after 10 minutes without an hgs command." The 10 minutes are fixed: one line, no control of its own.
+- A last line in sec: "Not listed: notes (not a GitHub repo), vps-infra (on vps)."
+
+**3. Hubs today** (hubs only: the part the hubs know exactly):
+- Kicker "Hubs today" with "since 00:00". The figure: the hubs' points since local midnight, mono 26; beside it "points so far" and "about 2,500 by midnight".
+- **The chart**: 24 bars for the 24 hours, gap 3, 44 px = the day's largest hour. Past hours in `muted` at 55 %; an hour with nothing is a 2 px `input` stub; the current hour is `accent`; the hours to come are outlined (1 px `input`, no fill) at the forecast. Under it "00 06 12 18 24" in mono 10.5 sec.
+- **Forecast** = today's points ÷ the hours since midnight × the hours left, added to today's points and rounded to 100.
+- Caption (11, line `"16px"`, `muted`): "By hour. The peak was 13:00 with 318 points, 6 % of that hour's 5,000. Outlined bars are the forecast at today's average, 105 an hour. GitHub has no daily limit: the limit is 5,000 every hour." There is no daily meter anywhere, because there is no daily limit.
+
+**This repo** tab: v2's Hub card for the shown Space's repo (the tile and pill take the state: `ansi2` Live, `muted` Asleep with the `moon`, `working` Paused, `blocked` Error; the address is `127.0.0.1` and the hub's own port; Latency, Connected, Last event), with three rows under the stats (min_h 26, a w56 `muted` 12 label): **Spaces** (chips), **Project** (`board` 12, the name, its number in mono 11 sec, and a plain "Change"), **Issues** ("assigned to @`<login>`"). Then v3's Fetch card (while it wakes: "–:––" in `muted` and "waking now · fetching…"), and the GitHub login (the avatar, the login, "from gh · scopes repo, project"). "Change URL" is gone. **This pane** tab: "Start with agent" and the pane's own options, unchanged.
+
+Nothing in Settings starts a fetch. Reading the numbers is a status read: the tab re-reads every running hub once a minute while it is shown, and wakes none.
+
+### Project picker
+
+`#artboard-V4ProjectPicker`. Which Project gives a board its Status columns.
+
+- **One Project linked**: it is used; nothing is asked.
+- **None**: the board has Needs you, **Open** (every open issue; an 8 px `ansi2` dot; newest first), **Done** (closed today) and **Archive**. Nothing is asked. The Board tab's button is "Issues on GitHub". A Project linked later is found at the next fetch: one is used, two or more show the picker.
+- **Two or more, and no saved choice**: the picker shows right after the first fetch. Until a pick the board works as Open, Done and Archive.
+
+**The picker card**, above the list in the panel (margin 8 8 0, padding 10, radius 8, gap 8, `alpha(accent, 10%)` bg, `alpha(accent, 35%)` border: a question, not a problem):
+- Head: `board` 13 `accent` + "`<owner/name>` has 2 Projects" 12 semibold.
+- Text (12, line `"17px"`, `muted`): "Pick the one whose Status gives this board its columns. You are asked once; change it later in Settings › This repo."
+- One button per Project, most of your issues first (min_h 44, padding 7/10, radius 6, 1 px `input`, `background` bg): its number 1–9 in mono 11 sec; line 1: the name 13 medium, "#4" in mono 11 sec, and at the right "8 of your 9 issues" 11 `muted`; line 2: its Status options, each a 6 px dot in its own colour (§3) + the name, 11 `muted`, wrapping. Under the cursor or the key selection: an `accent` border. While the pick is saved: `solid` bg and the spinner in place of the number.
+- A plain button: "Use no Project: Open, Done and Archive".
+- More than four Projects: the buttons scroll inside the card after four.
+- **Board tab**: the same card as one strip between the header and the columns (margin 0 12 10): the head, the text and "Use no Project" in a w268 block at the left, the Project buttons side by side after it.
+
+**Actions:**
+- **A pick** (click, its digit, or ↑↓ then ↵ with the pane focused) saves the Project with the repo, so every Space of that repo gets it. The card goes, the hub reads Status from that Project at once (one fetch), and the sections become its Status options.
+- **Use no Project** saves "none": the card goes and the board stays Open, Done and Archive.
+- **Change later**: Settings › This repo › Project › "Change" opens a popup, 300 wide (the filter menus' frame): a header h30 "Project for `<owner/name>`" 12 semibold; rows min_h 44 with a 14 px check column, the name 13 medium over "#4 · 8 of your 9 issues" 11.5 `muted`; a separator; "No Project" over "Open, Done and Archive". A pick re-reads Status at once.
+- **The saved Project is unlinked or deleted**: the card comes back once, its first line "The Project this board used is gone".
+- **In the first-run dialog** a repo with two to four Projects shows them as buttons in its row; a pick there is the same saved choice.
+
+### Keys
+
+| Key | Where | Does |
+|---|---|---|
+| ↵ / Esc | the Choose repos dialog | The button at the right ("Skip for now", or "Turn on n repos") / skip |
+| ↑ ↓, Space | the dialog's list | Move the row cursor / flip that row's switch |
+| 1–4 | a dialog row with Project buttons | Pick that Project for the row |
+| ↵ / Esc | the New repo prompt, pane focused | Turn on / Not now |
+| ↵ | the Off state, pane focused | Turn on |
+| 1–9, or ↑ ↓ then ↵ | the Project picker card, pane focused | Pick that Project |
+| ⌘, | anywhere in the pane | Settings, on the tab used last |
+| ← → | Settings, on the tab row | Previous or next tab |
+
+Digits pick a Project only in the list or the Board, and an ask option only in the issue view (v3), so they never collide.
+
+### Motion
+
+- **Asleep doesn't move**: no pulse, no fade. Starting and Waking use §13's spinner; a first Starting uses §13's skeleton rows.
+- **Bars** (hour, pace, share, total): `.transition("width", { duration: 240, easing: "ease-out" })`; the chart's bars `.transition("height", 240)`.
+- **The picker card and the banners** (paused, error, missing scope) come and go with §13's banner height transition (180 ms).
+- **Data timers**: the 60 s tick re-renders "sleeps at", "in 24 min" and the pace, and runs the "still here" check; Settings › GitHub usage re-reads every running hub once a minute while shown; an Error retries every 30 s.
+
+### win98
+
+The dialog is the kit's window with a navy title bar and no subtitle; the repo list and the points note are white `input` wells with the sunken edge; switches are 13 px check boxes; Space chips and the Project buttons are square (chips as white wells with a 1 px `border`, buttons as raised bevels); "Turn on" is the default button with the extra `ring` outline; the high end of the total bar is a 1 px dither of `accent` on white. In the pane: `moon`, the Stopped square and the Off ring are `muted`; error text and marks use `ansi1`; the usage bars are sunken white wells with a navy fill, "everything else" in `border` grey, the tick and the too-fast part in `ansi3`; the picker card is a white well with a 1 px `border`, its head in `accent`.
+
+### What the pane needs from the hub and hgs
+
+- **The registry**, one file the pane reads with `readTextFile` and `hgs` writes: per repo its answer (on, off, never), its port and token, whether its process runs, the saved Project (or none), and `sleepAfterMin` (30 by default) once for all.
+- **`hgs` commands** (names are the plan's to settle): scan a list of folders (repo, whether the login can read it, the linked Projects with number, name and Status options, and the points the lookup cost); set a repo's answer; start and stop a hub; set a repo's Project; set `sleepAfterMin`. `hgs` picks the hub from the git remote of the folder it runs in.
+- **Per hub, `GET /sync` adds**: `state` (starting, live, asleep, waking, paused, error) with its `since`, and for an error its cause (`no_access`, `no_project_scope`, `not_logged_in`) and message; `lastActionAt` and `sleepsAt`; `account`: the newest `rateLimit` reading (`limit`, `used`, `remaining`, `resetAt`, and when it was taken); `points`: this hour, today, by hour today (24 numbers), the average of the last 12 fetches; the linked Projects, each with its Status options and how many held issues are in it.
+- **A "still here" message** from the pane (`POST /activity`, or a line on `/events`), at most once every 5 minutes per repo: the only pane request that keeps a hub awake. Every `hgs` command counts by itself. The hub sleeps after `sleepAfterMin` without either while a pane is connected (Herdr open), and after 10 minutes without an `hgs` command when none is (Herdr closed).
+- **Events**: `hub.state` on every change of state; v3's `needs_you` from every running hub.
+- **The install script** sets up everything once (the tools, the `gh` login with the `project` scope, `hgs` on PATH, the mods and the layout) and no longer writes one repo's hub config: repos are turned on from the pane.
+
+### Now obsolete
+
+**Sections of this file:**
+- §8 "Pane header": the title is the repo, not the Project's short name.
+- §8 "Settings view (v2)": the single scroll (now three tabs), the Hub card's "Change URL", the GitHub budget card with its spark (the hour card replaces it), and the Token card's "hgs login" (each hub's token comes from the registry; the card shows the GitHub login).
+- §8 "Empty and error states": "Not signed in to the hub" and "token refused". A repo is new, off or in Error instead.
+- §13's poll of `config.json` while not signed in: the pane reads the registry.
+- §8's and v3's shared keys by hub URL (`herdr-gh-sync.filters/<hub-url>/<user>`, `archiveFold/<hubUrl>/<me>`): they are keyed by `owner/name`, since a hub's port can change.
+- v3 "Fetch: strip, banners, Settings": the paused banner's "GitHub budget is low; …" text, "Change URL stays", and "Budget card: unchanged".
+- "Later (decided 19 Nov)", first item: it is this section.
+
+**Artboards:** the Budget card and "Change URL" of `#artboard-V2Settings` and `#artboard-V3Sync`; the "no token" and "token refused" states of `#artboard-States`.
+
+### Open questions for the author
+
+Decided before this design: one hub process per repo, with its own port, store and token, listed in a registry; Spaces of one repo share its hub; the pane follows the shown Space; the hub never writes to GitHub; a hub stops only when no Space has its repo open, and nothing is erased; one linked Project is used, several are asked once, none means Open, Done and Archive.
+
+Decided by the author on 30 Nov:
+- **What keeps a hub awake**: changes, not state. Switching to one of the repo's Spaces, moving focus to its terminals (the stand-in for typing), using its pane, an agent working in it, and any `hgs` command. It is checked once a minute against the last check, with one "still here" per repo at most every 5 minutes, never per click or key. A Space that just sits on screen keeps nothing awake, so a Herdr left untouched overnight lets its repos sleep, and Asleep rests in the pane with "wakes when you use Herdr".
+- **When Herdr quits, hubs keep running.** A hub then sleeps after 10 minutes without an `hgs` command. "Sleep after" applies while Herdr is open and defaults to 30 minutes.
+- **Choose repos starts with every repo off.** The lookup still runs first and says what it cost. The one button is "Skip for now" until something is on.
+- **"+1" for questions in other repos** stays, with its toast.
+- **The New repo prompt** stays a card in the pane plus a toast.
+- **Kept as designed**: a missing `project` scope is an Error with a one-button fix; off keeps the data; Spaces on another machine wait for later; one "Sleep after" for every repo; three Settings tabs; no "Change URL"; the pace is the last 15 minutes.
+
+Still open:
+1. **Today's forecast** carries today's average rate to midnight. It could be a range instead: from "everything sleeps now" to "everything stays awake".
+2. **No "delete this repo's data"** exists anywhere; off keeps it.
+
 ## Later (decided 19 Nov)
 
-- **One board per Space, for several projects at once.** Each Space shows the issues of its own project. Because one hub syncs one Project (spec non-goal), this means one hub per project and a Space → hub map in `config.json` (for example by the Space folder's git remote), with the pane switching hubs as the focused Space changes. The v2 Board tab is already one per Space, so it carries over.
+- **Now designed: see "Per-repo hubs and GitHub usage (v4, 30 Nov)".** The note as it was decided on 19 Nov: **One board per Space, for several projects at once.** Each Space shows the issues of its own project. Because one hub syncs one Project (spec non-goal), this means one hub per project and a Space → hub map in `config.json` (for example by the Space folder's git remote), with the pane switching hubs as the focused Space changes. The v2 Board tab is already one per Space, so it carries over.
