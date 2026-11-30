@@ -78,8 +78,8 @@ test("the hgs launch command reads --cwd, the issue and meta.repo, and --json pr
   const f = fake(); const out: string[] = [];
   const ctx = {
     json: true, out: (s: string) => out.push(s),
-    config: { load: () => ({ launch: cfg }), save() {} },
-    client: () => ({ show: async () => issue, meta: async () => ({ repo: "o/sandbox" }) }),
+    config: { load: () => ({ launch: cfg, hubUrl: "http://h", token: "t" }), save() {} }, registry: { load: () => null },
+    makeClient: () => ({ show: async () => issue, meta: async () => ({ repo: "o/sandbox" }) }),
     run: f.run, env: { agent: null, host: null, terminal: null, cwd: "/elsewhere" },
   } as unknown as Ctx;
   expect(await COMMANDS.launch!(ctx, parseArgs(["launch", "24", "--cwd", M, "--json"]))).toBe(0);
@@ -87,6 +87,8 @@ test("the hgs launch command reads --cwd, the issue and meta.repo, and --json pr
 });
 
 const wt = `${M}/worktrees/24-add-slugify-text`;
+/** No registry on this machine: hgs uses config.json's hub. */
+const legacyHub = { registry: { load: () => null }, config: { load: () => ({ hubUrl: "http://h", token: "t" }), save() {} } };
 const rv = (i: any) => review({ issue: i, repo: "o/sandbox", pr: 61, reviewers: DEFAULT_REVIEWERS, prompt: DEFAULT_REVIEW_PROMPT, terminal: "t11", run: fake().run });
 test("review starts one claude -p terminal under the lead that outlives it", async () => {
   const f = fake();
@@ -149,12 +151,12 @@ test("cleanWorktree finds a worktree launched as L-3 after the issue got number 
 test("hgs stop --clean leaves the claim when cleanup fails", async () => {
   const f = fake({ "git -C /r/sandbox worktree list --porcelain": { stdout: `worktree ${wt}\nbranch refs/heads/24-add-slugify-text\n` }, [`git -C ${M} worktree remove`]: { code: 128, stderr: "contains modified" } });
   let stopped = false; const out: string[] = [];
-  const ctx = { json: false, out: (s: string) => out.push(s), client: () => ({ show: async () => issue, stop: async () => { stopped = true; return issue; } }), run: f.run, env: { agent: null, host: null, terminal: null, cwd: M } } as unknown as Ctx;
+  const ctx = { json: false, out: (s: string) => out.push(s), ...legacyHub, makeClient: () => ({ show: async () => issue, stop: async () => { stopped = true; return issue; } }), run: f.run, env: { agent: null, host: null, terminal: null, cwd: M } } as unknown as Ctx;
   expect(await COMMANDS.stop!(ctx, parseArgs(["stop", "24", "--clean"]))).toBe(1);
   expect(stopped).toBe(false);
 });
 const keptList = { "git -C /r/sandbox worktree list --porcelain": { stdout: `worktree ${wt}\nbranch refs/heads/24-add-slugify-text\n` }, [`git -C ${M} branch -d`]: { code: 1, stderr: "not fully merged" } };
-const stopCtx = (json: boolean, out: string[]) => ({ json, out: (s: string) => out.push(s), client: () => ({ show: async () => issue, stop: async () => issue }), run: fake(keptList).run, env: { agent: null, host: null, terminal: null, cwd: M } }) as unknown as Ctx;
+const stopCtx = (json: boolean, out: string[]) => ({ json, out: (s: string) => out.push(s), ...legacyHub, makeClient: () => ({ show: async () => issue, stop: async () => issue }), run: fake(keptList).run, env: { agent: null, host: null, terminal: null, cwd: M } }) as unknown as Ctx;
 test("an unmerged branch is kept: branchDeleted false, and hgs stop --clean names it", async () => {
   expect(await cleanWorktree({ issue, cwd: M, run: fake(keptList).run })).toMatchObject({ removed: wt, branchDeleted: false });
   const out: string[] = [];

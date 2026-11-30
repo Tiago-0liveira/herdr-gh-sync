@@ -35,11 +35,13 @@ function cfgFor(token: string) {
   writeFileSync(p, JSON.stringify({ hubUrl: server.url, token }));
   return p;
 }
+/** Runs outside any git checkout with no registry, so hgs uses config.json (the legacy login), and never the real ~/.config. */
+const isolated = () => ({ HGS_REGISTRY: join(dir, "no-hubs.json"), HGS_HUB_CONFIG: join(dir, "no-hub.json") });
 async function hgs(args: string[], opts: { token?: string; env?: Record<string, string>; config?: string } = {}) {
-  const env: Record<string, string> = { ...(process.env as Record<string, string>), HGS_CONFIG: opts.config ?? cfgFor(opts.token ?? tokens.tiago!), ...opts.env };
+  const env: Record<string, string> = { ...(process.env as Record<string, string>), ...isolated(), HGS_CONFIG: opts.config ?? cfgFor(opts.token ?? tokens.tiago!), ...opts.env };
   delete env.HGS_AGENT; delete env.HC_TERMINAL_ID;
   Object.assign(env, opts.env ?? {});
-  const p = Bun.spawn(["bun", "bin/hgs", ...args], { cwd: ROOT, env, stdout: "pipe", stderr: "pipe" });
+  const p = Bun.spawn(["bun", join(ROOT, "bin/hgs"), ...args], { cwd: dir, env, stdout: "pipe", stderr: "pipe" });
   const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   return { out, err, code };
 }
@@ -181,8 +183,8 @@ test("hgs config set and get", async () => {
 });
 
 test("hgs events prints events as JSON lines", async () => {
-  const env = { ...(process.env as Record<string, string>), HGS_CONFIG: cfgFor(tokens.viewer!) };
-  const p = Bun.spawn(["bun", "bin/hgs", "events"], { cwd: ROOT, env, stdout: "pipe" });
+  const env = { ...(process.env as Record<string, string>), ...isolated(), HGS_CONFIG: cfgFor(tokens.viewer!) };
+  const p = Bun.spawn(["bun", join(ROOT, "bin/hgs"), "events"], { cwd: dir, env, stdout: "pipe" });
   const reader = p.stdout.getReader();
   let buf = "";
   const readLine = async () => {

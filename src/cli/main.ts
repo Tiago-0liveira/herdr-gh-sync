@@ -1,15 +1,34 @@
 // hgs: argument parsing, --json, exit codes. The only CLI code that reads the environment and files.
 // Exit codes: 0 ok, 1 error, 2 usage, 3 stale version (resume: the issue changed between show and clear; prints the current version).
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { configPaths, loadClientConfig, saveClientConfig } from "../shared/config.ts";
+import { loadRegistry, migrateFromHubJson, saveRegistry, type Registry } from "../shared/registry.ts";
 import { HttpError, UsageError } from "../shared/errors.ts";
 import { HubClient } from "./client.ts";
 import { COMMANDS, USAGE, parseArgs, type Ctx } from "./commands.ts";
 
+/** The registry; when there is none and the sandbox-era hub.json exists, migrates it (hub.json and config.json stay). */
+function loadOrMigrate(paths: ReturnType<typeof configPaths>): Registry | null {
+  const reg = loadRegistry(paths.registry);
+  if (reg) return reg;
+  const m = migrateFromHubJson({ hubJsonPath: paths.hub, clientConfigPath: paths.client, home: homedir(), now: new Date() });
+  if (m) saveRegistry(paths.registry, m);
+  return m;
+}
+
+/** Something answers HTTP on the port (any status counts). No x-hgs-client header: a probe isn't activity. */
+async function answers(port: number): Promise<boolean> {
+  try { await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(1500) }); return true; } catch { return false; }
+}
+
+/** The checkout bin/hgs runs from: bin/hgs's real path's parent's parent. */
+const installDir = () => dirname(dirname(realpathSync(process.argv[1] ?? join(import.meta.dir, "../../bin/hgs"))));
+
 async function main(argv: string[]): Promise<number> {
-  const path = configPaths(process.env, homedir()).client;
+  const paths = configPaths(process.env, homedir());
+  const path = paths.client;
   let json = argv.includes("--json");
   try {
     const args = parseArgs(argv);
@@ -21,11 +40,14 @@ async function main(argv: string[]): Promise<number> {
       out: (s) => console.log(s),
       config: { load: () => loadClientConfig(path), save: (p) => { saveClientConfig(path, p); } },
       makeClient: (url, token) => new HubClient(url, token),
-      client: () => {
-        const c = loadClientConfig(path);
-        if (!c.hubUrl || !c.token) throw new Error(`not logged in: run hgs login <url> <token> (config: ${path})`);
-        return new HubClient(c.hubUrl, c.token);
-      },
+      registry: { load: () => loadOrMigrate(paths), save: (r) => saveRegistry(paths.registry, r) },
+      lookupRepos: async (o) => (await import("../sync/lookup.ts")).lookupRepos(o),
+      answers,
+      sleep: (ms) => Bun.sleep(ms),
+      now: () => new Date(),
+      readText: (f) => (existsSync(f) ? readFileSync(f, "utf8") : null),
+      removeFile: (f) => rmSync(f, { force: true }),
+      paths: { home: homedir(), installDir: installDir(), stateDir: join(homedir(), ".local", "state", "herdr-gh-sync") },
       env: { agent: process.env.HGS_AGENT || null, host: hostname() || null, terminal: process.env.HC_TERMINAL_ID || null, cwd: process.cwd() },
       appendLine: async (file, line) => {
         mkdirSync(dirname(file), { recursive: true });
@@ -54,7 +76,8 @@ async function main(argv: string[]): Promise<number> {
       return 1;
     }
     console.error(`hgs: ${(e as Error).message}`);
-    if (json) console.log(JSON.stringify({ error: (e as Error).message }));
+    const cause = (e as Error).cause; // a GitHub failure's cause (no_access, not_logged_in, …) for the pane
+    if (json) console.log(JSON.stringify({ error: (e as Error).message, ...(typeof cause === "string" ? { cause } : {}) }));
     return 1;
   }
 }

@@ -1,0 +1,313 @@
+// hgs and the registry: which hub a command talks to, turning repos on and off, starting and stopping their hubs.
+// Every external command goes through ctx.run, every file through ctx.registry / ctx.readText, so tests fake them.
+import { join } from "node:path";
+import { repoFromRemote } from "../shared/agent-runs.ts";
+import {
+  allocatePort, defaultDbPath, emptyRegistry, findRepo, isRepoName, newToken, SLEEP_PRESETS,
+  type Answer, type ProjectChoice, type Registry, type RepoEntry,
+} from "../shared/registry.ts";
+import { DEFAULT_PORT } from "../shared/config.ts";
+import { UsageError } from "../shared/errors.ts";
+import type { LinkedProject } from "../shared/types.ts";
+import type { Lookup } from "../sync/lookup.ts";
+import type { HubClient } from "./client.ts";
+import type { Runner } from "./launch.ts";
+
+/** What these commands need from the outside world (part of the CLI's Ctx). */
+export interface HubsCtx {
+  json: boolean;
+  out: (s: string) => void;
+  run: Runner;
+  makeClient(hubUrl: string, token: string): HubClient;
+  config: { load(): { hubUrl?: string; token?: string } };
+  /** load() migrates hub.json into a new registry when there is none (main.ts). */
+  registry: { load(): Registry | null; save(reg: Registry): void };
+  lookupRepos(o: { token: string; repos: string[] }): Promise<Lookup>;
+  /** Something answers HTTP on 127.0.0.1:<port>. */
+  answers(port: number): Promise<boolean>;
+  sleep(ms: number): Promise<void>;
+  now(): Date;
+  readText(path: string): string | null;
+  removeFile(path: string): void;
+  env: { cwd: string };
+  paths: { home: string; installDir: string; stateDir: string };
+}
+
+export const HUB_LABEL = "app=herdr-gh-sync-hub";
+const START_WAIT_MS = 30_000, STOP_WAIT_MS = 10_000, POLL_MS = 500;
+
+export const offMessage = (repo: string) => `hgs sync is off for ${repo}: turn it on in the pane or run hgs repo on ${repo}`;
+const hubUrl = (port: number) => `http://127.0.0.1:${port}`;
+const fileStem = (repo: string) => repo.replace("/", "__");
+
+function repoArg(v: string | undefined): string {
+  if (!v || !isRepoName(v)) throw new UsageError(`expected owner/name, got ${v ?? "nothing"}`);
+  return v;
+}
+
+/** The GitHub repo of a folder's `origin` remote (git walks up to the checkout), or null. */
+export async function originRepo(ctx: Pick<HubsCtx, "run">, folder: string): Promise<string | null> {
+  const r = await ctx.run("git", ["-C", folder, "remote", "get-url", "origin"]);
+  return r.code === 0 ? repoFromRemote(r.stdout) : null;
+}
+
+/**
+ * The hub a command talks to: --repo, else the current folder's origin, through the registry; a repo that isn't
+ * on is an error. Not in a GitHub checkout, or no registry on this machine (an agent machine logged in with
+ * `hgs login`): config.json's hubUrl and token.
+ */
+export async function resolveHub(ctx: HubsCtx, repoFlag: string | undefined): Promise<{ url: string; token: string; repo: string | null }> {
+  const repo = repoFlag ? repoArg(repoFlag) : await originRepo(ctx, ctx.env.cwd);
+  const reg = ctx.registry.load();
+  if (repo && (reg || repoFlag)) {
+    const hit = findRepo(reg, repo);
+    if (!hit || hit[1].answer !== "on") throw new Error(offMessage(hit?.[0] ?? repo));
+    return { url: hubUrl(hit[1].port), token: hit[1].token, repo: hit[0] };
+  }
+  const c = ctx.config.load();
+  if (!c.hubUrl || !c.token) throw new Error("not logged in: run hgs repo on <owner/name> or hgs login <url> <token>");
+  return { url: c.hubUrl, token: c.token, repo: null };
+}
+
+async function ghToken(ctx: HubsCtx): Promise<string> {
+  const r = await ctx.run("gh", ["auth", "token"]);
+  return r.code === 0 ? r.stdout.trim() : "";
+}
+
+async function waitFor(ctx: HubsCtx, port: number, up: boolean, ms: number): Promise<boolean> {
+  const end = ctx.now().getTime() + ms;
+  for (;;) {
+    if ((await ctx.answers(port)) === up) return true;
+    if (ctx.now().getTime() >= end) return false;
+    await ctx.sleep(POLL_MS);
+  }
+}
+
+function mustFind(reg: Registry | null, repo: string): [string, RepoEntry] {
+  const hit = findRepo(reg, repo);
+  if (!hit) throw new Error(`${repo} isn't in the registry yet: run hgs repo on ${repo}`);
+  return hit;
+}
+
+// ------------------------------------------------------------------------------------------------ hub start / stop
+
+export interface StartResult { repo: string; port: number; url: string; started: boolean; terminal?: string }
+
+/** Idempotent: nothing when the port answers. Refuses a repo that isn't on. */
+export async function hubStart(ctx: HubsCtx, repoName: string): Promise<StartResult> {
+  const hit = findRepo(ctx.registry.load(), repoName);
+  if (!hit || hit[1].answer !== "on") throw new Error(offMessage(hit?.[0] ?? repoName));
+  const [repo, e] = hit;
+  const base = { repo, port: e.port, url: hubUrl(e.port) };
+  if (await ctx.answers(e.port)) return { ...base, started: false };
+  const { installDir, stateDir } = ctx.paths;
+  let terminal: string | undefined, where: string;
+  if ((await ctx.run("hc", ["ls", "--json"])).code === 0) {
+    const r = await ctx.run("hc", ["run", "--bg", "--no-parent", "--cwd", installDir, "--label", HUB_LABEL, "--label", `repo=${repo}`, "--", "scripts/run-hub.sh", "serve", "--repo", repo]);
+    if (r.code !== 0) throw new Error(`hc run failed: ${r.stderr.trim() || `exit ${r.code}`}`);
+    terminal = terminalOf(r.stdout);
+    where = terminal ? `Herdr terminal ${terminal} (hc read ${terminal} shows its log)` : "a Herdr terminal";
+  } else {
+    const pid = join(stateDir, `${fileStem(repo)}.pid`), log = join(stateDir, `${fileStem(repo)}.log`);
+    const r = await ctx.run("sh", ["-c", 'mkdir -p "$1" && nohup "$2/scripts/run-hub.sh" serve --repo "$3" >>"$4" 2>&1 </dev/null & echo $! >"$5"', "sh", stateDir, installDir, repo, log, pid]);
+    if (r.code !== 0) throw new Error(`couldn't start the hub: ${r.stderr.trim() || `exit ${r.code}`}`);
+    where = `log ${log}`;
+  }
+  if (!(await waitFor(ctx, e.port, true, START_WAIT_MS))) throw new Error(`the hub for ${repo} didn't answer on port ${e.port} within 30 s · ${where}`);
+  return { ...base, started: true, ...(terminal ? { terminal } : {}) };
+}
+
+/** `hc run --bg` prints the new terminal: its address as text, or JSON carrying it. */
+function terminalOf(stdout: string): string | undefined {
+  const t = stdout.trim();
+  if (!t) return undefined;
+  try {
+    const j = JSON.parse(t);
+    const v = j?.address ?? j?.id ?? j?.terminal;
+    return typeof v === "string" ? v : undefined;
+  } catch { return t.split("\n")[0]!.trim(); }
+}
+
+interface HcTerminal { address: string; labels?: Record<string, string> }
+
+function parseTerminals(stdout: string): HcTerminal[] {
+  try {
+    const d = JSON.parse(stdout);
+    const list: unknown[] = Array.isArray(d) ? d : Array.isArray(d?.terminals) ? d.terminals : [];
+    return list.filter((t): t is HcTerminal => typeof (t as HcTerminal)?.address === "string");
+  } catch { return []; }
+}
+
+/** Kills the repo's hub terminal(s) and nohup pid; waits ≤ 10 s for the port to go quiet. The sandbox-era hub (port 7417) had no repo label and a hub.pid. */
+export async function hubStop(ctx: HubsCtx, repoName: string): Promise<{ repo: string; stopped: boolean }> {
+  const [repo, e] = mustFind(ctx.registry.load(), repoName);
+  const legacy = e.port === DEFAULT_PORT;
+  let stopped = false;
+  const ls = await ctx.run("hc", ["ls", "--json", "--label", HUB_LABEL, "--label", `repo=${repo}`]);
+  if (ls.code === 0) {
+    for (const t of parseTerminals(ls.stdout)) {
+      let labels = t.labels;
+      if (!labels) {
+        const g = await ctx.run("hc", ["get", t.address]);
+        try { labels = (JSON.parse(g.stdout) as { labels?: Record<string, string> }).labels; } catch { labels = undefined; }
+      }
+      const mine = labels?.repo ? labels.repo.toLowerCase() === repo.toLowerCase() : legacy && labels?.app === HUB_LABEL.slice(4);
+      if (mine && (await ctx.run("hc", ["kill", t.address])).code === 0) stopped = true;
+    }
+  }
+  const pidFiles = [join(ctx.paths.stateDir, `${fileStem(repo)}.pid`), ...(legacy ? [join(ctx.paths.stateDir, "hub.pid")] : [])];
+  for (const f of pidFiles) {
+    const pid = ctx.readText(f)?.trim();
+    if (!pid) continue;
+    if (/^\d+$/.test(pid) && (await ctx.run("kill", [pid])).code === 0) stopped = true;
+    ctx.removeFile(f);
+  }
+  if (stopped) await waitFor(ctx, e.port, false, STOP_WAIT_MS);
+  return { repo, stopped };
+}
+
+// ------------------------------------------------------------------------------------------------ repo answers
+
+function now(ctx: HubsCtx) { return ctx.now().toISOString(); }
+
+/** The registry entry for `repo` with `answer`, created (port, store, token) when new. */
+async function answer(ctx: HubsCtx, name: string, a: Answer): Promise<{ reg: Registry; key: string; entry: RepoEntry; created: boolean }> {
+  const reg = ctx.registry.load() ?? emptyRegistry();
+  const hit = findRepo(reg, name);
+  if (hit) {
+    const entry = { ...hit[1], answer: a, answeredAt: now(ctx) };
+    return { reg, key: hit[0], entry, created: false };
+  }
+  const entry: RepoEntry = {
+    answer: a, repoId: null, port: await allocatePort(reg, ctx.answers), dbPath: defaultDbPath(ctx.paths.home, name),
+    token: newToken(), project: null, answeredAt: now(ctx),
+  };
+  return { reg, key: name, entry, created: true };
+}
+
+const toChoice = (p: LinkedProject | { id: string; number: number | null; title: string | null }) => ({ id: p.id, number: p.number ?? null, title: p.title ?? null });
+
+/** `<id|none>` → the registry's project, with number and title from the linked Projects when known. */
+function projectChoice(id: string, known: LinkedProject[]): ProjectChoice {
+  if (id === "none") return "none";
+  const p = known.find((x) => x.id === id);
+  return p ? toChoice(p) : { id, number: null, title: null };
+}
+
+async function lookupOne(ctx: HubsCtx, repo: string) {
+  try {
+    const token = await ghToken(ctx);
+    return (await ctx.lookupRepos({ token, repos: [repo] })).results.find((r) => r.repo.toLowerCase() === repo.toLowerCase()) ?? null;
+  } catch { return null; }
+}
+
+async function setHubProject(ctx: HubsCtx, e: RepoEntry, project: ProjectChoice) {
+  if (project === null || !(await ctx.answers(e.port))) return;
+  await ctx.makeClient(hubUrl(e.port), e.token).setProject(project);
+}
+
+export async function repoOn(ctx: HubsCtx, name: string, opts: { project?: string; noStart: boolean }) {
+  const { reg, key, entry, created } = await answer(ctx, repoArg(name), "on");
+  const wantsLookup = !entry.repoId || (opts.project !== undefined && opts.project !== "none");
+  const found = wantsLookup ? await lookupOne(ctx, key) : null;
+  if (found?.repoId) entry.repoId = found.repoId;
+  const before = JSON.stringify(entry.project);
+  if (opts.project !== undefined) entry.project = projectChoice(opts.project, found?.projects ?? []);
+  reg.repos[key] = entry;
+  ctx.registry.save(reg);
+  if (!created && opts.project !== undefined && JSON.stringify(entry.project) !== before) await setHubProject(ctx, entry, entry.project);
+  const started = opts.noStart ? false : (await hubStart(ctx, key)).started;
+  return { repo: key, answer: "on" as const, port: entry.port, started };
+}
+
+export async function repoOffOrNever(ctx: HubsCtx, name: string, a: "off" | "never") {
+  const { reg, key, entry } = await answer(ctx, repoArg(name), a);
+  reg.repos[key] = entry;
+  ctx.registry.save(reg);
+  await hubStop(ctx, key);
+  return { repo: key, answer: a };
+}
+
+export async function repoProject(ctx: HubsCtx, name: string, id: string | undefined) {
+  if (!id) throw new UsageError("repo project <owner/name> <projectId|none>");
+  const reg = ctx.registry.load();
+  const [key, e] = mustFind(reg, repoArg(name));
+  let known: LinkedProject[] = [];
+  if (id !== "none") {
+    if (await ctx.answers(e.port)) {
+      try { known = (await ctx.makeClient(hubUrl(e.port), e.token).syncStatus()).projects ?? []; } catch { known = []; }
+    }
+    if (!known.some((p) => p.id === id)) known = (await lookupOne(ctx, key))?.projects ?? [];
+  }
+  const project = projectChoice(id, known);
+  reg!.repos[key] = { ...e, project };
+  ctx.registry.save(reg!);
+  await setHubProject(ctx, e, project);
+  return { repo: key, project };
+}
+
+// ------------------------------------------------------------------------------------------------ hubs, scan
+
+export async function hubsList(ctx: HubsCtx) {
+  const reg = ctx.registry.load();
+  const out: { repo: string; answer: Answer; port: number; running: boolean; state?: string }[] = [];
+  for (const [repo, e] of Object.entries(reg?.repos ?? {})) {
+    const running = await ctx.answers(e.port);
+    let state: string | undefined;
+    if (running) {
+      try { state = (await ctx.makeClient(hubUrl(e.port), e.token).syncStatus()).state; } catch { state = undefined; }
+    }
+    out.push({ repo, answer: e.answer, port: e.port, running, ...(state ? { state } : {}) });
+  }
+  return out;
+}
+
+const FETCHES_PER_HOUR = 12;
+
+export async function reposScan(ctx: HubsCtx, folders: string[]) {
+  if (!folders.length) throw new UsageError("repos scan <folder>…");
+  const byRepo = new Map<string, { repo: string; folders: string[] }>();
+  const notRepos: string[] = [];
+  for (const f of folders) {
+    const repo = await originRepo(ctx, f);
+    if (!repo) { notRepos.push(f); continue; }
+    const k = repo.toLowerCase();
+    const cur = byRepo.get(k) ?? { repo, folders: [] };
+    if (!cur.folders.includes(f)) cur.folders.push(f);
+    byRepo.set(k, cur);
+  }
+  const reg = ctx.registry.load();
+  const groups = [...byRepo.values()].map((g) => ({ ...g, repo: findRepo(reg, g.repo)?.[0] ?? g.repo }));
+  const look = await ctx.lookupRepos({ token: await ghToken(ctx), repos: groups.map((g) => g.repo) });
+  let changed = false;
+  const repos = [];
+  for (const g of groups) {
+    const r = look.results.find((x) => x.repo.toLowerCase() === g.repo.toLowerCase());
+    const hit = findRepo(reg, g.repo);
+    let measuredPerHour: number | null = null;
+    if (hit && hit[1].answer === "on" && (await ctx.answers(hit[1].port))) {
+      try {
+        const avg = (await ctx.makeClient(hubUrl(hit[1].port), hit[1].token).syncStatus()).points?.avgPerFetch;
+        measuredPerHour = typeof avg === "number" ? Math.round(avg * FETCHES_PER_HOUR) : null;
+      } catch { measuredPerHour = null; }
+    }
+    if (hit && !hit[1].repoId && r?.repoId) { reg!.repos[hit[0]] = { ...hit[1], repoId: r.repoId }; changed = true; }
+    repos.push({
+      repo: g.repo, folders: g.folders, readable: r?.readable ?? false, repoId: r?.repoId ?? null, projects: r?.projects ?? [],
+      answer: hit?.[1].answer ?? null, measuredPerHour, ...(r?.error ? { error: r.error } : {}),
+    });
+  }
+  if (changed) ctx.registry.save(reg!);
+  return { login: look.login, hasProjectScope: look.hasProjectScope, points: look.points, repos, notRepos };
+}
+
+// ------------------------------------------------------------------------------------------------ sleepAfterMin
+
+export function setSleepAfter(ctx: HubsCtx, v: string | undefined) {
+  const n = Number(v);
+  if (v === undefined || !(SLEEP_PRESETS as readonly number[]).includes(n) || !/^\d+$/.test(v)) throw new UsageError(`sleepAfterMin is one of ${SLEEP_PRESETS.join(", ")} (0 = never)`);
+  const reg = ctx.registry.load() ?? emptyRegistry();
+  reg.sleepAfterMin = n;
+  ctx.registry.save(reg);
+  return { sleepAfterMin: n };
+}
