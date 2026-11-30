@@ -1,8 +1,8 @@
 # herdr-gh-sync
 
-An issue hub for one GitHub Project, with a native Herdr pane and a CLI.
+An issue hub per GitHub repo, with a native Herdr pane and a CLI.
 
-The hub is a read-only window onto your own work on a GitHub Project. Every 5 minutes it reads the issues assigned to its own login (open, plus closed in the last 30 days), with their comments, native links and Project Status. It never writes to GitHub. GitHub stays the source of truth, and agents keep working with issues their own way.
+Each hub is a read-only window onto your own work in one repo (and its GitHub Project, if it has one). Every 5 minutes it reads the issues assigned to its own login (open, plus closed in the last 30 days), with their comments, native links and Project Status. It never writes to GitHub. GitHub stays the source of truth, and agents keep working with issues their own way.
 
 People use the Herdr pane and agents use the `hgs` CLI, and both talk only to the hub. Clients never call GitHub themselves, so API use stays at a few points per cycle.
 
@@ -12,7 +12,7 @@ The board has a column for each Status option of the Project, plus two local one
 
 Notes (questions, answers, comments) are local too. They live only in the hub and show in the issue's timeline with a "local" tag.
 
-> **Status: test phase.** The hub is locked to the test repo and Project (`Tiago-0liveira/herdr-gh-sync-sandbox` and its user Project #5). `checkScope` in `src/sync/scope.ts` refuses any other repo or Project before it touches a file or the network. Pointing it at a real board is a planned change, not a setting.
+Any GitHub repo opened in a Herdr Space can be synced. You turn a repo on from the pane (or with `hgs repo on owner/name`); it then gets its own hub process with its own port, store and token, listed in the registry (`~/.config/herdr-gh-sync/hubs.json`). Spaces of the same repo share its hub. A hub drops anything that comes back from another repo (`ScopedGitHub` in `src/sync/scope.ts`).
 
 ## What's in the repo
 
@@ -23,15 +23,15 @@ Notes (questions, answers, comments) are local too. They live only in the hub an
 | **Issues pane** | `mod/` | A Herdr app mod docked in the right panel, with a list, a board and a table, plus a read-only issue page that answers asks, local branch state and the agents running on each issue. |
 | **`hgs-pane`** | `mod-header/` | A copy of Herdr's `pane` header mod (Herdr 0.1.16), changed only on the Board tab's pane. |
 | **`hgs-agents`** | `mod-agents/` | A copy of Herdr's `agents` sidebar mod (Herdr 0.1.16), plus a 2 px progress bar for each agent's issue. |
-| **Scripts** | `scripts/` | One-time setup (`setup.sh`), starting and stopping the hub (`start.sh`, `stop.sh`), installing the mods and the layout, running a fake hub for pane work, and recording test fixtures. |
+| **Scripts** | `scripts/` | One-time setup (`setup.sh`), starting and stopping hubs (`start.sh`, `stop.sh`), installing the mods and the layout, running a fake hub for pane work, and recording test fixtures. |
 | **Sandbox** | `sandbox/` | The test repo, the Project ids and the seed scripts (Python 3, stdlib, calling `gh`). |
 | **Tests** | `test/` | Unit, integration and mod tests (no network), plus opt-in live tests. |
 | **Docs** | `docs/` | The spec, the design, the project structure and the build plans (see [Docs](#docs)). |
 
 ```
- Herdr pane (mod/)  ─┐                         ┌─ GitHub GraphQL API
- hgs CLI (agents)   ─┼─ REST + WebSocket ─ hub ┤   (read-only, one token, 5-minute cycle)
- other people       ─┘    127.0.0.1:7417       └─ SQLite store (hub.sqlite)
+ Herdr pane (mod/)  ─┐                                   ┌─ GitHub GraphQL API
+ hgs CLI (agents)   ─┼─ REST + WebSocket ─ hub per repo ─┤   (read-only, one token, 5-minute cycle)
+ other people       ─┘    127.0.0.1:<port from hubs.json> └─ SQLite store per repo
 ```
 
 The hub only reads. A card's column is its GitHub Status, and a move made on GitHub shows within one cycle. Needs you and Archive are local and never reach GitHub.
@@ -60,30 +60,33 @@ There are no runtime npm dependencies, frameworks, linters or bundlers.
 ```sh
 git clone <this repo> ~/Projects/herdr-gh-sync
 cd ~/Projects/herdr-gh-sync
-scripts/setup.sh        # once: tools, GitHub login, config, first import, your user, hub, hgs, Herdr pane
+scripts/setup.sh        # once: tools, GitHub login, hgs on your PATH, the registry, Herdr pane
 ```
 
-Then quit and reopen Herdr. From then on:
+Then quit and reopen Herdr, open a repo in a Space and turn it on in the pane. Its hub starts on its own: the first start imports your issues. Without the pane:
+
+```sh
+hgs repo on owner/name  # adds it to the registry and starts its hub
+cd ~/code/name && hgs list
+```
 
 | Script | Does |
 | --- | --- |
-| `scripts/start.sh` | Starts the hub in the background and waits until it answers. If it's already running, it does nothing. |
-| `scripts/start.sh --restart` | Restarts the hub, for example after pulling new code. |
-| `scripts/stop.sh` | Stops the hub. |
-| `scripts/setup.sh --no-herdr` | Sets up only the hub and `hgs`, without the Herdr mods and layout. |
+| `scripts/start.sh [owner/name]` | Starts the hub of every repo that is on (or just that one) and waits until each answers. Running hubs are left alone. |
+| `scripts/start.sh --restart [owner/name]` | Restarts them, for example after pulling new code. |
+| `scripts/stop.sh [owner/name]` | Stops them. Stores are kept. |
+| `scripts/setup.sh --no-herdr` | Sets up only `hgs`, without the Herdr mods and layout. |
 
 `setup.sh` is safe to re-run, because every step checks first and skips what's already done. Here's what it does:
-- installs Bun and `gh` with Homebrew if they're missing
+- installs Bun, `gh` and git with Homebrew if they're missing
 - asks `gh` for the `project` scope
-- checks that your account can see the sandbox repo
-- writes `hub.json`
-- runs the first import
-- creates your admin hub user from your GitHub login
-- starts the hub and logs `hgs` in
-- links `hgs` into `~/.local/bin`
+- links `~/.local/bin/hgs` to the **main checkout**'s `bin/hgs`, never a worktree (run from a worktree, it says so and links the main checkout)
+- reads the registry, which migrates an older `hub.json` (and `config.json`'s token) into `hubs.json`
 - installs the mods and the `main-issues` layout
 
-Inside Herdr, `start.sh` runs the hub in a detached terminal labelled `app=herdr-gh-sync-hub`; `hc read <t>` shows its log. Without Herdr it uses `nohup` and logs to `~/.local/state/herdr-gh-sync/hub.log`.
+It no longer writes `hub.json`, imports or creates users: each hub imports on its first start and makes the registry's token its admin token.
+
+Both `start.sh` and the pane go through `hgs hub start`. Inside Herdr it runs the hub in a detached terminal labelled `app=herdr-gh-sync-hub` and `repo=owner/name`; `hc read <t>` shows its log. Without Herdr it uses `nohup`, with a pid file and a log per repo in `~/.local/state/herdr-gh-sync/` (`owner__name.pid`, `owner__name.log`).
 
 The steps below are the same setup done by hand.
 
@@ -110,28 +113,34 @@ bun install                        # dev dependencies only (typescript, @types/b
 bun run check                      # tsc, every offline test, and herdr-app check on the three mods
 ```
 
-### 3. Configure the hub
+### 3. Turn a repo on
 
-Create `~/.config/herdr-gh-sync/hub.json`:
+```sh
+ln -s ~/Projects/herdr-gh-sync/bin/hgs ~/.local/bin/hgs   # the main checkout, never a worktree
+hgs repo on owner/name [--project <PVT_…|none>] [--no-start]
+```
 
-```json
+`hgs repo on` adds the repo to the registry, `~/.config/herdr-gh-sync/hubs.json` (mode 600, written only by `hgs`):
+
+```jsonc
 {
-  "repo": "Tiago-0liveira/herdr-gh-sync-sandbox",
-  "repoId": "R_kgDOV0Sneg",
-  "projectId": "PVT_kwHOAMdnz84BsVcV",
-  "port": 7417,
-  "intervalMs": 300000
+  "version": 1,
+  "sleepAfterMin": 30,               // 0 = never; a hub sleeps after this long unused while Herdr is open
+  "repos": {
+    "owner/name": {
+      "answer": "on",                // "on" | "off" | "never"
+      "repoId": "R_kg…",             // from a GitHub lookup; null until known
+      "port": 7420,                  // the lowest free one from 7420 up, fixed once assigned
+      "dbPath": "~/.local/share/herdr-gh-sync/repos/owner__name/hub.sqlite",
+      "token": "hgs_…",              // the admin token of this hub's local user
+      "project": null,               // null = not chosen, "none", or { "id": "PVT_…", "number": 4, "title": "…" }
+      "answeredAt": "2026-11-30T…Z"
+    }
+  }
 }
 ```
 
-| Key | Required | Default | Meaning |
-| --- | --- | --- | --- |
-| `repo`, `repoId`, `projectId` | yes | — | The repo's `owner/name`, its GraphQL node id and the Project's node id. During the test they must match the sandbox (see `sandbox/README.md`). |
-| `port` | no | `7417` | The port the hub listens on. It listens on `127.0.0.1` only. |
-| `intervalMs` | no | `300000` | The time between sync cycles (5 minutes). |
-| `dbPath` | no | `~/.local/share/herdr-gh-sync/hub.sqlite` | The store. A nightly backup goes in `backups/` next to it. |
-| `assignees` | no | — | Ignored. An older `hub.json` may still carry it; the hub logs that it ignored the key and uses its own login (the `gh` user on this computer). |
-| `steps` | no | 11 built-in steps | A list of `{ "id", "label" }` pairs that replaces the progress steps agents report with `hgs step`. Each id must match `^[a-z][a-z0-9-]{0,20}$`. |
+With `project` null the hub uses the repo's one linked Project, if it has exactly one. `"none"` runs without a Project: no Status column, only Open, Done and Archive. Change it with `hgs repo project owner/name <PVT_…|none>`.
 
 #### What the hub reads
 
@@ -142,44 +151,38 @@ The hub only fetches the issues assigned to the GitHub login it runs as.
 - **Unassigned issues leave cleanly.** An open issue that drops out of both searches (open, and closed since the last cycle) is hidden on that cycle, with no extra read; its last copy stays in the store, hidden, in case it comes back. A claimed issue (`hgs start`) stays until `hgs stop`. Closed issues leave the store for good 30 days after they closed.
 - **With a bot token, the login is the bot's.** A bot account's own login is rarely assigned to anything.
 
-**GitHub token.** The hub takes `GH_TOKEN` from the environment, or reads `~/.config/herdr-gh-sync/gh-token` (mode 600). While testing, `scripts/run-hub.sh` sets `GH_TOKEN` from `gh auth token`, so you don't need a token file. Later a bot account's token takes over.
+**GitHub token.** The hub takes `GH_TOKEN` from the environment, or reads `~/.config/herdr-gh-sync/gh-token` (mode 600). `scripts/run-hub.sh` sets `GH_TOKEN` from `gh auth token`, so you don't need a token file.
 
-### 4. Import the board and create users
-
-```sh
-scripts/run-hub.sh init                                  # first import: issues, comments, links, Status
-scripts/run-hub.sh user add <your-github-login> --role admin
-```
-
-`user add` prints the hub token **once**, so copy it. Roles are `read`, `write` and `admin`. Give each person their own token, and give each agent machine one too (`--owner <person>` ties an agent's token to that person).
-
-### 5. Start the hub
+### 4. Start, stop and list hubs
 
 ```sh
-scripts/run-hub.sh serve
+hgs hub start owner/name     # idempotent; waits up to 30 s for the port
+hgs hub stop owner/name
+hgs hubs                     # every repo: answer, port, running, state
+hgs repo off owner/name      # stops its hub; the store is kept (repo never: don't ask again)
 ```
 
-It logs JSON lines and runs until it gets Ctrl-C or SIGTERM. To keep it running inside Herdr, detached from your session:
+A hub can also run in the foreground: `scripts/run-hub.sh serve --repo owner/name`. It logs JSON lines and runs until it gets Ctrl-C or SIGTERM. The first serve on an empty store imports the board. One cycle by hand: `scripts/run-hub.sh sync run --repo owner/name` (`--json` prints the report on one line). `hgs sync status` shows the last cycle.
+
+### 5. Users
+
+The registry's token is the hub's admin user (your GitHub login): `hgs` and the pane use it. For other people and agent machines:
 
 ```sh
-hc run --bg --no-parent --cwd ~/Projects/herdr-gh-sync --label app=herdr-gh-sync-hub -- scripts/run-hub.sh serve
+hgs user add <github-login> --role write [--owner <person>] --repo owner/name
 ```
 
-To run one cycle by hand: `scripts/run-hub.sh sync run` (it prints the cycle's report; `--json` prints it on one line, and it takes no other flag). `hgs sync status` shows the last cycle.
+It prints the hub token **once**. Roles are `read`, `write` and `admin`. On an agent machine without a registry, `hgs login http://<host>:<port> <token>` saves the hub in `config.json`.
 
-### 6. Set up `hgs`
+### 6. Use `hgs`
 
-```sh
-ln -s ~/Projects/herdr-gh-sync/bin/hgs ~/.local/bin/hgs   # any folder on your PATH
-hgs login http://127.0.0.1:7417 <token from step 4>
-hgs list
-```
+`hgs` finds its hub: `--repo owner/name`, else the git `origin` of the current folder looked up in the registry, else (outside a GitHub checkout, or on a machine with no registry) `config.json`'s `hubUrl` and `token`. In a checkout of a repo that is off, never or not in the registry it stops with `hgs sync is off for owner/name: turn it on in the pane or run hgs repo on owner/name`. Every request carries `x-hgs-client: cli`, which wakes a sleeping hub.
 
 Run `hgs ask <id> "<text>" [--option <choice>]…` to flag an issue as waiting on you (it stores the text as a local note, and each `--option` is an answer you can pick in the pane). Run `hgs note <id> "<text>"` to add a local note. Once you've answered in the agent's terminal, `hgs resume <id>` clears the Needs you flag (on an issue that isn't flagged it prints `nothing was waiting on #<n>`). Put `--` before text that holds `--words`: `hgs ask 12 -- use --force?`. The commands `hgs new`, `edit`, `comment` and `link` are gone, because the hub no longer writes issues. Use GitHub for that.
 
-`hgs login` writes `~/.config/herdr-gh-sync/config.json` (mode 600). The pane reads the same file, so once you've logged in, the pane is logged in too. Run `hgs` with no arguments to see every command, and add `--json` for machine-readable output.
+Run `hgs` with no arguments to see every command, and add `--json` for machine-readable output. The pane runs `hgs repos scan <folder>…`, `hgs repo on|off|never|project`, `hgs hub start|stop`, `hgs hubs` and `hgs config set sleepAfterMin <0|10|20|30|60>` with `--json`.
 
-Defaults for starting agents can be changed with `hgs config set`. For example, `hgs config set launch.argv '["claude"]'` picks the program. The keys are `launch.program`, `launch.argv`, `launch.name`, `launch.prompt`, `launch.base` and `reviewPrompt`. With nothing set, ▶ Start with agent runs Claude.
+Defaults for starting agents can be changed with `hgs config set`. For example, `hgs config set launch.argv '["claude"]'` picks the program. The keys are `launch.program`, `launch.argv`, `launch.name`, `launch.prompt`, `launch.base` and `reviewPrompt` (in `config.json`), and `sleepAfterMin` (in the registry). With nothing set, ▶ Start with agent runs Claude.
 
 ### 7. Install the Herdr pane
 
@@ -207,6 +210,10 @@ To undo:
 | The stock layout | `herdr-app do layout.switch '{"name":"main"}'` |
 
 The pane is read-only toward GitHub: issues open on GitHub for editing. The pane's gear opens its Settings: the hub URL, the token and the connection state. It saves changes through `hgs config set`, because a mod can only write files under `~/.config/herdr-app`.
+
+## Upgrading to per-repo hubs
+
+The first `hgs` command after the upgrade (or `scripts/setup.sh`) finds no `hubs.json` and migrates the old single hub: one entry, on, with `hub.json`'s repo, port (7417), store, repoId and Project, and `config.json`'s token. `hub.json` and `config.json` stay where they are; the hub no longer reads `hub.json`. Restart it with `scripts/start.sh --restart`.
 
 ## Upgrading to the read-only hub
 
@@ -238,10 +245,12 @@ Module rules (what may import what), the file layout and every config file are i
 
 | Path | Holds | Written by |
 | --- | --- | --- |
-| `~/.config/herdr-gh-sync/hub.json` | The hub config | You, once |
-| `~/.config/herdr-gh-sync/config.json` (600) | `hubUrl`, `token` and launch settings for `hgs` and the pane | `hgs login`, `hgs config set` |
+| `~/.config/herdr-gh-sync/hubs.json` (600) | The registry: each repo's answer, port, store, token and Project; `sleepAfterMin` | `hgs` only |
+| `~/.config/herdr-gh-sync/hub.json` | The old single hub's config; read only by the migration | Older versions |
+| `~/.config/herdr-gh-sync/config.json` (600) | Launch settings; `hubUrl` and `token` for machines without a registry | `hgs login`, `hgs config set` |
 | `~/.config/herdr-gh-sync/gh-token` (600) | The GitHub token, if `GH_TOKEN` isn't set | You |
-| `~/.local/share/herdr-gh-sync/hub.sqlite` | The store, with nightly copies and `hub-pre-v3.sqlite` in `backups/` | The hub |
+| `~/.local/share/herdr-gh-sync/repos/<owner>__<name>/hub.sqlite` | A repo's store, with nightly copies in `backups/` (the migrated hub keeps `~/.local/share/herdr-gh-sync/hub.sqlite`) | Its hub |
+| `~/.local/state/herdr-gh-sync/<owner>__<name>.{pid,log}` | A hub started without Herdr | `hgs hub start` |
 | `~/.config/herdr-app/mods/{herdr-gh-sync,hgs-pane,hgs-agents}` | The installed mod copies | `scripts/link-mod.sh` |
 | `~/.config/herdr-app/layouts/main-issues.json` | The personal layout with the pane | `scripts/install-layout.ts` |
 
