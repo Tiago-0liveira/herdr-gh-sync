@@ -67,6 +67,16 @@ export function tableView(issues, meta, { width, folds = {}, filters = {}, selec
   const parentLink = (i) => i.links.find((x) => x.kind === "parent" && x.to === i.nodeId) ?? null;
   const parentOf = (i) => { const l = parentLink(i); return l ? byNode.get(l.from) ?? null : null; };
   const kidsOf = (i) => i.links.filter((l) => l.kind === "parent" && l.from === i.nodeId).map((l) => byNode.get(l.to)).filter(Boolean);
+  /** Every sub-issue GitHub lists (model.subIssueRows): held ones in board order, then the numbers of those the hub doesn't hold. */
+  const subsOf = (i) => {
+    const held = new Map(), refs = new Set();
+    for (const l of i.links) {
+      if (l.kind !== "parent" || l.from !== i.nodeId || l.to === i.nodeId) continue;
+      const k = byNode.get(l.to);
+      if (k) held.set(k.id, k); else if (l.toNumber != null) refs.add(l.toNumber);
+    }
+    return { held: [...held.values()].sort(byBoard), refs: [...refs].sort((a, b) => a - b) };
+  };
   // The blocked dot counts held blockers only: one outside the scope (not fetched) can't be known open or closed.
   const blockedBy = (i) => i.links.some((l) => l.kind === "blocked_by" && l.from === i.nodeId && byNode.get(l.to) && !isClosed(byNode.get(l.to)));
   /** "#3" for a top-level row that is someone's sub-issue: its parent sits elsewhere, is filtered out, or isn't held. */
@@ -79,11 +89,24 @@ export function tableView(issues, meta, { width, folds = {}, filters = {}, selec
   const emit = (i, depth, parentKey) => {
     if (placed.has(i.id)) return;
     placed.add(i.id);
-    const kids = kidsOf(i);
-    const visibleKids = kids.filter((k) => shown.has(k.id)).sort(byBoard);
-    const fold = kids.length ? (folded(folds, i.id, depth) ? "closed" : "open") : null;
+    const subs = subsOf(i);
+    const fold = subs.held.length || subs.refs.length ? (folded(folds, i.id, depth) ? "closed" : "open") : null;
     rows.push(cells(i, { depth, parentKey, chevron: fold, subOf: depth === 0 ? subOf(i) : null }));
-    if (fold === "open") for (const k of visibleKids) emit(k, depth + 1, i.id);
+    if (fold !== "open") return;
+    for (const k of subs.held) {
+      if (shown.has(k.id)) { emit(k, depth + 1, i.id); continue; }
+      // Off the board (in Archive, in Needs you, or hidden by the filters): a dim leaf under its parent, keyed apart
+      // from the issue's own row; `id` is the issue it opens.
+      const g = groupOf.get(k.id);
+      const why = g === ARCHIVE ? null : g === NEEDS_YOU ? "in Needs you" : "filtered"; // Archive's row says "done 19 Nov"
+      rows.push({ ...cells(k, { depth: depth + 1, parentKey: i.id, chevron: null, group: g }), key: `${i.id}›${k.id}`, ghost: true, why, archived: g === ARCHIVE });
+    }
+    // Not held: outside the scope (not assigned to you, so not fetched). Its number, opening on github.com, as in the issue view.
+    for (const n of subs.refs) {
+      const key = `§ref ${i.id} #${n}`;
+      rows.push({ kind: "ref", key, id: null, parentKey: i.id, depth: depth + 1, chevron: null, number: null, idText: `#${n}`,
+        url: meta?.repo ? `https://github.com/${meta.repo}/issues/${n}` : null, why: "not assigned to you", selected: selected === key });
+    }
   };
   const roots = board.filter((i) => { const p = parentOf(i); return shown.has(i.id) && !(p && shown.has(p.id)); }) // else drawn under its parent
     .sort(byBoard);
@@ -107,7 +130,7 @@ function rowOf(i, { depth, parentKey, chevron, kids, blocked, opts, selected, fr
   const done = kids.filter((k) => k.fields.Status === DONE || isClosed(k)).length;
   const at = i.statusChangedAt ?? i.closedAt ?? i.updatedAt;
   return {
-    kind: "issue", key: i.id, parentKey, number: depth === 0 ? i.number ?? null : null, depth, chevron, group, subOf,
+    kind: "issue", key: i.id, id: i.id, parentKey, ghost: false, why: null, number: depth === 0 ? i.number ?? null : null, depth, chevron, group, subOf,
     state: closedKind(f), blocked, title: f.title ?? "", idText: issueId(i),
     worker: i.claim?.worker ?? null, // the claim names the agent; the hub reads no Worker field
     assignees: { first: as.length ? { login: as[0], initials: initials(as[0]) } : null, more: Math.max(0, as.length - 1) },
@@ -119,10 +142,19 @@ function rowOf(i, { depth, parentKey, chevron, kids, blocked, opts, selected, fr
   };
 }
 
-/** ↑↓ move, → unfolds, ← folds or goes to the parent. Returns { select } | { fold } | { unfold } | null. */
-export function tableKey(rows, sel, action) {
+/** The row the selection stands on: `cursor` (the row key last moved to or clicked) while it still shows the selected
+ *  issue, else the row keyed by it, else the first row of that issue (a sub-issue shown under its parent). */
+export function tableRowAt(rows, sel, cursor = null) {
+  const c = cursor != null ? rows.findIndex((r) => r.key === cursor && (r.key === sel || r.id === sel)) : -1;
+  if (c >= 0) return c;
+  const k = rows.findIndex((r) => r.key === sel);
+  return k >= 0 || sel == null ? k : rows.findIndex((r) => r.id === sel);
+}
+
+/** ↑↓ move, → unfolds, ← folds or goes to the parent. Returns { select } (a row key) | { fold } | { unfold } | null. */
+export function tableKey(rows, sel, action, cursor = null) {
   if (!rows.length) return null;
-  const at = rows.findIndex((r) => r.key === sel);
+  const at = tableRowAt(rows, sel, cursor);
   const r = rows[at];
   if (action === "down" || action === "up") {
     if (at < 0) return { select: rows[0].key };

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { tableView, tableKey, boardViewOf, nextBoardView, toggleFold } from "../../mod/lib/table.js";
 import { DEFAULT_LAYOUT, parseLayout } from "../../mod/lib/columns.js";
 import { sandboxIssues, SANDBOX_META } from "./sandbox.js";
@@ -340,4 +340,78 @@ test("the table takes the hub's project: no Project groups Open, Done, Archive",
   expect(tv.rows.some((r) => r.group === "Open" || r.kind === "issue")).toBe(true);
   const groups = new Set(tv.rows.map((r) => r.group).filter(Boolean));
   for (const g of groups) expect(["Needs you", "Open", "Done", "Archive"]).toContain(g);
+});
+
+// Unfolding a parent shows every sub-issue it has, like the issue view: the ones off the board as dim rows that say why.
+describe("sub-issues off the board", () => {
+  const mk = async () => (await import("./fixtures.js")).hubIssue;
+  const sub = (p, n) => ({ kind: "parent", from: `I_${p}`, to: `I_${n}`, fromNumber: p, toNumber: n });
+  const now = new Date(2026, 10, 30, 12, 0).getTime();
+  const tv = (issues, o = {}) => tableView(issues, SANDBOX_META, { width: 1200, now, ...o });
+
+  test("#4's sub-issues #14 #15 #16 left the scope (not held): #n rows under it that open on github.com", async () => {
+    const hubIssue = await mk();
+    const p = hubIssue(4, { fields: { Status: "Ready" }, links: [sub(4, 14), sub(4, 15), sub(4, 16)] });
+    const v = tv([p]);
+    expect(row(v, "4").chevron).toBe("open");
+    const at = keys(v).indexOf("4");
+    const kids = v.rows.slice(at + 1, at + 4);
+    expect(kids.map((r) => r.idText)).toEqual(["#14", "#15", "#16"]);
+    for (const r of kids) {
+      expect(r).toMatchObject({ kind: "ref", id: null, depth: 1, parentKey: "4", chevron: null, why: "not assigned to you" });
+      expect(r.key.startsWith("§")).toBe(true);
+    }
+    expect(kids[0].url).toBe(`https://github.com/${SANDBOX_META.repo}/issues/14`);
+    expect(keys(tv([p], { folds: { 4: "closed" } }))).not.toContain(kids[0].key);
+  });
+
+  test("#2: #9 closed 19 Nov sits in Archive and under #2 as a dim done row; #8 left the scope", async () => {
+    const hubIssue = await mk();
+    const p = hubIssue(2, { fields: { Status: "In progress" }, links: [sub(2, 8), sub(2, 9)] });
+    const nine = hubIssue(9, { fields: { Status: "Done", state: "CLOSED", stateReason: "COMPLETED" }, closedAt: new Date(2026, 10, 19, 10).toISOString(), statusChangedAt: new Date(2026, 10, 19, 10).toISOString(), links: [sub(2, 9)] });
+    const v = tv([p, nine]);
+    const at = keys(v).indexOf("2");
+    const [a, b] = v.rows.slice(at + 1, at + 3);
+    expect(a).toMatchObject({ kind: "issue", id: "9", idText: "#9", depth: 1, parentKey: "2", chevron: null, archived: true, doneText: "done 19 Nov", why: null, state: "completed" });
+    expect(a.key).not.toBe("9");
+    expect(b).toMatchObject({ kind: "ref", idText: "#8", why: "not assigned to you" });
+    expect(row(v, "2").progress).toMatchObject({ done: 1, total: 1 });
+    const open = tv([p, nine], { archiveFolded: false });
+    expect(row(open, "9")).toMatchObject({ group: "Archive", depth: 0, archived: true }); // still in Archive too
+    expect(new Set(keys(open)).size).toBe(keys(open).length);
+  });
+
+  test("a sub-issue the filters hide shows under its parent, dim, tagged filtered; one in Needs you says so", async () => {
+    const hubIssue = await mk();
+    const p = hubIssue(1, { fields: { Status: "Ready", title: "Parent alpha" }, links: [sub(1, 2), sub(1, 3)] });
+    const k2 = hubIssue(2, { fields: { Status: "Ready", title: "Kid beta" }, links: [sub(1, 2)] });
+    const k3 = hubIssue(3, { fields: { Status: "Ready", title: "Kid alpha" }, links: [sub(1, 3)], needsYou: { at: "2026-11-19T10:00:00Z", by: "mbp", host: null, terminal: null } });
+    const v = tv([p, k2, k3], { filters: { q: "alpha" } });
+    const under = v.rows.filter((r) => r.parentKey === "1");
+    expect(under.map((r) => [r.id, r.why])).toEqual([["2", "filtered"], ["3", "in Needs you"]]);
+    expect(row(v, "3")).toMatchObject({ pinned: true }); // the pinned row keeps its key
+    expect(new Set(keys(v)).size).toBe(keys(v).length);
+    expect(under.every((r) => r.number === null && r.chevron === null)).toBe(true);
+  });
+
+  test("no chevron without sub-issues; a link with no number is skipped", async () => {
+    const hubIssue = await mk();
+    const p = hubIssue(1, { links: [{ kind: "parent", from: "I_1", to: "I_99" }] });
+    expect(row(tv([p]), "1").chevron).toBeNull();
+    expect(row(tv([hubIssue(1)]), "1").chevron).toBeNull();
+  });
+
+  test("keys walk the new rows: ↓ onto them, ← back to the parent; a row found by its issue id or the cursor key", async () => {
+    const hubIssue = await mk();
+    const p = hubIssue(2, { fields: { Status: "In progress" }, links: [sub(2, 8), sub(2, 9)] });
+    const nine = hubIssue(9, { fields: { Status: "Done", state: "CLOSED" }, closedAt: "2026-11-19T10:00:00Z", statusChangedAt: "2026-11-19T10:00:00Z", links: [sub(2, 9)] });
+    const v = tv([p, nine], { archiveFolded: false });
+    const ghost = v.rows.find((r) => r.parentKey === "2" && r.id === "9");
+    const ref = v.rows.find((r) => r.kind === "ref");
+    expect(tableKey(v.rows, "2", "down")).toEqual({ select: ghost.key });
+    expect(tableKey(v.rows, "9", "left", ghost.key)).toEqual({ select: "2" }); // selection is the issue id; the cursor says which row
+    expect(tableKey(v.rows, "9", "down", ghost.key)).toEqual({ select: ref.key });
+    expect(tableKey(v.rows, ref.key, "left")).toEqual({ select: "2" });
+    expect(tableKey(v.rows, "2", "left")).toEqual({ fold: "2" });
+  });
 });

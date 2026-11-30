@@ -3,7 +3,7 @@
 // Mixed into the Pane class; the decisions are in ./lib/board-tab.js and ./lib/layout.js.
 import { settings, shared, setShared, layout, checking, exec } from "herdr";
 import { boardBody, boardHeaderView, boardHeadsUpdate, titleBarShown, HEADS_KEY } from "./lib/board-tab.js";
-import { tableView, tableKey, toggleFold, boardViewOf, nextBoardView, hotAfter, ARCHIVE_ROW } from "./lib/table.js";
+import { tableView, tableKey, tableRowAt, toggleFold, boardViewOf, nextBoardView, hotAfter, ARCHIVE_ROW } from "./lib/table.js";
 import { localTooltip, baseTip } from "./lib/local.js";
 import { stackTooltip } from "./lib/issue-agents.js";
 import { table, viewSwitch, HANDLE_W } from "./ui/table.js";
@@ -78,7 +78,7 @@ export const boardTab = {
     const cc = this.columnCtx(this.sectionsNow(runs), runs);
     const tv = tableView(this.model.all(), this.model.meta, { project: this.model.project(), width: W, folds: this.tableFolds(), filters: this.filters ?? {}, selected: this.nav.board.selection, isFresh: (id) => this.model.isFresh(id), sort: this.sortNow(), now: Date.now(), layout: this.colPreview ?? this.tableLayout(), runOf: runs.runOf, localOf: runs.localOf, agentsOf: runs.agentsOf,
       blocked: runs.blocked, askOf: cc.askOf, goneOf: cc.goneOf, archiveFolded: this.archiveFolded(), archiveShown: this.archiveShown ?? ARCHIVE_PAGE });
-    for (const r of tv.rows) if (r.kind === "issue" && r.startable && this.startingOf(this.model.issue(r.key) ?? { id: r.key })) r.startable = false; // no second Start while starting
+    for (const r of tv.rows) if (r.kind === "issue" && r.startable && this.startingOf(this.model.issue(r.id ?? r.key) ?? { id: r.id ?? r.key })) r.startable = false; // no second Start while starting
     this.tableRows = tv.rows;
     this.tableCols = tv.columns;
     return table(s, tv, {
@@ -87,7 +87,8 @@ export const boardTab = {
       onHeadDown: (kind, id, e, cx) => this.onHeadDown(kind, id, e, cx),
       onDragMove: (e, cx) => this.onDragMove(e, cx), onDragUp: (e, cx) => this.onDragUp(e, cx),
       onDragCancel: (cx) => { this.cancelColDrag(); cx.notify(); },
-      onOpen: (id, e, cx) => this.openFromTab(id, e, cx),
+      onOpen: (id, e, cx, key) => { this.tableCursor = key ?? id; this.openFromTab(id, e, cx); },
+      onUrl: (url, key, cx) => { this.nav.board.selection = key; this.tableCursor = key; this.openUrl(url); cx.notify(); },
       onFold: (r, cx) => { this.tableFold(r); cx.notify(); },
       onArchiveMore: (cx) => this.showMore("Archive", cx),
       onMenu: (id, e, cx) => this.rowMenu?.(id, e, cx),
@@ -118,10 +119,16 @@ export const boardTab = {
   tableKeyAction(a) {
     const rows = this.tableRows ?? [];
     const sel = this.nav.board.selection;
-    const act = a === "fold" ? (rows.find((r) => r.key === sel)?.chevron === "open" ? "left" : "right") : a;
+    const act = a === "fold" ? (rows[tableRowAt(rows, sel, this.tableCursor)]?.chevron === "open" ? "left" : "right") : a;
     if (!["down", "up", "left", "right", "first", "last"].includes(act)) return false;
-    const k = tableKey(rows, sel, act);
-    if (k?.select) { this.nav.board.selection = k.select; this.model.clearFresh(k.select); this.followSelection(); }
+    const k = tableKey(rows, sel, act, this.tableCursor);
+    if (k?.select) {
+      // A row key; a sub-issue shown under its parent too selects its issue, and the cursor remembers which row.
+      const r = rows.find((x) => x.key === k.select);
+      const id = r?.id ?? k.select;
+      this.tableCursor = k.select;
+      this.nav.board.selection = id; this.model.clearFresh(id); this.followSelection();
+    }
     const target = k?.fold ?? k?.unfold;
     if (target) { const r = rows.find((x) => x.key === target); if (r) this.tableFold(r); }
     return true;
@@ -240,6 +247,9 @@ export const boardTab = {
   },
 
   /** A click on a card or row: the detail pane at ≥ 1100, else the issue in place; ⇧ opens it beside. */
+  /** A github.com page (a sub-issue outside the scope), as the issue view's #n line opens it. */
+  openUrl(url) { const u = githubLink(url); if (u) exec("open", [u]).catch(() => {}); },
+
   openFromTab(id, e, cx) {
     if (e?.modifiers?.shift) { this.open(id, cx, true); return; }
     this.nav.board.selection = id;
@@ -253,6 +263,7 @@ export const boardTab = {
     if (view.kind !== "board") return false;
     const sel = this.nav.board.selection;
     if (a === "open" && sel && !sel.startsWith("§")) { this.openFromTab(sel, null, cx); return true; }
+    if (a === "open" && sel?.startsWith("§ref ") && this.boardViewKind() === "table") { const r = this.tableRows?.find((x) => x.key === sel); if (r?.url) this.openUrl(r.url); return true; }
     if (a === "escape" && this.colDrag) { this.cancelColDrag(); return true; }
     if (a === "escape" && this.detailId) { this.detailId = null; return true; }
     if (a === "toggleView") { this.toggleBoardView(); return true; }

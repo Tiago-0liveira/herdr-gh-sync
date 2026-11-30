@@ -70,7 +70,8 @@ function titleCell(s, r, o) {
     .when(Boolean(r.chevron), (x) => x.cursor_pointer().rounded(s.rad(4)).hover((y) => y.bg(s.r.rowHover))
       .on_click((e, cx) => { cx.stop_propagation(); o.onFold(r, cx); })
       .child(icon(s, r.chevron === "open" ? "chevron-down" : "chevron-right", 11, s.r.textMuted)));
-  const muted = closed || r.group === "Done" || r.archived;
+  const muted = closed || r.group === "Done" || r.archived || r.ghost;
+  const rid = r.id ?? r.key; // a sub-issue shown under its parent too has its own row key
   const n = r.ask;
   // A pinned Needs you row: after the id, the kind pill, the start of the question and "N options" (no reply box).
   const ask = n ? [div().flex_none().ml(8).child(kindPill(s, n, `tb-kp-${r.key}`)),
@@ -79,20 +80,31 @@ function titleCell(s, r, o) {
   // Row actions on the hovered and the selected Needs you row: reply, terminal, then done (a question) or peek (permission).
   const acts = n && hot(r, o) && o.onAsk ? (n.kind === "gone" ? [["done", "x", "Dismiss ( d )"]] : [["reply", "reply", "Reply ( r )"], ["terminal", "square-terminal", "Go to terminal ( t )"],
     n.kind === "permission" ? ["peek", "eye", "Peek ( p )"] : ["done", "check", "Done ( d )"]])
-    .map(([a, ic, tip]) => div().ml(2).child(iconButton(s, `tb-ask-${a}-${r.key}`, ic, (e, cx) => o.onAsk(r.key, a, cx), { size: 12, tooltip: tip }).size(20))) : [];
+    .map(([a, ic, tip]) => div().ml(2).child(iconButton(s, `tb-ask-${a}-${r.key}`, ic, (e, cx) => o.onAsk(rid, a, cx), { size: 12, tooltip: tip }).size(20))) : [];
   return [chevron, glyph,
     div().min_w(0).flex_shrink_1().truncate().text_size(s.ts(13)).text_color(muted ? s.r.textMuted : s.r.text).child(r.title),
     div().id(`tb-id-${r.key}`).flex_none().ml(6).child(mono(s, idText(s, r.idText).text_size(s.ts(12)))),
     ...(r.subOf ? [div().flex_none().ml(6).text_size(s.ts(12)).text_color(s.r.textMuted).child(`sub-issue of ${r.subOf}`)] : []),
     ...(r.doneText ? [div().flex_none().ml(6).text_size(s.ts(11)).text_color(s.r.sec).child(r.doneText)] : []),
+    ...(r.why ? [whyTag(s, r.why)] : []),
     ...ask, ...acts,
-    ...(hot(r, o) && o.onGithub ? [div().ml(4).child(openButton(s, `tb-gh-${r.key}`, "Open issue on github.com ( g )", (e, cx) => o.onGithub(r.key, cx)))] : []),
+    ...(hot(r, o) && o.onGithub ? [div().ml(4).child(openButton(s, `tb-gh-${r.key}`, "Open issue on github.com ( g )", (e, cx) => o.onGithub(rid, cx)))] : []),
     div().flex_1(),
     ...(r.worker ? [div().ml(8).child(workerChip(s, `tb-w-${r.key}`, { text: r.worker, state: "claim" }).h(18))] : []),
   ];
 }
 
+/** Why a sub-issue under its parent is off the board ("filtered", "in Needs you", "not assigned to you"): 11 sec, like doneText. */
+const whyTag = (s, text) => div().flex_none().ml(6).text_size(s.ts(11)).text_color(s.r.sec).child(text);
+
+/** A sub-issue the hub doesn't hold: its number in muted mono with external-link 11, as the issue view lists it. */
+function refTitleCell(s, r) {
+  return [div().size(16).flex_none(), div().size(14).flex_none().ml(4).mr(8).flex().items_center().justify_center().child(icon(s, "external-link", 11, s.r.sec)),
+    div().flex_none().child(mono(s, idText(s, r.idText, s.r.textMuted).text_size(s.ts(12)))), whyTag(s, r.why), div().flex_1()];
+}
+
 function bodyCell(s, col, r, o) {
+  if (r.kind === "ref") return col.id === "title" ? refTitleCell(s, r) : [];
   switch (col.id) {
     case "num": return [div().flex_1(), mono(s, div().text_size(s.ts(11)).text_color(s.r.sec).child(r.number != null ? String(r.number) : ""))];
     case "title": return titleCell(s, r, o);
@@ -151,7 +163,7 @@ function agentCell(s, col, r, o) {
   if (r.startable && hot(r, o) && !stack) {
     return [h_flex().id(`tb-start-${r.key}`).h(22).px(8).gap(5).flex_none().items_center().rounded(s.rad(5)).border_1().border_color(s.r.inputBorder).cursor_pointer()
       .text_size(s.ts(11.5)).text_color(s.r.textMuted).hover((x) => x.bg(s.r.rowHover).text_color(s.r.text))
-      .on_click((e, cx) => { cx.stop_propagation(); o.onStart?.(r.key, e, cx); })
+      .on_click((e, cx) => { cx.stop_propagation(); o.onStart?.(r.id ?? r.key, e, cx); })
       .child(icon(s, "play", 11, null)).child("Start")];
   }
   const surface = r.selected ? s.r.selectedBg : s.t.background;
@@ -205,7 +217,7 @@ function lifted(s, c, d) {
 }
 
 /**
- * tv: tableView(); o: { width, height, onOpen(key, e, cx), onFold(row, cx), onMenu, reviews?(key) → chips, rowHot, onRowHot(key, on, cx), onStart?(key, e, cx),
+ * tv: tableView(); o: { width, height, onOpen(issueId, e, cx, rowKey), onUrl?(url, rowKey, cx) (a sub-issue outside the scope), onFold(row, cx), onMenu, reviews?(key) → chips, rowHot, onRowHot(key, on, cx), onStart?(key, e, cx),
  * onGithub?(key, cx), onAgents?(key, e, cx), agentsTip?(row), localTip?(row), headTip?(columnId),
  * drag, hot, onHot(id, cx), onHeadDown(kind, id, e, cx), onDragMove(e, cx), onDragUp(e, cx), onDragCancel(cx) }.
  * The move and up events carry `bounds` of the content, so boardtab.js turns them into content x (e.position.x - e.bounds.x).
@@ -234,21 +246,25 @@ export function table(s, tv, o) {
     if (r.kind === "more") return div().id("tb-archive-more").h(ROW_H).w(cw).pl(32).flex().items_center().flex_none().text_size(s.ts(12)).text_color(s.r.textMuted)
       .cursor_pointer().hover((y) => y.text_color(s.r.text)).on_click((e, cx) => o.onArchiveMore?.(cx)).child(r.text);
     const fill = r.selected ? s.r.selectedBg : r.fresh ? alpha(s.t.accent, 14) : null;
-    let row = h_flex().id(`tb-row-${r.key}`).relative().h(ROW_H).flex_none().w_full().border_b(1).border_color(r.lastPinned ? s.r.inputBorder : s.r.divider).cursor_pointer()
-      .when(Boolean(fill), (x) => x.bg(fill)).hover((x) => x.bg(r.selected ? s.r.selectedBg : s.r.rowHover))
-      .on_click((e, cx) => o.onOpen(r.key, e, cx))
-      .on_hover((on, cx) => o.onRowHot?.(r.key, on, cx))
-      .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); o.onMenu?.(r.key, e, cx); });
+    const rid = r.id ?? r.key;
+    let row = h_flex().id(`tb-row-${r.key}`).relative().h(ROW_H).flex_none().w_full().border_b(1).border_color(r.lastPinned ? s.r.inputBorder : s.r.divider)
+      .when(Boolean(fill), (x) => x.bg(fill))
+      .on_hover((on, cx) => o.onRowHot?.(r.key, on, cx));
+    // A sub-issue outside the scope opens on github.com (when the repo is known), like the issue view's #n line.
+    if (r.kind === "ref") row = r.url && o.onUrl ? row.cursor_pointer().hover((x) => x.bg(r.selected ? s.r.selectedBg : s.r.rowHover)).on_click((e, cx) => o.onUrl(r.url, r.key, cx)) : row;
+    else row = row.cursor_pointer().hover((x) => x.bg(r.selected ? s.r.selectedBg : s.r.rowHover))
+      .on_click((e, cx) => o.onOpen(rid, e, cx, r.key))
+      .on_mouse_down("right", (e, cx) => { cx.stop_propagation(); o.onMenu?.(rid, e, cx); });
     if (r.pinned && r.ask?.live && !r.selected) row = row.child(pulse(s, 0)); // the v2.5 ring; a selected row rests it
     return row.children(cols.map((c, n) => {
       let el = cell(s, c, n === lastI).children(bodyCell(s, c, r, o));
       if (c.id === "title") el = el.pl(10 + r.depth * 18).px(0).pr(10);
       if (c.id === "agent" && (r.agent || r.agents?.length)) {
-        const rv = o.reviews?.(r.key) ?? [];
+        const rv = o.reviews?.(rid) ?? [];
         const lines = [...(r.agents?.length ? [o.agentsTip?.(r) ?? ""] : []), ...(r.agent ? [r.agent.tooltip, ...rv.map((c) => `${c.reviewer} ${c.text}`)] : [])].filter(Boolean);
         el = el.id(`tb-agent-${r.key}`).tooltip(lines.join("\n"));
         // A click anywhere in the cell opens the Agents popup (it replaced the v2.5 click on the first review chip).
-        if (r.agents?.length && o.onAgents) el = el.cursor_pointer().on_click((e, cx) => { cx.stop_propagation(); o.onAgents(r.key, e, cx); });
+        if (r.agents?.length && o.onAgents) el = el.cursor_pointer().on_click((e, cx) => { cx.stop_propagation(); o.onAgents(rid, e, cx); });
       }
       if (c.id === "local" && r.local && o.localTip) el = el.id(`tb-local-${r.key}`).tooltip(o.localTip(r));
       return el;
