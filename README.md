@@ -158,9 +158,12 @@ The hub only fetches the issues assigned to the GitHub login it runs as.
 ```sh
 hgs hub start owner/name     # idempotent; waits up to 30 s for the port
 hgs hub stop owner/name
-hgs hubs                     # every repo: answer, port, running, state
+hgs hub restart owner/name   # new code, and a fresh gh auth token (after gh auth refresh -s project, gh auth login)
+hgs hubs                     # every repo: answer, port, running, state (no state while running: an older hub)
 hgs repo off owner/name      # stops its hub; the store is kept (repo never: don't ask again)
 ```
+
+`hgs hub start` reports `started: true` only once the port answers. When the process exits or stays quiet for 30 s it prints `started: false` with an `error` (the log's last lines without Herdr) and exits 1.
 
 A hub can also run in the foreground: `scripts/run-hub.sh serve --repo owner/name`. It logs JSON lines and runs until it gets Ctrl-C or SIGTERM. The first serve on an empty store imports the board. One cycle by hand: `scripts/run-hub.sh sync run --repo owner/name` (`--json` prints the report on one line). `hgs sync status` shows the last cycle.
 
@@ -180,7 +183,7 @@ It prints the hub token **once**. Roles are `read`, `write` and `admin`. On an a
 
 Run `hgs ask <id> "<text>" [--option <choice>]…` to flag an issue as waiting on you (it stores the text as a local note, and each `--option` is an answer you can pick in the pane). Run `hgs note <id> "<text>"` to add a local note. Once you've answered in the agent's terminal, `hgs resume <id>` clears the Needs you flag (on an issue that isn't flagged it prints `nothing was waiting on #<n>`). Put `--` before text that holds `--words`: `hgs ask 12 -- use --force?`. The commands `hgs new`, `edit`, `comment` and `link` are gone, because the hub no longer writes issues. Use GitHub for that.
 
-Run `hgs` with no arguments to see every command, and add `--json` for machine-readable output. The pane runs `hgs repos scan <folder>…`, `hgs repo on|off|never|project`, `hgs hub start|stop`, `hgs hubs` and `hgs config set sleepAfterMin <0|10|20|30|60>` with `--json`.
+Run `hgs` with no arguments to see every command, and add `--json` for machine-readable output. The pane runs `hgs repos scan <folder>…`, `hgs repo on|off|never|project`, `hgs hub start|stop|restart`, `hgs hubs`, `hgs config set sleepAfterMin <0|10|20|30|60>` and `hgs config set chooseReposShown true` (after it has shown Choose repos once) with `--json`.
 
 Defaults for starting agents can be changed with `hgs config set`. For example, `hgs config set launch.argv '["claude"]'` picks the program. The keys are `launch.program`, `launch.argv`, `launch.name`, `launch.prompt`, `launch.base` and `reviewPrompt` (in `config.json`), and `sleepAfterMin` (in the registry). With nothing set, ▶ Start with agent runs Claude.
 
