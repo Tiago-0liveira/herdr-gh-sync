@@ -1,0 +1,91 @@
+{
+ "note": "Hand-written in the recorded fixtures' shape (no network): re-record live with the author's permission.",
+ "request": {
+  "operationName": "Lookup",
+  "variables": {
+   "o0": "Tiago-0liveira",
+   "n0": "herdr-gh-sync-sandbox",
+   "o1": "acme",
+   "n1": "private",
+   "o2": "Tiago-0liveira",
+   "n2": "notes"
+  }
+ },
+ "responseHeaders": {
+  "x-oauth-scopes": "gist, project, read:org, repo"
+ },
+ "response": {
+  "data": {
+   "rateLimit": {
+    "cost": 1,
+    "remaining": 4909,
+    "limit": 5000,
+    "resetAt": "2026-11-30T08:23:20Z",
+    "used": 91
+   },
+   "viewer": {
+    "login": "Tiago-0liveira"
+   },
+   "r0": {
+    "id": "R_kgDOV0Sneg",
+    "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox",
+    "projectsV2": {
+     "nodes": [
+      {
+       "id": "PVT_kwHOAMdnz84BsVcV",
+       "number": 5,
+       "title": "herdr-gh-sync sandbox",
+       "field": {
+        "options": [
+         {
+          "name": "Backlog",
+          "color": "GREEN"
+         },
+         {
+          "name": "Ready",
+          "color": "BLUE"
+         },
+         {
+          "name": "In progress",
+          "color": "YELLOW"
+         },
+         {
+          "name": "In review",
+          "color": "PURPLE"
+         },
+         {
+          "name": "Done",
+          "color": "ORANGE"
+         }
+        ]
+       }
+      }
+     ]
+    }
+   },
+   "r1": null,
+   "r2": {
+    "id": "R_kgDONotes1",
+    "nameWithOwner": "Tiago-0liveira/notes",
+    "projectsV2": {
+     "nodes": []
+    }
+   }
+  },
+  "errors": [
+   {
+    "type": "NOT_FOUND",
+    "path": [
+     "r1"
+    ],
+    "locations": [
+     {
+      "line": 3,
+      "column": 3
+     }
+    ],
+    "message": "Could not resolve to a Repository with the name 'acme/private'."
+   }
+  ]
+ }
+}

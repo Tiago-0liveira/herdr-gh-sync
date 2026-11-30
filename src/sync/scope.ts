@@ -36,4 +36,7 @@ export class ScopedGitHub implements GitHubClient {
   }
   moreComments(nodeId: string, after: string) { return this.inner.moreComments(nodeId, after); }
   pointsUsed() { return this.inner.pointsUsed(); }
+  lastRate() { return this.inner.lastRate(); }
+  repoInfo() { return this.inner.repoInfo(); }
+  useProject(projectId: string | null) { this.inner.useProject(projectId); }
 }

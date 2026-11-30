@@ -4,10 +4,10 @@ import type { GhIssue, ListedIssue, RepoLabel } from "../shared/types.ts";
 import type { RepoMeta } from "./github.ts";
 import { assignedQuery, closedSince } from "./plan.ts";
 
-/** Saves the repo's labels and the Project's name. */
+/** Saves the repo's labels and the Project's name (none: the key is removed). */
 export function saveRepoMeta(store: Store, meta: RepoMeta) {
   store.meta.set("labels", JSON.stringify(meta.labels));
-  store.meta.set("project", JSON.stringify(meta.project));
+  store.meta.set("project", meta.project ? JSON.stringify(meta.project) : null);
 }
 
 /** The saved labels that carry a color. Labels saved before v2 were bare names: those count as unknown. */

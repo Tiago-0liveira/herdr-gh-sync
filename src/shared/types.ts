@@ -16,9 +16,9 @@ export type LinkKind = "parent" | "blocked_by" | "relates_to";
  *  The numbers, when GitHub gave them, let an end outside the hub's scope render as #n. */
 export interface Link { kind: LinkKind; from: string; to: string; fromNumber?: number; toNumber?: number }
 
-export const EVENT_TYPES = ["issue.updated", "issue.created", "comment.created", "comment.updated", "comment.deleted", "sync.state", "cycle", "needs_you", "note"] as const;
+export const EVENT_TYPES = ["issue.updated", "issue.created", "comment.created", "comment.updated", "comment.deleted", "sync.state", "cycle", "needs_you", "note", "hub.state"] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
-/** issue.* and comment.*: data = { issue: HubIssue, by: string | null }. cycle / sync.state: data = GET /sync body. needs_you and note: { issue: HubIssue, by: string | null } (by null: the cycle cleared a flag when the issue closed). */
+/** issue.* and comment.*: data = { issue: HubIssue, by: string | null }. cycle / sync.state / hub.state: data = GET /sync body. needs_you and note: { issue: HubIssue, by: string | null } (by null: the cycle cleared a flag when the issue closed). */
 export type HubEvent = { seq: number; type: EventType; data: Json };
 
 export function isFieldName(s: string): s is FieldName {
@@ -70,8 +70,20 @@ export interface HubIssue {
  *  `by` is the hub user, or null for a change pulled from GitHub. */
 export interface TimelineEvent { at: string; by: string | null; source: "hub" | "github"; field: string; from: Json; to: Json }
 
+export type HubStateName = "starting" | "live" | "asleep" | "waking" | "paused" | "error";
+export type ErrorCause = "no_access" | "no_project_scope" | "not_logged_in" | "unreachable" | "other";
+/** A Project as the registry and GET /sync name it (number/title may be unknown for a migrated hub). */
+export interface ProjectRef { id: string; number: number | null; title: string | null }
+export interface StatusOption { name: string; color: string }
+/** A Project linked to the repo, with its Status options. */
+export interface LinkedProject { id: string; number: number; title: string; statusOptions: StatusOption[] }
+/** The newest rateLimit reading (the whole account) and when it was taken. */
+export interface AccountReading { limit: number; used: number; remaining: number; resetAt: string; at: string }
+export interface FetchLogEntry { at: string; points: number }
+export interface PointsSummary { thisHour: number; today: number; byHour: number[]; avgPerFetch: number | null }
+
 export interface SyncStatus {
-  repo: string; project: string;
+  repo: string;
   lastCycle: { startedAt: string; finishedAt: string; durationMs: number; points: number; pulled: number } | null;
   nextCycleAt: string | null; running: boolean;
   /** The last 12 cycles, newest first. */
@@ -79,9 +91,22 @@ export interface SyncStatus {
   cycleIntervalS: number;
   budget: { remaining: number; limit: number; resetAt: string } | null;
   paused: { since: string; reason: "budget" | "unreachable"; banner: string } | null;
+  // ---- per-repo hubs (spec §2)
+  state: HubStateName; stateSince: string;
+  error: { cause: ErrorCause; message: string } | null;
+  lastActionAt: string | null; sleepsAt: string | null; herdrOpen: boolean; pausedUntil: string | null;
+  account: AccountReading | null;
+  points: PointsSummary;
+  /** The Project the hub reads now: chosen, the only linked one, "none", or null (several linked, none chosen). */
+  project: ProjectRef | "none" | null;
+  projects: (LinkedProject & { held: number })[];
 }
 /** pulled: issues created or changed. gone: issues that left the scope. expired: closed issues purged after ARCHIVE_DAYS. */
-export interface CycleReport { startedAt: string; finishedAt: string; pulled: number; gone: number; expired: number; points: number; paused?: "budget" | "unreachable" }
+export interface CycleReport {
+  startedAt: string; finishedAt: string; pulled: number; gone: number; expired: number; points: number; paused?: "budget" | "unreachable";
+  /** Why a paused-unreachable cycle stopped. */
+  error?: { cause: ErrorCause; message: string };
+}
 
 // ---- Read-only hub
 
@@ -89,6 +114,8 @@ export interface CycleReport { startedAt: string; finishedAt: string; pulled: nu
 export interface ListedIssue {
   nodeId: string; number: number; updatedAt: string; closedAt: string | null;
   state: "OPEN" | "CLOSED"; status: string | null; onProject: boolean; repo: string;
+  /** Ids of every Project the issue has an item on (for projects[].held). Absent in older callers = unknown. */
+  projects?: string[];
 }
 /** The Needs you flag: when it was first raised, by whom, and the asker's terminal. */
 export interface NeedsYou { at: string; by: string; host: string | null; terminal: string | null }

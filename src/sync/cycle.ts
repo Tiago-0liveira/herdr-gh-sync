@@ -3,6 +3,7 @@ import type { EventHub } from "../hub/events.ts";
 import type { GitHubClient } from "./github.ts";
 import type { CycleReport, EventType, GhIssue, HubIssue, Json, ListedIssue, ProjectFieldDef, SyncStatus } from "../shared/types.ts";
 import { GitHubError } from "../shared/errors.ts";
+import { classifyError } from "./errors.ts";
 import { ARCHIVE_DAYS, assignedQuery, closedSince, detailsWanted, expired, leavers, optionsStale } from "./plan.ts";
 import { detailsOf, labelsStale, noteUnlistedLabels, saveRepoMeta, searchAll } from "./init.ts";
 
@@ -39,11 +40,12 @@ export async function runCycle(deps: CycleDeps): Promise<CycleReport> {
     log({ msg: "cycle", ...report });
     return report;
   };
-  const pause = (reason: "budget" | "unreachable", error?: string) => {
+  const pause = (reason: "budget" | "unreachable", error?: unknown) => {
     report.paused = reason;
+    if (reason === "unreachable") report.error = classifyError(error ?? "GitHub unreachable");
     if (!store.meta.get("pausedSince")) store.meta.set("pausedSince", startedAt);
     store.meta.set("pausedReason", reason);
-    log({ level: "warn", msg: "sync paused", reason, error });
+    log({ level: "warn", msg: "sync paused", reason, error: error instanceof Error ? error.message : error });
     return finish();
   };
   const publish = (type: EventType, issue: HubIssue) => deps.events.publish(type, { issue: issue as unknown as Json, by: null });
@@ -54,7 +56,7 @@ export async function runCycle(deps: CycleDeps): Promise<CycleReport> {
     if (rl.remaining < rl.limit * BUDGET_FLOOR) return pause("budget");
     store.meta.set("budget", JSON.stringify(rl));
   } catch (e) {
-    if (e instanceof GitHubError && !e.permanent) return pause("unreachable", e.message);
+    if (e instanceof GitHubError && !e.permanent) return pause("unreachable", e);
     throw e;
   }
 
@@ -68,6 +70,8 @@ export async function runCycle(deps: CycleDeps): Promise<CycleReport> {
     const cutoff = clock.now().getTime() - ARCHIVE_DAYS * DAY_MS;
     closed = closed.filter((r) => held.has(r.nodeId) || r.closedAt === null || Date.parse(r.closedAt) >= cutoff);
     const listed = [...new Map([...open, ...closed].map((r) => [r.nodeId, r])).values()];
+    // After a Project switch the fields are cleared: read the new Project's (free without a Project).
+    if (store.meta.get("fieldDefs") === null) store.meta.set("fieldDefs", JSON.stringify(await gh.projectFields()));
     const defs = JSON.parse(store.meta.get("fieldDefs") ?? "[]") as ProjectFieldDef[];
     const options = defs.find((f) => f.name === "Status")?.options.map((o) => o.name) ?? [];
     if (optionsStale(listed.map((r) => r.status), options)) {
@@ -78,8 +82,9 @@ export async function runCycle(deps: CycleDeps): Promise<CycleReport> {
     if (labelsStale(store, snaps)) { saveRepoMeta(store, await gh.repoMeta()); noteUnlistedLabels(store, snaps); }
     open = listed.filter((r) => r.state === "OPEN");
     closed = listed.filter((r) => r.state === "CLOSED");
+    store.meta.set("projectHeld", JSON.stringify(heldPerProject(listed)));
   } catch (e) {
-    if (e instanceof GitHubError && !e.permanent) return pause("unreachable", e.message);
+    if (e instanceof GitHubError && !e.permanent) return pause("unreachable", e);
     throw e;
   }
 
@@ -143,4 +148,11 @@ export async function runCycle(deps: CycleDeps): Promise<CycleReport> {
   store.meta.set("pausedSince", null);
   store.meta.set("pausedReason", null);
   return finish();
+}
+
+/** How many listed (held) issues have an item on each Project, by Project id. */
+export function heldPerProject(listed: ListedIssue[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const r of listed) for (const id of new Set(r.projects ?? [])) out[id] = (out[id] ?? 0) + 1;
+  return out;
 }

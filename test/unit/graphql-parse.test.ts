@@ -138,7 +138,7 @@ test("the recorded open Assigned page parses; its last page has no endCursor", a
   const page = await gh.searchAssigned("repo:Tiago-0liveira/herdr-gh-sync-sandbox is:issue is:open assignee:Tiago-0liveira");
   expect(page.items.map((i) => i.number)).toEqual([32, 29, 20, 17, 12, 7, 6, 5, 2, 1]);
   const by = (n: number) => page.items.find((i) => i.number === n)!;
-  expect(by(29)).toEqual({ nodeId: "I_kwDOV0Snes8AAAABgs_a3g", number: 29, updatedAt: "2026-11-20T09:11:08Z", closedAt: null, state: "OPEN", status: "In progress", onProject: true, repo: "Tiago-0liveira/herdr-gh-sync-sandbox" });
+  expect(by(29)).toEqual({ nodeId: "I_kwDOV0Snes8AAAABgs_a3g", number: 29, updatedAt: "2026-11-20T09:11:08Z", closedAt: null, state: "OPEN", status: "In progress", onProject: true, repo: "Tiago-0liveira/herdr-gh-sync-sandbox", projects: ["PVT_kwHOAMdnz84BsVcV"] });
   expect(by(32).status).toBe("Backlog");
   expect(by(7).status).toBe("In review");
   expect(page.endCursor).toBeNull(); // hasNextPage is false
@@ -151,8 +151,8 @@ test("the recorded closed Assigned page parses with closedAt and the last Status
   const gh = new GraphQLGitHub({ token: "t", repo: "Tiago-0liveira/herdr-gh-sync-sandbox", repoId: "R_kgDOV0Sneg", projectId: "PVT_kwHOAMdnz84BsVcV", fetch: f });
   const page = await gh.searchAssigned(fx.request.variables.query);
   expect(page.items).toEqual([
-    { nodeId: "I_kwDOV0Snes8AAAABgs_PRA", number: 24, updatedAt: "2026-11-19T12:36:09Z", closedAt: "2026-11-19T12:36:09Z", state: "CLOSED", status: "Done", onProject: true, repo: "Tiago-0liveira/herdr-gh-sync-sandbox" },
-    { nodeId: "I_kwDOV0Snes8AAAABgs-qWw", number: 10, updatedAt: "2026-11-23T14:04:14Z", closedAt: "2026-11-23T14:04:14Z", state: "CLOSED", status: "In review", onProject: true, repo: "Tiago-0liveira/herdr-gh-sync-sandbox" },
+    { nodeId: "I_kwDOV0Snes8AAAABgs_PRA", number: 24, updatedAt: "2026-11-19T12:36:09Z", closedAt: "2026-11-19T12:36:09Z", state: "CLOSED", status: "Done", onProject: true, repo: "Tiago-0liveira/herdr-gh-sync-sandbox", projects: ["PVT_kwHOAMdnz84BsVcV"] },
+    { nodeId: "I_kwDOV0Snes8AAAABgs-qWw", number: 10, updatedAt: "2026-11-23T14:04:14Z", closedAt: "2026-11-23T14:04:14Z", state: "CLOSED", status: "In review", onProject: true, repo: "Tiago-0liveira/herdr-gh-sync-sandbox", projects: ["PVT_kwHOAMdnz84BsVcV"] },
   ]);
   expect(page.endCursor).toBeNull();
 });
@@ -168,6 +168,7 @@ test("an issue only on another project is onProject false with no Status; a page
   const gh = new GraphQLGitHub({ token: "t", repo: "a/b", repoId: "R", projectId: "P", fetch: (async () => new Response(JSON.stringify(response))) as unknown as typeof fetch });
   const page = await gh.searchAssigned("repo:a/b is:issue is:open assignee:x");
   expect(page.items.map((i) => [i.number, i.onProject, i.status])).toEqual([[9, false, null], [8, false, null], [7, true, null]]);
+  expect(page.items.map((i) => i.projects)).toEqual([["PVT_other"], [], ["P"]]);
   expect(page.endCursor).toBe("c1");
 });
 

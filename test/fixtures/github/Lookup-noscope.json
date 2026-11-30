@@ -1,0 +1,48 @@
+{
+ "note": "Hand-written in the recorded fixtures' shape (no network): re-record live with the author's permission.",
+ "request": {
+  "operationName": "Lookup",
+  "variables": {
+   "o0": "Tiago-0liveira",
+   "n0": "herdr-gh-sync-sandbox"
+  }
+ },
+ "responseHeaders": {
+  "x-oauth-scopes": "gist, read:org, repo"
+ },
+ "response": {
+  "data": {
+   "rateLimit": {
+    "cost": 1,
+    "remaining": 4908,
+    "limit": 5000,
+    "resetAt": "2026-11-30T08:23:20Z",
+    "used": 92
+   },
+   "viewer": {
+    "login": "Tiago-0liveira"
+   },
+   "r0": {
+    "id": "R_kgDOV0Sneg",
+    "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox",
+    "projectsV2": null
+   }
+  },
+  "errors": [
+   {
+    "type": "INSUFFICIENT_SCOPES",
+    "path": [
+     "r0",
+     "projectsV2"
+    ],
+    "locations": [
+     {
+      "line": 2,
+      "column": 3
+     }
+    ],
+    "message": "Your token has not been granted the required scopes to execute this query. The 'projectsV2' field requires one of the following scopes: ['read:project'], but your token has only been granted the: ['gist', 'read:org', 'repo'] scopes."
+   }
+  ]
+ }
+}

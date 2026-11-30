@@ -1,13 +1,15 @@
-import type { GitHubClient, RateLimit, RepoMeta } from "./github.ts";
-import type { GhComment, GhIssue, Link, ListedIssue, ProjectFieldDef } from "../shared/types.ts";
+import type { GitHubClient, RateLimit, RepoInfo, RepoMeta } from "./github.ts";
+import type { AccountReading, GhComment, GhIssue, LinkedProject, Link, ListedIssue, ProjectFieldDef } from "../shared/types.ts";
 import { GitHubError } from "../shared/errors.ts";
 import { Q, operationName } from "./queries.ts";
+import { causeOf, ghError } from "./errors.ts";
 
 const ENDPOINT = "https://api.github.com/graphql";
 const DETAILS_PAGE = 10;
 const RATE_CACHE_MS = 10 * 60_000;
 
-export interface GraphQLOptions { token: string; repo: string; repoId: string; projectId: string; fetch?: typeof fetch }
+/** projectId null: run without a Project (no Status, no fields read). repoId may be null until read. now: for readings' `at`. */
+export interface GraphQLOptions { token: string; repo: string; repoId: string | null; projectId: string | null; fetch?: typeof fetch; now?: () => Date }
 
 /** The only code that calls api.github.com. It sends queries only: a mutation is refused before any request. */
 export class GraphQLGitHub implements GitHubClient {
@@ -15,14 +17,20 @@ export class GraphQLGitHub implements GitHubClient {
   private fetchFn: typeof fetch;
   private owner: string;
   private name: string;
-  private lastRate: { at: number; rate: RateLimit } | null = null;
+  private lastRate_: { at: number; rate: AccountReading } | null = null;
+  private projectId: string | null;
+  private now: () => Date;
 
   constructor(private o: GraphQLOptions) {
     this.fetchFn = o.fetch ?? fetch;
     [this.owner, this.name] = o.repo.split("/") as [string, string];
+    this.projectId = o.projectId;
+    this.now = o.now ?? (() => new Date());
   }
 
   pointsUsed() { return this.points; }
+  lastRate(): AccountReading | null { return this.lastRate_ ? { ...this.lastRate_.rate } : null; }
+  useProject(projectId: string | null) { this.projectId = projectId; }
 
   private async gql(doc: string, variables: Record<string, unknown> = {}): Promise<any> {
     if (/^\s*mutation/.test(doc)) throw new GitHubError("the hub is read-only: no mutations", true);
@@ -35,46 +43,52 @@ export class GraphQLGitHub implements GitHubClient {
         body: JSON.stringify({ query: doc, variables }),
       });
     } catch (e) {
-      throw new GitHubError(`network: ${op}: ${(e as Error).message}`, false);
+      throw ghError(`network: ${op}: ${(e as Error).message}`, false, "unreachable");
     }
-    if (res.status === 401) throw new GitHubError(`${op}: GitHub token rejected (401)`, false);
+    if (res.status === 401) throw ghError(`${op}: GitHub token rejected (401)`, false, "not_logged_in");
     if (res.status === 403 || res.status === 429) {
       const text = await res.text();
-      throw new GitHubError(`${op}: rate limited (${res.status}) ${text.slice(0, 200)}`, false, true);
+      throw ghError(`${op}: rate limited (${res.status}) ${text.slice(0, 200)}`, false, "other", true);
     }
-    if (res.status >= 500) throw new GitHubError(`${op}: GitHub ${res.status}`, false);
+    if (res.status >= 500) throw ghError(`${op}: GitHub ${res.status}`, false, "unreachable");
     let body: any;
-    try { body = await res.json(); } catch { throw new GitHubError(`${op}: invalid JSON (${res.status})`, false); }
+    try { body = await res.json(); } catch { throw ghError(`${op}: invalid JSON (${res.status})`, false, "unreachable"); }
     const rl = body?.data?.rateLimit;
     if (rl) {
       this.points += rl.cost ?? 0;
-      this.lastRate = { at: Date.now(), rate: { remaining: rl.remaining, limit: rl.limit, resetAt: rl.resetAt } };
+      const reading = readingOf(rl, this.now());
+      if (!this.lastRate_ || reading.at >= this.lastRate_.rate.at) this.lastRate_ = { at: Date.now(), rate: reading };
     }
     if (body?.errors?.length) {
       const e = body.errors[0];
       const msg = `${op}: ${e.type ?? ""} ${e.message ?? JSON.stringify(e)}`.trim();
-      if (e.type === "RATE_LIMITED") throw new GitHubError(msg, false, true);
+      if (e.type === "RATE_LIMITED") throw ghError(msg, false, "other", true);
       // A partial answer (data present) is still usable when the error is about one node.
-      if (body.data && e.type === "NOT_FOUND") return body.data;
+      if (body.data && e.type === "NOT_FOUND" && !(op in REPO_OPS && body.data.repository === null)) return body.data;
       // Anything but rate limiting is an answer about the request itself (unknown id, invalid value): retrying will not help.
-      throw new GitHubError(msg, true);
+      throw ghError(msg, true, causeOf(msg, e.type));
     }
-    if (!res.ok) throw new GitHubError(`${op}: HTTP ${res.status}`, res.status >= 400 && res.status < 500);
+    if (!res.ok) throw ghError(`${op}: HTTP ${res.status}`, res.status >= 400 && res.status < 500, "other");
     return body.data;
   }
 
   // ------------------------------------------------------------------ reads
 
   async rateLimit(): Promise<RateLimit> {
-    if (this.lastRate && Date.now() - this.lastRate.at < RATE_CACHE_MS) return this.lastRate.rate;
+    if (this.lastRate_ && Date.now() - this.lastRate_.at < RATE_CACHE_MS) {
+      const { remaining, limit, resetAt, used } = this.lastRate_.rate;
+      return { remaining, limit, resetAt, used };
+    }
     const d = await this.gql(Q.RateLimit);
-    return { remaining: d.rateLimit.remaining, limit: d.rateLimit.limit, resetAt: d.rateLimit.resetAt };
+    const r = readingOf(d.rateLimit, this.now());
+    return { remaining: r.remaining, limit: r.limit, resetAt: r.resetAt, used: r.used };
   }
 
   async viewerLogin(): Promise<string> { return (await this.gql(Q.Viewer)).viewer.login; }
 
   async projectFields(): Promise<ProjectFieldDef[]> {
-    const d = await this.gql(Q.ProjectFields, { project: this.o.projectId });
+    if (!this.projectId) return [];
+    const d = await this.gql(Q.ProjectFields, { project: this.projectId });
     const nodes: any[] = d.node?.fields?.nodes ?? [];
     return nodes.filter((n) => n?.id).map((n) => ({
       id: n.id, name: n.name, dataType: n.dataType,
@@ -88,20 +102,37 @@ export class GraphQLGitHub implements GitHubClient {
 
   async assignableUsers(): Promise<string[]> {
     const d = await this.gql(Q.AssignableUsers, { owner: this.owner, name: this.name });
+    this.mustRepo(d, "AssignableUsers");
     const nodes: any[] = d.repository.assignableUsers.nodes;
     return nodes.map((u) => u.login);
   }
 
   async repoMeta(): Promise<RepoMeta> {
-    const d = await this.gql(Q.RepoMeta, { owner: this.owner, name: this.name, project: this.o.projectId });
+    const d = this.projectId
+      ? await this.gql(Q.RepoMeta, { owner: this.owner, name: this.name, project: this.projectId })
+      : await this.gql(Q.RepoLabels, { owner: this.owner, name: this.name });
+    this.mustRepo(d, "RepoMeta");
     const labels: any[] = d.repository.labels.nodes;
-    return { labels: labels.map((l) => ({ name: l.name, color: String(l.color ?? "ededed").toLowerCase(), description: l.description || null })), project: { title: d.node.title, number: d.node.number, url: d.node.url } };
+    return {
+      labels: labels.map((l) => ({ name: l.name, color: String(l.color ?? "ededed").toLowerCase(), description: l.description || null })),
+      project: this.projectId && d.node ? { title: d.node.title, number: d.node.number, url: d.node.url } : null,
+    };
+  }
+
+  async repoInfo(): Promise<RepoInfo> {
+    const d = await this.gql(Q.RepoInfo, { owner: this.owner, name: this.name });
+    this.mustRepo(d, "RepoInfo");
+    return { repoId: d.repository.id, projects: parseLinkedProjects(d.repository.projectsV2) };
+  }
+
+  private mustRepo(d: any, op: string) {
+    if (!d?.repository) throw ghError(`${op}: no access to ${this.o.repo} (repository is null)`, true, "no_access");
   }
 
   async searchAssigned(query: string, after?: string | null): Promise<{ items: ListedIssue[]; endCursor: string | null }> {
-    const d = await this.gql(Q.Assigned, { query, after: after ?? null });
+    const d = await this.gql(this.projectId ? Q.Assigned : Q.AssignedNoStatus, { query, after: after ?? null });
     const conn = d.search;
-    return { items: conn.nodes.filter((n: any) => n?.id).map((n: any) => parseListed(n, this.o.projectId)), endCursor: conn.pageInfo.hasNextPage ? conn.pageInfo.endCursor : null };
+    return { items: conn.nodes.filter((n: any) => n?.id).map((n: any) => parseListed(n, this.projectId)), endCursor: conn.pageInfo.hasNextPage ? conn.pageInfo.endCursor : null };
   }
 
   async issueDetails(nodeIds: string[]): Promise<GhIssue[]> {
@@ -146,14 +177,33 @@ export class GraphQLGitHub implements GitHubClient {
   }
 }
 
-/** One Assigned search node → ListedIssue. Status and onProject come from the item on `projectId` only. */
-export function parseListed(n: any, projectId: string): ListedIssue {
-  const item = (n.projectItems?.nodes ?? []).find((it: any) => it?.project?.id === projectId);
+/** One Assigned search node → ListedIssue. Status and onProject come from the item on `projectId` only (none: null/false);
+ *  `projects` lists every Project the issue has an item on. */
+export function parseListed(n: any, projectId: string | null): ListedIssue {
+  const items: any[] = (n.projectItems?.nodes ?? []).filter((it: any) => it?.project?.id);
+  const item = projectId ? items.find((it) => it.project.id === projectId) : undefined;
   return {
     nodeId: n.id, number: n.number, updatedAt: n.updatedAt, closedAt: n.closedAt ?? null,
     state: n.state, status: item?.fieldValueByName?.name ?? null, onProject: !!item, repo: n.repository?.nameWithOwner ?? "",
+    projects: [...new Set(items.map((it) => it.project.id as string))],
   };
 }
+
+/** A `projectsV2` connection → linked Projects with their Status options (none when the field is missing). */
+export function parseLinkedProjects(conn: any): LinkedProject[] {
+  return (conn?.nodes ?? []).filter((p: any) => p?.id).map((p: any) => ({
+    id: p.id, number: p.number, title: p.title,
+    statusOptions: (p.field?.options ?? []).map((o: any) => ({ name: o.name, color: o.color })),
+  }));
+}
+
+/** A response's rateLimit → an account reading taken `at`; `used` falls back to limit − remaining. */
+export function readingOf(rl: any, at: Date): AccountReading {
+  return { limit: rl.limit, used: typeof rl.used === "number" ? rl.used : rl.limit - rl.remaining, remaining: rl.remaining, resetAt: rl.resetAt, at: at.toISOString() };
+}
+
+/** Operations whose `repository: null` means the login can't read the repo. */
+const REPO_OPS: Record<string, true> = { RepoMeta: true, RepoLabels: true, RepoInfo: true, AssignableUsers: true };
 
 function parseComment(c: any): GhComment {
   return { id: c.databaseId, nodeId: c.id, author: c.author?.login ?? "ghost", body: c.body ?? "", createdAt: c.createdAt, updatedAt: c.updatedAt };

@@ -1,12 +1,13 @@
 import seed from "../fixtures/github/sandbox-seed.json";
 import repoMetaFx from "../fixtures/github/RepoMeta.json";
-import type { GitHubClient, RateLimit, RepoMeta } from "../../src/sync/github.ts";
-import type { FieldMap, FieldName, GhComment, GhIssue, Json, Link, ListedIssue, ProjectFieldDef, RepoLabel } from "../../src/shared/types.ts";
+import type { GitHubClient, RateLimit, RepoInfo, RepoMeta } from "../../src/sync/github.ts";
+import type { AccountReading, ErrorCause, FieldMap, FieldName, GhComment, GhIssue, Json, LinkedProject, Link, ListedIssue, ProjectFieldDef, RepoLabel } from "../../src/shared/types.ts";
 import { ISSUE_FIELDS, PROJECT_FIELDS } from "../../src/shared/types.ts";
 import { GitHubError } from "../../src/shared/errors.ts";
+import { ghError } from "../../src/sync/errors.ts";
 import { FakeClock } from "./clock.ts";
 
-type FailKind = "network" | "permanent" | "rate";
+type FailKind = "network" | "permanent" | "rate" | ErrorCause;
 const clone = <T>(x: T): T => structuredClone(x);
 const linkEq = (a: Link, b: Link) => a.kind === b.kind && a.from === b.from && a.to === b.to;
 const canon = (l: Link): Link => (l.kind === "relates_to" && l.from > l.to ? { kind: l.kind, from: l.to, to: l.from } : { kind: l.kind, from: l.from, to: l.to });
@@ -21,7 +22,14 @@ type Raw = Omit<GhIssue, "closedAt"> & { itemId: string | null; projectFields: R
 export class FakeGitHub implements GitHubClient {
   readonly repo: string = seed.repo;
   readonly repoId: string = seed.repoId;
-  readonly projectId: string = seed.projectId;
+  /** The Project the hub reads (null: none). useProject switches it. */
+  projectId: string | null = seed.projectId;
+  /** The Projects linked to the repo, as repoInfo returns them. */
+  linked: LinkedProject[] = [{ id: seed.projectId, number: seed.project.number, title: seed.project.title,
+    statusOptions: (seed.fields as ProjectFieldDef[]).find((f) => f.name === "Status")!.options.map((o) => ({ name: o.name, color: o.color })) }];
+  /** Ids of the other Projects each issue (node id) has an item on, besides the hub's. */
+  otherItems = new Map<string, string[]>();
+  private reading: AccountReading | null = null;
   viewer: string = seed.viewer;
   private issues = new Map<string, Raw>();
   /** When each CLOSED issue closed: node id → ISO. */
@@ -162,11 +170,15 @@ export class FakeGitHub implements GitHubClient {
       const kind = f.shift()!;
       if (kind === "permanent") throw new GitHubError(`permanent failure in ${op}`, true);
       if (kind === "rate") throw new GitHubError("rate limited", false, true);
-      throw new GitHubError(`network failure in ${op}`, false);
+      if (kind === "network") throw new GitHubError(`network failure in ${op}`, false);
+      throw ghError(`${kind} failure in ${op}`, kind === "no_access" || kind === "no_project_scope" || kind === "other", kind);
     }
     this.points += cost;
     this.remaining -= cost;
+    this.reading = { limit: 5000, used: 5000 - this.remaining, remaining: this.remaining, resetAt: this.resetAt(), at: this.clock.now().toISOString() };
   }
+  /** GitHub's hour: resets on the next full hour of the fake clock. */
+  private resetAt() { const t = this.clock.now().getTime(); return new Date(Math.floor(t / 3600_000) * 3600_000 + 3600_000).toISOString(); }
   private byNode(nodeId: string): Raw {
     const i = this.issues.get(nodeId);
     if (!i) throw new GitHubError(`NOT_FOUND: issue ${nodeId}`, true);
@@ -205,14 +217,25 @@ export class FakeGitHub implements GitHubClient {
 
   async rateLimit(): Promise<RateLimit> {
     await this.call("rateLimit", null, 0);
-    return { remaining: this.remaining, limit: 5000, resetAt: new Date(this.clock.now().getTime() + 3600_000).toISOString() };
+    return { remaining: this.remaining, limit: 5000, resetAt: this.resetAt(), used: 5000 - this.remaining };
+  }
+  lastRate(): AccountReading | null { return this.reading ? { ...this.reading } : null; }
+  useProject(projectId: string | null) { this.projectId = projectId; }
+  async repoInfo(): Promise<RepoInfo> {
+    await this.call("repoInfo", null, 1);
+    return { repoId: this.repoId, projects: clone(this.linked) };
   }
   async viewerLogin() { await this.call("viewerLogin", null, 0); return this.viewer; }
-  async projectFields() { await this.call("projectFields", null, 1); return clone(this.fields); }
+  async projectFields() {
+    if (!this.projectId) return [];
+    await this.call("projectFields", this.projectId, 1);
+    return clone(this.fields);
+  }
   async assignableUsers() { await this.call("assignableUsers", null, 1); return [...this.assignable]; }
   async repoMeta(): Promise<RepoMeta> {
     await this.call("repoMeta", null, 1);
-    return { labels: clone(this.labels), project: clone(seed.project) };
+    const p = this.projectId ? this.linked.find((x) => x.id === this.projectId) : undefined;
+    return { labels: clone(this.labels), project: !this.projectId ? null : p && p.id !== seed.projectId ? { title: p.title, number: p.number, url: "" } : clone(seed.project) };
   }
 
   /** Understands what `assignedQuery` builds: `repo:<repo> is:issue is:open|is:closed assignee:<login> [closed:>=<iso>]`. */
@@ -229,7 +252,8 @@ export class FakeGitHub implements GitHubClient {
     const items = all.slice(start, start + 100).map((i): ListedIssue => ({
       nodeId: i.nodeId, number: i.number, updatedAt: i.updatedAt,
       closedAt: i.state === "CLOSED" ? this.closedAt.get(i.nodeId) ?? i.updatedAt : null,
-      state: i.state, status: i.itemId ? (i.projectFields.Status as string | undefined) ?? null : null, onProject: !!i.itemId, repo: i.repo,
+      state: i.state, ...this.onHubProject(i), repo: i.repo,
+      projects: [...(i.itemId ? [seed.projectId] : []), ...(this.otherItems.get(i.nodeId) ?? [])],
     }));
     return { items, endCursor: start + 100 < all.length ? String(start + 100) : null };
   }
@@ -255,4 +279,11 @@ export class FakeGitHub implements GitHubClient {
   }
 
   pointsUsed() { return this.points; }
+
+  /** Status and onProject on the Project the hub reads: the seeded items live on the seed's Project. */
+  private onHubProject(i: Raw): { status: string | null; onProject: boolean } {
+    if (!this.projectId) return { status: null, onProject: false };
+    if (this.projectId === seed.projectId) return { status: i.itemId ? (i.projectFields.Status as string | undefined) ?? null : null, onProject: !!i.itemId };
+    return { status: null, onProject: (this.otherItems.get(i.nodeId) ?? []).includes(this.projectId) };
+  }
 }

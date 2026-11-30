@@ -1,0 +1,218 @@
+{
+ "request": {
+  "operationName": "AssignedNoStatus",
+  "variables": {
+   "query": "repo:Tiago-0liveira/herdr-gh-sync-sandbox is:issue is:open assignee:Tiago-0liveira",
+   "after": null
+  }
+ },
+ "response": {
+  "data": {
+   "rateLimit": {
+    "cost": 1,
+    "remaining": 4919,
+    "limit": 5000,
+    "resetAt": "2026-11-30T08:23:20Z"
+   },
+   "search": {
+    "pageInfo": {
+     "hasNextPage": false,
+     "endCursor": "Y3Vyc29yOjEw"
+    },
+    "nodes": [
+     {
+      "id": "I_kwDOV0Snes8AAAABgs_imQ",
+      "number": 32,
+      "updatedAt": "2026-11-25T09:09:41Z",
+      "closedAt": null,
+      "state": "OPEN",
+      "repository": {
+       "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox"
+      },
+      "projectItems": {
+       "nodes": [
+        {
+         "project": {
+          "id": "PVT_kwHOAMdnz84BsVcV"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": "I_kwDOV0Snes8AAAABgs_a3g",
+      "number": 29,
+      "updatedAt": "2026-11-20T09:11:08Z",
+      "closedAt": null,
+      "state": "OPEN",
+      "repository": {
+       "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox"
+      },
+      "projectItems": {
+       "nodes": [
+        {
+         "project": {
+          "id": "PVT_kwHOAMdnz84BsVcV"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": "I_kwDOV0Snes8AAAABgs_Eng",
+      "number": 20,
+      "updatedAt": "2026-11-19T17:46:52Z",
+      "closedAt": null,
+      "state": "OPEN",
+      "repository": {
+       "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox"
+      },
+      "projectItems": {
+       "nodes": [
+        {
+         "project": {
+          "id": "PVT_kwHOAMdnz84BsVcV"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": "I_kwDOV0Snes8AAAABgs-8kg",
+      "number": 17,
+      "updatedAt": "2026-11-19T12:30:23Z",
+      "closedAt": null,
+      "state": "OPEN",
+      "repository": {
+       "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox"
+      },
+      "projectItems": {
+       "nodes": [
+        {
+         "project": {
+          "id": "PVT_kwHOAMdnz84BsVcV"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": "I_kwDOV0Snes8AAAABgs-vcQ",
+      "number": 12,
+      "updatedAt": "2026-11-20T09:36:20Z",
+      "closedAt": null,
+      "state": "OPEN",
+      "repository": {
+       "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox"
+      },
+      "projectItems": {
+       "nodes": [
+        {
+         "project": {
+          "id": "PVT_kwHOAMdnz84BsVcV"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": "I_kwDOV0Snes8AAAABgs-iTg",
+      "number": 7,
+      "updatedAt": "2026-11-19T12:32:11Z",
+      "closedAt": null,
+      "state": "OPEN",
+      "repository": {
+       "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox"
+      },
+      "projectItems": {
+       "nodes": [
+        {
+         "project": {
+          "id": "PVT_kwHOAMdnz84BsVcV"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": "I_kwDOV0Snes8AAAABgs-fWQ",
+      "number": 6,
+      "updatedAt": "2026-11-19T12:32:07Z",
+      "closedAt": null,
+      "state": "OPEN",
+      "repository": {
+       "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox"
+      },
+      "projectItems": {
+       "nodes": [
+        {
+         "project": {
+          "id": "PVT_kwHOAMdnz84BsVcV"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": "I_kwDOV0Snes8AAAABgs-cRA",
+      "number": 5,
+      "updatedAt": "2026-11-19T12:29:54Z",
+      "closedAt": null,
+      "state": "OPEN",
+      "repository": {
+       "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox"
+      },
+      "projectItems": {
+       "nodes": [
+        {
+         "project": {
+          "id": "PVT_kwHOAMdnz84BsVcV"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": "I_kwDOV0Snes8AAAABgs-UFg",
+      "number": 2,
+      "updatedAt": "2026-11-19T12:29:46Z",
+      "closedAt": null,
+      "state": "OPEN",
+      "repository": {
+       "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox"
+      },
+      "projectItems": {
+       "nodes": [
+        {
+         "project": {
+          "id": "PVT_kwHOAMdnz84BsVcV"
+         }
+        }
+       ]
+      }
+     },
+     {
+      "id": "I_kwDOV0Snes8AAAABgs-RKg",
+      "number": 1,
+      "updatedAt": "2026-11-19T12:32:03Z",
+      "closedAt": null,
+      "state": "OPEN",
+      "repository": {
+       "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox"
+      },
+      "projectItems": {
+       "nodes": [
+        {
+         "project": {
+          "id": "PVT_kwHOAMdnz84BsVcV"
+         }
+        }
+       ]
+      }
+     }
+    ]
+   }
+  }
+ },
+ "note": "Hand-written in the recorded fixtures' shape (no network): re-record live with the author's permission. Derived from Assigned.json without fieldValueByName."
+}
