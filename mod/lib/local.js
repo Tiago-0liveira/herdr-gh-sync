@@ -8,6 +8,8 @@ export const FETCH_MS = 300000;
 export const FETCH_TIMEOUT_MS = 20000;
 export const LOCAL_FRESH_MS = 90000;
 export const LOCAL_KEY = "herdr-gh-sync.local";
+/** v4: one snapshot per repo (copies can follow different repos): herdr-gh-sync.local/<owner/name>. */
+export const localKey = (repo) => (repo ? `${LOCAL_KEY}/${repo}` : LOCAL_KEY);
 
 const lines = (text) => String(text ?? "").split("\n").filter((l) => l.length > 0);
 const num = (s) => { const n = Number(s); return Number.isFinite(n) ? n : 0; };

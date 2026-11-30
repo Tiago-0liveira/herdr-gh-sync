@@ -68,22 +68,22 @@ const REG = parseRegistry(JSON.stringify({ repos: {
 
 test("hubPlan starts on repos with a Space open whose hub doesn't answer", () => {
   const p = hubPlan({ open: ["tiago/app", "tiago/lib", "tiago/off", "x/new"], prevOpen: null, registry: REG, answering: { "tiago/app": true } });
-  expect(p).toEqual({ start: ["tiago/lib"], stop: [] });
+  expect(p).toMatchObject({ start: ["tiago/lib"], stop: [] });
 });
 
 test("hubPlan stops an on repo when its last Space closes; nothing on first load", () => {
   const p = hubPlan({ open: ["tiago/app"], prevOpen: ["tiago/app", "tiago/gone", "tiago/off"], registry: REG, answering: { "tiago/app": true } });
-  expect(p).toEqual({ start: [], stop: ["tiago/gone"] });
+  expect(p).toMatchObject({ start: [], stop: ["tiago/gone"] });
 });
 
 test("hubPlan never sends a second command for a repo with one in flight", () => {
   const p = hubPlan({ open: ["tiago/lib"], prevOpen: ["tiago/gone"], registry: REG, answering: {}, busy: new Set(["tiago/lib", "tiago/gone"]) });
-  expect(p).toEqual({ start: [], stop: [] });
+  expect(p).toMatchObject({ start: [], stop: [] });
 });
 
 test("hubPlan matches repos without case", () => {
   const p = hubPlan({ open: ["Tiago/Lib"], prevOpen: ["tiago/lib"], registry: REG, answering: {} });
-  expect(p).toEqual({ start: ["tiago/lib"], stop: [] });
+  expect(p).toMatchObject({ start: ["tiago/lib"], stop: [] });
 });
 
 test("toast actions travel in the command name and parse back", () => {
@@ -136,4 +136,11 @@ test("questionToast: '<session> asks in <repo>', the question's first line, and 
 test("elsewhere: other repos' open questions with the Space they are in", () => {
   const rows = spaceRepos(SPACES, { ...REMOTES, "/w/lib": "git@github.com:tiago/lib.git" });
   expect(elsewhere({ "tiago/app": 2, "tiago/lib": 1, "x/y": 0 }, "tiago/app", rows)).toEqual([{ repo: "tiago/lib", count: 1, space: "lib" }]);
+});
+
+test("hubPlan keeps a busy repo's last Space as open, so its stop is planned once the command ends (review I2)", () => {
+  const p = hubPlan({ open: [], prevOpen: ["tiago/lib"], registry: REG, answering: {}, busy: new Set(["tiago/lib"]) });
+  expect(p).toEqual({ start: [], stop: [], keep: ["tiago/lib"] });
+  const after = hubPlan({ open: [], prevOpen: p.keep, registry: REG, answering: {} });
+  expect(after.stop).toEqual(["tiago/lib"]);
 });

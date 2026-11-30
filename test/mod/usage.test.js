@@ -235,3 +235,10 @@ test("usageView: every hub asleep or stopped → no fresh reading, with the last
   expect(v.hour.noReading).toBe(true);
   expect(v.hour.lines[0]).toBe("No fresh reading: every hub is asleep, so nothing has asked GitHub since 14:40. Then it was 3,912 left of 5,000.");
 });
+
+test("hourView: the pace window is 15 minutes before the newest reading, not before now (review M10)", () => {
+  // Newest reading 15:30 (12 min old at 15:42): the base is the reading at or before 15:15, not 15:27.
+  const acc = reading(15, 30, 1600);
+  const v = hourView(acc, 0, [reading(15, 15, 1350), reading(15, 27, 1590)], { now: at(15, 42) });
+  expect(v.pace).toBe(1000);
+});

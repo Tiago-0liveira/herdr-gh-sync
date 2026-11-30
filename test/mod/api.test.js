@@ -143,3 +143,8 @@ test("answers: any HTTP answer means the hub runs; a failed connection means it 
   expect(await answers(async () => ({ status: 401 }), "http://127.0.0.1:7420")).toBe(true);
   expect(await answers(async () => { throw new Error("refused"); }, "http://127.0.0.1:7420")).toBe(false);
 });
+
+test("answers gives up after its timeout (a hung port mustn't stall the plan)", async () => {
+  const never = () => new Promise(() => {});
+  expect(await answers(never, "http://127.0.0.1:7420", { sleep: async () => {}, timeoutMs: 1 })).toBe(false);
+});

@@ -110,8 +110,10 @@ export function helloAs(sock, client) {
 }
 
 /** Does anything answer on the hub's port? Any HTTP status counts (a 401 is a running hub); GET /sync is a status read. */
-export async function answers(fetch, hubUrl) {
-  try { await fetch(`${hubUrl.replace(/\/+$/, "")}/sync`, { method: "GET" }); return true; } catch { return false; }
+export async function answers(fetch, hubUrl, { sleep = null, timeoutMs = 2000 } = {}) {
+  const probe = fetch(`${hubUrl.replace(/\/+$/, "")}/sync`, { method: "GET" }).then(() => true, () => false);
+  if (!sleep) return probe;
+  return Promise.race([probe, sleep(timeoutMs).then(() => false)]); // a hung port counts as not answering
 }
 
 /** An `hgs … --json` run (Herdr's exec result) → { ok: true, data } or { ok: false, error }. */

@@ -76,3 +76,32 @@ test("sameHub compares URL and token", () => {
   expect(sameHub(a, null)).toBe(false);
   expect(sameHub(null, null)).toBe(true);
 });
+
+import { dialogSwitches, dialogAnswers } from "../../mod/lib/registry.js";
+
+const ROWS = [
+  { repo: "a/on", readable: true, answer: "on" }, { repo: "a/new", readable: true, answer: null },
+  { repo: "a/never", readable: true, answer: "never" }, { repo: "a/off", readable: true, answer: "off" },
+  { repo: "a/denied", readable: false, answer: null },
+];
+
+test("Choose repos: switches start from each repo's answer; a flip by hand wins (review I3)", () => {
+  expect(dialogSwitches(ROWS, {})).toEqual({ "a/on": true });
+  expect(dialogSwitches(ROWS, { "a/on": false, "a/new": true })).toEqual({ "a/new": true });
+});
+
+test("Skip / Not now / Esc save off only for repos with no answer yet", () => {
+  expect(dialogAnswers({ rows: ROWS, switches: dialogSwitches(ROWS, {}), turnOn: false })).toEqual([
+    { repo: "a/new", answer: "off", project: null }, { repo: "a/denied", answer: "off", project: null },
+  ]);
+});
+
+test("Turn on writes only what changed: new repos (on or off), flipped ones, and a picked Project", () => {
+  const sw = dialogSwitches(ROWS, { "a/new": true, "a/off": true });
+  expect(dialogAnswers({ rows: ROWS, switches: sw, turnOn: true, picks: { "a/new": "PVT_1" } })).toEqual([
+    { repo: "a/new", answer: "on", project: "PVT_1" }, { repo: "a/off", answer: "on", project: null }, { repo: "a/denied", answer: "off", project: null },
+  ]);
+  const off = dialogSwitches(ROWS, { "a/on": false });
+  expect(dialogAnswers({ rows: ROWS, switches: off, turnOn: true })).toContainEqual({ repo: "a/on", answer: "off", project: null });
+  expect(dialogAnswers({ rows: ROWS, switches: dialogSwitches(ROWS, {}), turnOn: true, picks: { "a/on": "PVT_2" } })).toContainEqual({ repo: "a/on", answer: "on", project: "PVT_2" });
+});

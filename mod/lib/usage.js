@@ -54,7 +54,7 @@ export function chooseTotals(rows) {
 function paceOf(acc, history, now) {
   const reset = ms(acc.resetAt), start = reset - HOUR, accAt = ms(acc.at) ?? now;
   const inHour = [...(history ?? []), acc].filter((r) => r && ms(r.at) != null && ms(r.at) >= start && ms(r.at) <= accAt && ms(r.resetAt) === reset);
-  const base = inHour.filter((r) => ms(r.at) <= now - PACE_WINDOW).sort((a, b) => ms(b.at) - ms(a.at))[0];
+  const base = inHour.filter((r) => ms(r.at) <= accAt - PACE_WINDOW).sort((a, b) => ms(b.at) - ms(a.at))[0];
   if (base && accAt > ms(base.at)) return Math.max(0, Math.round((acc.used - base.used) / ((accAt - ms(base.at)) / HOUR)));
   return Math.max(0, Math.round(acc.used / (Math.max(MIN, now - start) / HOUR)));
 }

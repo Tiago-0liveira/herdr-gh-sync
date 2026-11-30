@@ -404,3 +404,9 @@ test("fetchBase asks `proceed` right before the fetch and skips it when that say
   expect(seen.some((a) => a.includes("fetch"))).toBe(false);
   expect(await fetchBase(run, "/r", "origin/main", { proceed: () => true })).toEqual({ ok: true });
 });
+
+import { localKey, LOCAL_KEY as LK } from "../../mod/lib/local.js";
+test("the Local snapshot is keyed per repo (review I6); no repo keeps the old key", () => {
+  expect(localKey("org/api")).toBe("herdr-gh-sync.local/org/api");
+  expect(localKey(null)).toBe(LK);
+});

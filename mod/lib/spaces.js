@@ -60,11 +60,13 @@ export function spacesKey(spaces) {
  * Which hubs to start and stop. open: repos with ≥ 1 Space open now; prevOpen: at the last plan (null on load: no stops);
  * answering: { [repo]: true } for hubs that answered; busy: repos with an hgs command in flight (never a second one).
  * Start: on repos with a Space open whose hub doesn't answer. Stop: on repos whose last Space closed.
+ * keep: repos whose stop waits for a command in flight; the caller adds them to the next prevOpen (and plans again
+ * when the command ends), so the stop isn't lost.
  */
 export function hubPlan({ open, prevOpen = null, registry, answering = {}, busy = new Set() }) {
   const isBusy = (r) => [...busy].some((b) => low(b) === low(r));
   const ans = (r) => Object.entries(answering).some(([k, v]) => v && low(k) === low(r));
-  const start = [], stop = [];
+  const start = [], stop = [], keep = [];
   for (const r of open) {
     const e = entryOf(registry, r);
     if (!e || e[1].answer !== "on" || ans(e[0]) || isBusy(e[0]) || start.includes(e[0])) continue;
@@ -74,10 +76,11 @@ export function hubPlan({ open, prevOpen = null, registry, answering = {}, busy 
   for (const r of prevOpen ?? []) {
     if (nowOpen.has(low(r))) continue;
     const e = entryOf(registry, r);
-    if (!e || e[1].answer !== "on" || isBusy(e[0]) || stop.includes(e[0])) continue;
+    if (!e || e[1].answer !== "on" || stop.includes(e[0])) continue;
+    if (isBusy(e[0])) { if (!keep.includes(e[0])) keep.push(e[0]); continue; } // still "open" for the next plan
     stop.push(e[0]);
   }
-  return { start, stop };
+  return { start, stop, keep };
 }
 
 /** The first Space of a repo, the shown one first; null if none. */

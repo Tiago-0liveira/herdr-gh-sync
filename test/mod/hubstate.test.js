@@ -117,3 +117,7 @@ test("paneState: F1's extras: starting (hgs is starting the hub), startError, ha
 test("issuesButtonMark: needsYou is the count", () => {
   expect(issuesButtonMark({ repo: "r", state: "starting", needsYou: 2 }).mark).toBe(null);
 });
+
+test("a hub hgs is still starting shows Starting even while its port refuses (review I1)", () => {
+  expect(paneState({ space: repoSpace, registryEntry: on, sync: null, connection: "unreachable", starting: true }).state).toBe("starting");
+});

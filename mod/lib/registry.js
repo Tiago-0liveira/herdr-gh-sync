@@ -75,3 +75,33 @@ export function sameHub(a, b) {
   if (!a || !b) return !a && !b;
   return a.hubUrl === b.hubUrl && a.token === b.token;
 }
+
+// ---- the Choose repos dialog's answers (review I3): never overwrite an answer the user didn't change
+
+/** rows: the scan's repos ({ repo, readable, answer }); toggled: { repo: bool } flipped by hand → { repo: true } switched on. */
+export function dialogSwitches(rows, toggled = {}) {
+  const out = {};
+  for (const r of rows ?? []) {
+    if (r.readable === false) continue;
+    const on = r.repo in toggled ? !!toggled[r.repo] : r.answer === "on";
+    if (on) out[r.repo] = true;
+  }
+  return out;
+}
+
+/** What to save. Skip / Not now / Esc (turnOn false): off, only for repos with no answer. Turn on: a repo with no answer
+ *  gets on or off; one that has an answer is written only when its switch changed it (or a Project was picked while on).
+ *  → [{ repo, answer, project }]. */
+export function dialogAnswers({ rows, switches = {}, picks = {}, turnOn = false }) {
+  const out = [];
+  for (const r of rows ?? []) {
+    const prior = r.answer ?? null;
+    if (!turnOn) { if (prior == null) out.push({ repo: r.repo, answer: "off", project: null }); continue; }
+    const on = !!switches[r.repo];
+    const pick = on ? picks[r.repo] ?? null : null;
+    if (prior == null) out.push({ repo: r.repo, answer: on ? "on" : "off", project: pick });
+    else if (on && (prior !== "on" || pick)) out.push({ repo: r.repo, answer: "on", project: pick });
+    else if (!on && prior === "on") out.push({ repo: r.repo, answer: "off", project: null });
+  }
+  return out;
+}
