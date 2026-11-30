@@ -3,7 +3,7 @@ import { boardColumns, needsYouOrder, finishedFirst, inNeedsYou, NEEDS_YOU, ARCH
 
 // The board as the pane holds it: snapshot + live events, filters, the columns (pane-design.md §8, §13, v3).
 
-export const EVENTS_HANDLED = ["issue.updated", "issue.created", "comment.created", "comment.updated", "comment.deleted", "needs_you", "note", "cycle", "sync.state"];
+export const EVENTS_HANDLED = ["issue.updated", "issue.created", "comment.created", "comment.updated", "comment.deleted", "needs_you", "note", "cycle", "sync.state", "hub.state"];
 const ISSUE_EVENTS = new Set(["issue.updated", "issue.created", "comment.created", "comment.updated", "comment.deleted", "needs_you", "note"]);
 const FRESH_MS = 60_000;
 
@@ -71,7 +71,7 @@ export function createModel({ me = null, owner = me, now = () => Date.now() } = 
         m.seq = ev.seq;
         loading?.push(ev);
       }
-      if (ev.type === "cycle" || ev.type === "sync.state") { m.sync = ev.data; return { changedIds: [] }; }
+      if (ev.type === "cycle" || ev.type === "sync.state" || ev.type === "hub.state") { m.sync = ev.data; return { changedIds: [] }; }
       if (!ISSUE_EVENTS.has(ev.type)) return { changedIds: [] };
       const { issue, by } = ev.data;
       if (issue.gone) { issues.delete(issue.id); fresh.delete(issue.id); return { changedIds: [issue.id] }; }

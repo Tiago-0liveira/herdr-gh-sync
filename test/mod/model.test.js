@@ -13,8 +13,8 @@ function model(issues, me = "tiago") {
 const ev = (seq, type, issue, by) => ({ seq, type, data: { issue, by } });
 const claim = (worker) => ({ worker, owner: "tiago", since: "2026-11-19T11:00:00Z", host: null, terminal: null });
 
-test("EVENTS_HANDLED lists the issue, comment, Needs you, note and sync events", () => {
-  expect(EVENTS_HANDLED.sort()).toEqual(["comment.created", "comment.deleted", "comment.updated", "cycle", "issue.created", "issue.updated", "needs_you", "note", "sync.state"].sort());
+test("EVENTS_HANDLED lists the issue, comment, Needs you, note, sync and hub state events", () => {
+  expect(EVENTS_HANDLED.sort()).toEqual(["comment.created", "comment.deleted", "comment.updated", "cycle", "issue.created", "issue.updated", "needs_you", "note", "sync.state", "hub.state"].sort());
 });
 
 test("a needs_you event moves the issue into Needs you; clearing it moves it back", () => {
@@ -332,4 +332,10 @@ test("applying a needs_you event with a newer issue replaces it", () => {
   const r = m.applyEvent(ev(1, "needs_you", hubIssue(12, { version: 2, needsYou: { at: "2026-11-19T11:00:00Z", by: "mbp", host: null, terminal: null } }), "mbp"));
   expect(r.changedIds).toEqual(["12"]);
   expect(m.issue("12").version).toBe(2);
+});
+
+test("hub.state carries the /sync body: the model keeps it as sync", () => {
+  const m = createModel({});
+  m.applyEvent({ type: "hub.state", seq: 3, data: { state: "asleep", stateSince: "2026-11-30T03:10:00Z" } });
+  expect(m.sync).toEqual({ state: "asleep", stateSince: "2026-11-30T03:10:00Z" });
 });
