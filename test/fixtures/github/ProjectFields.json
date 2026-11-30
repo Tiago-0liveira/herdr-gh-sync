@@ -9,9 +9,9 @@
   "data": {
    "rateLimit": {
     "cost": 1,
-    "remaining": 4927,
+    "remaining": 4920,
     "limit": 5000,
-    "resetAt": "2026-11-19T13:53:59Z"
+    "resetAt": "2026-11-30T08:23:20Z"
    },
    "node": {
     "title": "herdr-gh-sync sandbox",
@@ -194,11 +194,6 @@
        "configuration": {
         "iterations": [
          {
-          "id": "f05e2372",
-          "title": "Sprint 1",
-          "startDate": "2026-11-09"
-         },
-         {
           "id": "3e77a398",
           "title": "Sprint 2",
           "startDate": "2026-11-23"
@@ -209,7 +204,13 @@
           "startDate": "2026-12-07"
          }
         ],
-        "completedIterations": []
+        "completedIterations": [
+         {
+          "id": "f05e2372",
+          "title": "Sprint 1",
+          "startDate": "2026-11-09"
+         }
+        ]
        }
       },
       {
@@ -223,6 +224,18 @@
        "id": "PVTF_lAHOAMdnz84BsVcVzhqkEBM",
        "name": "Target date",
        "dataType": "DATE"
+      },
+      {
+       "__typename": "ProjectV2Field",
+       "id": "PVTF_lAHOAMdnz84BsVcVzhqlBek",
+       "name": "Worker",
+       "dataType": "TEXT"
+      },
+      {
+       "__typename": "ProjectV2Field",
+       "id": "PVTF_lAHOAMdnz84BsVcVzhqlBfY",
+       "name": "Created by",
+       "dataType": "TEXT"
       }
      ]
     }

@@ -86,7 +86,7 @@ herdr-gh-sync/
     mod-agents/              bun tests for mod-agents/lib/*.js; checks its shared keys match mod/lib
     live/                    opt-in (HGS_LIVE=1) against the sandbox only
     fakes/                   fake-github.ts, clock.ts
-    fixtures/github/         responses recorded once from the sandbox (Assigned.json hand-written until re-recorded)
+    fixtures/github/         responses recorded read-only from the sandbox by scripts/record-fixtures.ts
     fixtures/store/          v2.sql: the v2 DDL, verbatim, for migration tests
 
   scripts/

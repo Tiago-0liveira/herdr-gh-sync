@@ -10,9 +10,9 @@
   "data": {
    "rateLimit": {
     "cost": 1,
-    "remaining": 4923,
+    "remaining": 4914,
     "limit": 5000,
-    "resetAt": "2026-11-19T13:53:59Z"
+    "resetAt": "2026-11-30T08:23:20Z"
    },
    "repository": {
     "assignableUsers": {

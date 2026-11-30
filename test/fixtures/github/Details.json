@@ -14,9 +14,9 @@
   "data": {
    "rateLimit": {
     "cost": 1,
-    "remaining": 4924,
+    "remaining": 4915,
     "limit": 5000,
-    "resetAt": "2026-11-19T13:53:59Z"
+    "resetAt": "2026-11-30T08:23:20Z"
    },
    "nodes": [
     {
@@ -28,13 +28,13 @@
      "stateReason": null,
      "createdAt": "2026-11-19T12:29:44Z",
      "updatedAt": "2026-11-19T12:32:03Z",
+     "closedAt": null,
      "repository": {
       "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox"
      },
      "author": {
       "login": "Tiago-0liveira"
      },
-     "duplicateOf": null,
      "labels": {
       "nodes": [
        {
@@ -49,24 +49,24 @@
        }
       ]
      },
-     "milestone": {
-      "title": "v0.1"
-     },
-     "issueType": null,
      "parent": null,
      "subIssues": {
       "nodes": [
        {
-        "id": "I_kwDOV0Snes8AAAABgs-UFg"
+        "id": "I_kwDOV0Snes8AAAABgs-UFg",
+        "number": 2
        },
        {
-        "id": "I_kwDOV0Snes8AAAABgs-XCg"
+        "id": "I_kwDOV0Snes8AAAABgs-XCg",
+        "number": 3
        },
        {
-        "id": "I_kwDOV0Snes8AAAABgs-ZhA"
+        "id": "I_kwDOV0Snes8AAAABgs-ZhA",
+        "number": 4
        },
        {
-        "id": "I_kwDOV0Snes8AAAABgs-cRA"
+        "id": "I_kwDOV0Snes8AAAABgs-cRA",
+        "number": 5
        }
       ]
      },
@@ -77,9 +77,6 @@
       "nodes": []
      },
      "relatesTo": {
-      "nodes": []
-     },
-     "closedByPullRequestsReferences": {
       "nodes": []
      },
      "comments": {
@@ -109,89 +106,6 @@
         "updatedAt": "2026-11-19T12:32:03Z"
        }
       ]
-     },
-     "projectItems": {
-      "nodes": [
-       {
-        "id": "PVTI_lAHOAMdnz84BsVcVzhKJwtg",
-        "isArchived": false,
-        "project": {
-         "id": "PVT_kwHOAMdnz84BsVcV"
-        },
-        "fieldValues": {
-         "nodes": [
-          {
-           "__typename": "ProjectV2ItemFieldUserValue"
-          },
-          {
-           "__typename": "ProjectV2ItemFieldRepositoryValue"
-          },
-          {
-           "__typename": "ProjectV2ItemFieldLabelValue"
-          },
-          {
-           "__typename": "ProjectV2ItemFieldMilestoneValue"
-          },
-          {
-           "__typename": "ProjectV2ItemFieldTextValue",
-           "text": "Epic: textkit v0.1 — a tiny text utilities library",
-           "field": {
-            "name": "Title"
-           }
-          },
-          {
-           "__typename": "ProjectV2ItemFieldSingleSelectValue",
-           "name": "In progress",
-           "field": {
-            "name": "Status"
-           }
-          },
-          {
-           "__typename": "ProjectV2ItemFieldSingleSelectValue",
-           "name": "P0",
-           "field": {
-            "name": "Priority"
-           }
-          },
-          {
-           "__typename": "ProjectV2ItemFieldSingleSelectValue",
-           "name": "XL",
-           "field": {
-            "name": "Size"
-           }
-          },
-          {
-           "__typename": "ProjectV2ItemFieldNumberValue",
-           "number": 21,
-           "field": {
-            "name": "Estimate"
-           }
-          },
-          {
-           "__typename": "ProjectV2ItemFieldIterationValue",
-           "title": "Sprint 1",
-           "field": {
-            "name": "Iteration"
-           }
-          },
-          {
-           "__typename": "ProjectV2ItemFieldDateValue",
-           "date": "2026-11-09",
-           "field": {
-            "name": "Start date"
-           }
-          },
-          {
-           "__typename": "ProjectV2ItemFieldDateValue",
-           "date": "2026-12-06",
-           "field": {
-            "name": "Target date"
-           }
-          }
-         ]
-        }
-       }
-      ]
      }
     },
     {
@@ -203,13 +117,13 @@
      "stateReason": "COMPLETED",
      "createdAt": "2026-11-19T12:30:04Z",
      "updatedAt": "2026-11-19T12:36:04Z",
+     "closedAt": "2026-11-19T12:36:04Z",
      "repository": {
       "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox"
      },
      "author": {
       "login": "Tiago-0liveira"
      },
-     "duplicateOf": null,
      "labels": {
       "nodes": [
        {
@@ -223,12 +137,9 @@
      "assignees": {
       "nodes": []
      },
-     "milestone": {
-      "title": "v0.1"
-     },
-     "issueType": null,
      "parent": {
-      "id": "I_kwDOV0Snes8AAAABgs-UFg"
+      "id": "I_kwDOV0Snes8AAAABgs-UFg",
+      "number": 2
      },
      "subIssues": {
       "nodes": []
@@ -242,12 +153,10 @@
      "relatesTo": {
       "nodes": [
        {
-        "id": "I_kwDOV0Snes8AAAABgs_a3g"
+        "id": "I_kwDOV0Snes8AAAABgs_a3g",
+        "number": 29
        }
       ]
-     },
-     "closedByPullRequestsReferences": {
-      "nodes": []
      },
      "comments": {
       "pageInfo": {
@@ -255,86 +164,6 @@
        "endCursor": null
       },
       "nodes": []
-     },
-     "projectItems": {
-      "nodes": [
-       {
-        "id": "PVTI_lAHOAMdnz84BsVcVzhKJw1E",
-        "isArchived": false,
-        "project": {
-         "id": "PVT_kwHOAMdnz84BsVcV"
-        },
-        "fieldValues": {
-         "nodes": [
-          {
-           "__typename": "ProjectV2ItemFieldRepositoryValue"
-          },
-          {
-           "__typename": "ProjectV2ItemFieldLabelValue"
-          },
-          {
-           "__typename": "ProjectV2ItemFieldMilestoneValue"
-          },
-          {
-           "__typename": "ProjectV2ItemFieldTextValue",
-           "text": "Add wordCount(text)",
-           "field": {
-            "name": "Title"
-           }
-          },
-          {
-           "__typename": "ProjectV2ItemFieldSingleSelectValue",
-           "name": "Done",
-           "field": {
-            "name": "Status"
-           }
-          },
-          {
-           "__typename": "ProjectV2ItemFieldSingleSelectValue",
-           "name": "P1",
-           "field": {
-            "name": "Priority"
-           }
-          },
-          {
-           "__typename": "ProjectV2ItemFieldSingleSelectValue",
-           "name": "XS",
-           "field": {
-            "name": "Size"
-           }
-          },
-          {
-           "__typename": "ProjectV2ItemFieldNumberValue",
-           "number": 1,
-           "field": {
-            "name": "Estimate"
-           }
-          },
-          {
-           "__typename": "ProjectV2ItemFieldIterationValue",
-           "title": "Sprint 1",
-           "field": {
-            "name": "Iteration"
-           }
-          },
-          {
-           "__typename": "ProjectV2ItemFieldDateValue",
-           "date": "2026-11-10",
-           "field": {
-            "name": "Start date"
-           }
-          },
-          {
-           "__typename": "ProjectV2ItemFieldDateValue",
-           "date": "2026-11-12",
-           "field": {
-            "name": "Target date"
-           }
-          }
-         ]
-        }
-       }
-      ]
      }
     },
     {
@@ -346,13 +175,13 @@
      "stateReason": null,
      "createdAt": "2026-11-19T12:30:35Z",
      "updatedAt": "2026-11-19T12:30:35Z",
+     "closedAt": null,
      "repository": {
       "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox"
      },
      "author": {
       "login": "Tiago-0liveira"
      },
-     "duplicateOf": null,
      "labels": {
       "nodes": [
        {
@@ -366,10 +195,6 @@
      "assignees": {
       "nodes": []
      },
-     "milestone": {
-      "title": "v0.1"
-     },
-     "issueType": null,
      "parent": null,
      "subIssues": {
       "nodes": []
@@ -383,12 +208,10 @@
      "relatesTo": {
       "nodes": [
        {
-        "id": "I_kwDOV0Snes8AAAABgs-fWQ"
+        "id": "I_kwDOV0Snes8AAAABgs-fWQ",
+        "number": 6
        }
       ]
-     },
-     "closedByPullRequestsReferences": {
-      "nodes": []
      },
      "comments": {
       "pageInfo": {
@@ -396,72 +219,6 @@
        "endCursor": null
       },
       "nodes": []
-     },
-     "projectItems": {
-      "nodes": [
-       {
-        "id": "PVTI_lAHOAMdnz84BsVcVzhKJypE",
-        "isArchived": false,
-        "project": {
-         "id": "PVT_kwHOAMdnz84BsVcV"
-        },
-        "fieldValues": {
-         "nodes": [
-          {
-           "__typename": "ProjectV2ItemFieldRepositoryValue"
-          },
-          {
-           "__typename": "ProjectV2ItemFieldLabelValue"
-          },
-          {
-           "__typename": "ProjectV2ItemFieldMilestoneValue"
-          },
-          {
-           "__typename": "ProjectV2ItemFieldTextValue",
-           "text": "slugify drops non-ASCII letters (é should become e)",
-           "field": {
-            "name": "Title"
-           }
-          },
-          {
-           "__typename": "ProjectV2ItemFieldSingleSelectValue",
-           "name": "Ready",
-           "field": {
-            "name": "Status"
-           }
-          },
-          {
-           "__typename": "ProjectV2ItemFieldSingleSelectValue",
-           "name": "P1",
-           "field": {
-            "name": "Priority"
-           }
-          },
-          {
-           "__typename": "ProjectV2ItemFieldSingleSelectValue",
-           "name": "S",
-           "field": {
-            "name": "Size"
-           }
-          },
-          {
-           "__typename": "ProjectV2ItemFieldNumberValue",
-           "number": 2,
-           "field": {
-            "name": "Estimate"
-           }
-          },
-          {
-           "__typename": "ProjectV2ItemFieldIterationValue",
-           "title": "Sprint 2",
-           "field": {
-            "name": "Iteration"
-           }
-          }
-         ]
-        }
-       }
-      ]
      }
     },
     {
@@ -473,14 +230,12 @@
      "stateReason": "DUPLICATE",
      "createdAt": "2026-11-19T12:30:44Z",
      "updatedAt": "2026-11-19T12:36:14Z",
+     "closedAt": "2026-11-19T12:36:14Z",
      "repository": {
       "nameWithOwner": "Tiago-0liveira/herdr-gh-sync-sandbox"
      },
      "author": {
       "login": "Tiago-0liveira"
-     },
-     "duplicateOf": {
-      "id": "I_kwDOV0Snes8AAAABgs_KMA"
      },
      "labels": {
       "nodes": [
@@ -495,8 +250,6 @@
      "assignees": {
       "nodes": []
      },
-     "milestone": null,
-     "issueType": null,
      "parent": null,
      "subIssues": {
       "nodes": []
@@ -508,9 +261,6 @@
       "nodes": []
      },
      "relatesTo": {
-      "nodes": []
-     },
-     "closedByPullRequestsReferences": {
       "nodes": []
      },
      "comments": {
@@ -528,41 +278,6 @@
         "body": "Duplicate of #22.",
         "createdAt": "2026-11-19T12:32:22Z",
         "updatedAt": "2026-11-19T12:32:22Z"
-       }
-      ]
-     },
-     "projectItems": {
-      "nodes": [
-       {
-        "id": "PVTI_lAHOAMdnz84BsVcVzhKJzBc",
-        "isArchived": false,
-        "project": {
-         "id": "PVT_kwHOAMdnz84BsVcV"
-        },
-        "fieldValues": {
-         "nodes": [
-          {
-           "__typename": "ProjectV2ItemFieldRepositoryValue"
-          },
-          {
-           "__typename": "ProjectV2ItemFieldLabelValue"
-          },
-          {
-           "__typename": "ProjectV2ItemFieldTextValue",
-           "text": "Accented letters vanish from slugs",
-           "field": {
-            "name": "Title"
-           }
-          },
-          {
-           "__typename": "ProjectV2ItemFieldSingleSelectValue",
-           "name": "Done",
-           "field": {
-            "name": "Status"
-           }
-          }
-         ]
-        }
        }
       ]
      }

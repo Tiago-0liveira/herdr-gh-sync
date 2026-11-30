@@ -32,17 +32,17 @@ test("details of #1 parse with 4 sub-issue links", async () => {
   expect(epic.comments[0]!.id).toBe((state as any)["comment:0"]);
 });
 
-test("the recorded Details still parse; extra fields (PRs, projectItems) are ignored", async () => {
+test("the recorded Details parse to GhIssue; every link end carries the sandbox number of its node", async () => {
   const { gh } = client();
   const issues = await gh.issueDetails([node("epic")]);
-  expect(issues.length).toBeGreaterThan(0);
+  expect(issues.map((i) => i.number)).toEqual([1, 9, 22, 26]);
+  const numberOf = new Map(Object.entries(state as any).filter(([k]) => k.startsWith("issue:")).map(([, v]: any) => [v.node as string, v.number as number]));
   for (const i of issues) {
     expect(Object.keys(i).sort()).toEqual(["assignees", "author", "body", "closedAt", "comments", "commentsEndCursor", "createdAt", "labels", "links", "nodeId", "number", "repo", "state", "stateReason", "title", "updatedAt"]);
-    // The recorded link nodes carry no number: the far end's is undefined, the issue's own end takes its own number.
     for (const l of i.links) {
-      const [own, far] = l.from === i.nodeId ? [l.fromNumber, l.toNumber] : [l.toNumber, l.fromNumber];
-      expect(own).toBe(i.number);
-      expect(far).toBeUndefined();
+      expect(l.from === i.nodeId || l.to === i.nodeId).toBe(true);
+      expect(l.fromNumber).toBe(numberOf.get(l.from)!);
+      expect(l.toNumber).toBe(numberOf.get(l.to)!);
     }
   }
 });
@@ -84,8 +84,9 @@ test("project fields include Status with Backlog, Ready, In progress, In review,
   const status = fields.find((f) => f.name === "Status")!;
   expect(status.options.map((o) => o.name)).toEqual(["Backlog", "Ready", "In progress", "In review", "Done"]);
   expect(status.options[0]!.color).toBe("GREEN");
+  // Sprint 1 is recorded under completedIterations; it still comes first by start date.
   expect(fields.find((f) => f.name === "Iteration")!.options.map((o) => o.name)).toEqual(["Sprint 1", "Sprint 2", "Sprint 3"]);
-  expect(fields.map((f) => f.name)).not.toContain("Worker");
+  expect(fields.find((f) => f.name === "Worker")).toMatchObject({ dataType: "TEXT", options: [] });
 });
 
 test("each response's rateLimit.cost is added to pointsUsed", async () => {
@@ -132,15 +133,42 @@ test("HTTP 502 is a transient error; a GraphQL NOT_FOUND is permanent", async ()
   expect(e3.permanent).toBe(false); expect(e3.rateLimited).toBe(true);
 });
 
-test("assigned page parses", async () => {
+test("the recorded open Assigned page parses; its last page has no endCursor", async () => {
   const { gh } = client();
   const page = await gh.searchAssigned("repo:Tiago-0liveira/herdr-gh-sync-sandbox is:issue is:open assignee:Tiago-0liveira");
+  expect(page.items.map((i) => i.number)).toEqual([32, 29, 20, 17, 12, 7, 6, 5, 2, 1]);
   const by = (n: number) => page.items.find((i) => i.number === n)!;
-  expect(by(3)).toMatchObject({ state: "OPEN", status: "In progress", onProject: true, closedAt: null });
-  expect(by(9)).toMatchObject({ status: null, onProject: false });
-  expect(by(26)).toMatchObject({ state: "CLOSED", closedAt: "2026-11-20T10:00:00Z", status: "Done" });
+  expect(by(29)).toEqual({ nodeId: "I_kwDOV0Snes8AAAABgs_a3g", number: 29, updatedAt: "2026-11-20T09:11:08Z", closedAt: null, state: "OPEN", status: "In progress", onProject: true, repo: "Tiago-0liveira/herdr-gh-sync-sandbox" });
+  expect(by(32).status).toBe("Backlog");
+  expect(by(7).status).toBe("In review");
+  expect(page.endCursor).toBeNull(); // hasNextPage is false
+  for (const i of page.items) expect(i).toMatchObject({ state: "OPEN", closedAt: null, onProject: true, repo: "Tiago-0liveira/herdr-gh-sync-sandbox" });
+});
+
+test("the recorded closed Assigned page parses with closedAt and the last Status", async () => {
+  const fx = await Bun.file(`${dir}Assigned-closed.json`).json();
+  const f = (async () => new Response(JSON.stringify(fx.response), { status: 200 })) as unknown as typeof fetch;
+  const gh = new GraphQLGitHub({ token: "t", repo: "Tiago-0liveira/herdr-gh-sync-sandbox", repoId: "R_kgDOV0Sneg", projectId: "PVT_kwHOAMdnz84BsVcV", fetch: f });
+  const page = await gh.searchAssigned(fx.request.variables.query);
+  expect(page.items).toEqual([
+    { nodeId: "I_kwDOV0Snes8AAAABgs_PRA", number: 24, updatedAt: "2026-11-19T12:36:09Z", closedAt: "2026-11-19T12:36:09Z", state: "CLOSED", status: "Done", onProject: true, repo: "Tiago-0liveira/herdr-gh-sync-sandbox" },
+    { nodeId: "I_kwDOV0Snes8AAAABgs-qWw", number: 10, updatedAt: "2026-11-23T14:04:14Z", closedAt: "2026-11-23T14:04:14Z", state: "CLOSED", status: "In review", onProject: true, repo: "Tiago-0liveira/herdr-gh-sync-sandbox" },
+  ]);
+  expect(page.endCursor).toBeNull();
+});
+
+test("an issue only on another project is onProject false with no Status; a page with more has an endCursor", async () => {
+  const response = { data: { rateLimit: { cost: 1, remaining: 4999, limit: 5000, resetAt: "2026-11-30T09:00:00Z" }, search: {
+    pageInfo: { hasNextPage: true, endCursor: "c1" },
+    nodes: [
+      { id: "I_9", number: 9, updatedAt: "2026-11-20T10:00:00Z", closedAt: null, state: "OPEN", repository: { nameWithOwner: "a/b" }, projectItems: { nodes: [{ project: { id: "PVT_other" }, fieldValueByName: { name: "Done" } }] } },
+      { id: "I_8", number: 8, updatedAt: "2026-11-20T10:00:00Z", closedAt: null, state: "OPEN", repository: { nameWithOwner: "a/b" }, projectItems: { nodes: [] } },
+      { id: "I_7", number: 7, updatedAt: "2026-11-20T10:00:00Z", closedAt: null, state: "OPEN", repository: { nameWithOwner: "a/b" }, projectItems: { nodes: [{ project: { id: "P" }, fieldValueByName: null }] } },
+    ] } } };
+  const gh = new GraphQLGitHub({ token: "t", repo: "a/b", repoId: "R", projectId: "P", fetch: (async () => new Response(JSON.stringify(response))) as unknown as typeof fetch });
+  const page = await gh.searchAssigned("repo:a/b is:issue is:open assignee:x");
+  expect(page.items.map((i) => [i.number, i.onProject, i.status])).toEqual([[9, false, null], [8, false, null], [7, true, null]]);
   expect(page.endCursor).toBe("c1");
-  for (const i of page.items) expect(i.repo).toBe("Tiago-0liveira/herdr-gh-sync-sandbox");
 });
 
 test("the Assigned document pages at 100 and reads the Status by name", () => {

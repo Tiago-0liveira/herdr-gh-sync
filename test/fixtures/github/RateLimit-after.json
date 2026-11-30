@@ -7,9 +7,9 @@
   "data": {
    "rateLimit": {
     "cost": 1,
-    "remaining": 4986,
+    "remaining": 4979,
     "limit": 5000,
-    "resetAt": "2026-11-19T13:57:59Z"
+    "resetAt": "2026-11-30T08:39:59Z"
    },
    "viewer": {
     "login": "Tiago-0liveira"
