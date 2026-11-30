@@ -31,3 +31,20 @@ test("issuing again for a name replaces the old token", () => {
   expect(a.verify(t1)).toBeNull();
   expect(a.verify(t2)!.role).toBe("read");
 });
+test("ensure creates the user with the given token, keeps it when unchanged, replaces a different hash", () => {
+  const s = new Store(":memory:");
+  const a = new Auth(s);
+  expect(a.ensure("Tiago-0liveira", "hgs_one", "admin")).toBe(true);
+  expect(a.verify("hgs_one")).toEqual({ name: "Tiago-0liveira", role: "admin", owner: "Tiago-0liveira" });
+  expect(a.ensure("Tiago-0liveira", "hgs_one", "admin")).toBe(false);
+  expect(a.ensure("Tiago-0liveira", "hgs_two", "admin")).toBe(true);
+  expect(a.verify("hgs_one")).toBeNull();
+  expect(a.verify("hgs_two")!.name).toBe("Tiago-0liveira");
+});
+test("ensure restores a revoked user with the new role", () => {
+  const a = new Auth(new Store(":memory:"));
+  const t = a.issue("alex", "read");
+  a.revoke("alex");
+  expect(a.ensure("alex", t, "admin")).toBe(true);
+  expect(a.verify(t)).toEqual({ name: "alex", role: "admin", owner: "alex" });
+});

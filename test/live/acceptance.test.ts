@@ -7,11 +7,13 @@ import { join } from "node:path";
 import { Store } from "../../src/store/store.ts";
 import { EventHub } from "../../src/hub/events.ts";
 import { GraphQLGitHub } from "../../src/sync/graphql.ts";
-import { ScopedGitHub, SANDBOX } from "../../src/sync/scope.ts";
+import { ScopedGitHub } from "../../src/sync/scope.ts";
 import { initHub } from "../../src/sync/init.ts";
 import { runCycle } from "../../src/sync/cycle.ts";
 import type { GitHubClient } from "../../src/sync/github.ts";
 
+/** The sandbox repo and Project this live test reads (sandbox/README.md). */
+const SANDBOX = { repo: "Tiago-0liveira/herdr-gh-sync-sandbox", repoId: "R_kgDOV0Sneg", projectId: "PVT_kwHOAMdnz84BsVcV" };
 const LIVE = process.env.HGS_LIVE === "1" && !!process.env.GH_TOKEN;
 const MAX_POINTS = 150, MIN_REMAINING = 1000;
 

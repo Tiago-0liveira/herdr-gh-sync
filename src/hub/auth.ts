@@ -26,6 +26,14 @@ export class Auth {
     return token;
   }
 
+  /** Makes `name` hold exactly this token (stores its SHA-256) with `role`; returns whether anything changed. The registry token's user. */
+  ensure(name: string, token: string, role: Role): boolean {
+    const cur = this.verify(token);
+    if (cur && cur.name === name && cur.role === role && cur.owner === name) return false;
+    this.store.putUser({ name, hash: sha256(token), role, owner: name });
+    return true;
+  }
+
   verify(token: string | null | undefined): Identity | null {
     if (!token) return null;
     return this.store.userByHash(sha256(token));
