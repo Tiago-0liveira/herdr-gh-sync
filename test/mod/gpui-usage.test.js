@@ -86,3 +86,20 @@ test("hgs hub/repo commands run only inside cx.spawn, and only the panel copy pl
   expect(cmd).toMatch(/cx\.spawn\(async \(cx\) => \{[\s\S]*exec\("hgs"/);
   expect(cmd).toContain("this.busy.has(repo)");
 });
+
+test("once per Herdr session lives in memory, never in persisted shared() keys (review I7)", () => {
+  const src = readFileSync(join(import.meta.dir, "../../mod/main.js"), "utf8");
+  expect(src).not.toMatch(/herdr-gh-sync\.prompted|herdr-gh-sync\.reposDialog/);
+  expect(src).toMatch(/this\.prompted \?\?= new Set\(\)/);
+});
+
+test("the panel copy watches spaces() from a timer, so hubs follow while it is hidden (review I8)", () => {
+  const src = readFileSync(join(import.meta.dir, "../../mod/main.js"), "utf8");
+  expect(src).toMatch(/cx\.timer\.every\(2000, \(cx\) => \{ this\.watchSpaces\(cx\);/);
+});
+
+test("a snapshot for another repo's hub is dropped when it lands (review I4)", () => {
+  const src = readFileSync(join(import.meta.dir, "../../mod/main.js"), "utf8");
+  const body = /\n  async loadSnapshot\(cx, seq\)\s*\{([\s\S]*?)\n  \}/.exec(src)?.[1];
+  expect(body).toMatch(/if \(this\.cfg !== cfg\) return;\s*\n\s*this\.model\.applySnapshot/);
+});

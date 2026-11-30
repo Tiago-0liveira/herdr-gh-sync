@@ -1,9 +1,9 @@
 // The Local column's git reader (spec 2026-11-23 §1), mixed into the Pane class like actions.js. It runs only from
 // spawns that afterRuns (or Start) starts, never from render; the rules are in ./lib/local.js and ./lib/local-read.js.
-// One read at a time per copy; copies share the snapshot through LOCAL_KEY, so a copy skips a read another one just made.
+// One read at a time per copy; copies of one repo share the snapshot through its key (localKey(repo)), so a copy skips a read another one just made.
 import { exec, shared, setShared, checking, focused, panes, spaces, layout } from "herdr";
 import { copyShown, BOARDS_KEY } from "./lib/board-tab.js";
-import { LOCAL_KEY, READ_MS, localNext, localValue, localPublishNeeded, canFetch, localToShared, checkoutCache, cachedCheckout, checkoutAfterRead, fetchStillMine } from "./lib/local.js";
+import { READ_MS, localNext, localValue, localPublishNeeded, canFetch, localToShared, checkoutCache, cachedCheckout, checkoutAfterRead, fetchStillMine } from "./lib/local.js";
 import { readLocal, fetchBase } from "./lib/local-read.js";
 import { startCandidates, isCheckoutOf } from "./lib/runs.js";
 import { parsePrefs, PREFS_KEY } from "./lib/settings.js";
@@ -74,37 +74,37 @@ export const localReader = {
    *  heartbeat. Never two reads at once in this copy; every failure is quiet. */
   async readLocalOnce(cx, { force = false } = {}) {
     const mine = () => ({ reading: !!this.localReading, fetching: !!this.fetching, tryAt: this.fetchTryAt ?? null });
-    if (localNext({ now: Date.now(), prev: shared(LOCAL_KEY), mine: mine(), force }).kind !== "read") return;
+    if (localNext({ now: Date.now(), prev: shared(this.localKeyNow()), mine: mine(), force }).kind !== "read") return;
     this.localReading = true;
     try {
       const folder = await this.localCheckout();
       const now = Date.now();
       if (!folder) {
         const empty = { at: now, base: null, fetchedAt: null, fetchFailed: false, fetchTryAt: null, byIssue: {}, noCheckout: true };
-        if (localPublishNeeded(shared(LOCAL_KEY), empty, now)) { setShared(LOCAL_KEY, localToShared(empty)); cx.notify(); }
+        if (localPublishNeeded(shared(this.localKeyNow()), empty, now)) { setShared(this.localKeyNow(), localToShared(empty)); cx.notify(); }
         return;
       }
       const numbers = new Set(this.model.all().map((i) => i.number).filter((n) => n != null));
       const base = this.launch?.base ?? "origin/HEAD";
       let snap = await readLocal(exec, folder, base, numbers, { now });
       this.localMain = checkoutAfterRead(this.localMain, snap);
-      if (!snap) { if (shared(LOCAL_KEY) != null) { setShared(LOCAL_KEY, null); cx.notify(); } return; } // unknown looks unknown
+      if (!snap) { if (shared(this.localKeyNow()) != null) { setShared(this.localKeyNow(), null); cx.notify(); } return; } // unknown looks unknown
       const enabled = parsePrefs(shared(PREFS_KEY)).fetchBase;
-      let step = localNext({ now, prev: shared(LOCAL_KEY), mine: mine(), snapshot: snap, enabled, canFetch: canFetch(snap) });
+      let step = localNext({ now, prev: shared(this.localKeyNow()), mine: mine(), snapshot: snap, enabled, canFetch: canFetch(snap) });
       if (step.kind === "fetch") {
         this.fetching = true;
         this.fetchTryAt = step.tryAt;
         // Publish the try time before fetching, so another copy's fetchDue sees it and doesn't fetch too.
-        setShared(LOCAL_KEY, localToShared(localValue(snap, shared(LOCAL_KEY), { tryAt: step.tryAt })));
+        setShared(this.localKeyNow(), localToShared(localValue(snap, shared(this.localKeyNow()), { tryAt: step.tryAt })));
         let r = { ok: false };
         try {
           // The main worktree: its FETCH_HEAD is the one read. Another copy that tried at the same moment fetches instead.
-          r = await fetchBase(exec, snap.main ?? folder, snap.base, { proceed: () => fetchStillMine(shared(LOCAL_KEY), step.tryAt) });
+          r = await fetchBase(exec, snap.main ?? folder, snap.base, { proceed: () => fetchStillMine(shared(this.localKeyNow()), step.tryAt) });
           if (r.ok) snap = (await readLocal(exec, folder, base, numbers, { now: Date.now() })) ?? snap;
         } finally { this.fetching = false; }
-        step = { kind: "publish", value: localValue(snap, shared(LOCAL_KEY), r.skipped ? { tryAt: this.fetchTryAt } : { tryAt: this.fetchTryAt, fetchFailed: !r.ok }) };
+        step = { kind: "publish", value: localValue(snap, shared(this.localKeyNow()), r.skipped ? { tryAt: this.fetchTryAt } : { tryAt: this.fetchTryAt, fetchFailed: !r.ok }) };
       }
-      if (step.kind === "publish") { setShared(LOCAL_KEY, localToShared(step.value)); cx.notify(); }
+      if (step.kind === "publish") { setShared(this.localKeyNow(), localToShared(step.value)); cx.notify(); }
     } catch { /* exec or shared state failed: keep what was there, try again next round */ }
     finally { this.localReading = false; }
   },
