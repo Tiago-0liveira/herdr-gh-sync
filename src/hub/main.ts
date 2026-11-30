@@ -113,6 +113,7 @@ async function main(argv: string[]): Promise<number> {
     const before = await gh.rateLimit();
     log({ msg: "rateLimit before", remaining: before.remaining });
     const r = await initHub({ store, gh, repo: cfg.repo });
+    store.meta.set("imported", new Date().toISOString()); // so serve doesn't import again
     log({ msg: "init", ...r, login: store.meta.get("hubLogin"), points: gh.pointsUsed() });
     return 0;
   }
@@ -122,7 +123,9 @@ async function main(argv: string[]): Promise<number> {
     const store = openStore(cfg);
     const gh = github(cfg, ghToken());
     const hubLogin = store.meta.get("hubLogin") ?? PROVISIONAL_ADMIN; // an empty store imports first and learns it
-    const loop = new SyncLoop({ store, gh, events: new EventHub(), clock: realClock, hubLogin, repo: cfg.repo, intervalMs: cfg.intervalMs, log, importWhenEmpty: true });
+    // The registry's Project (and sleep), as serve reads them, so one manual cycle doesn't flip the store's Project.
+    const loop = new SyncLoop({ store, gh, events: new EventHub(), clock: realClock, hubLogin, repo: cfg.repo, intervalMs: cfg.intervalMs, log, importWhenEmpty: true,
+      settings: registryReader(paths().registry, cfg.repo, () => Date.now()) });
     const r = await loop.runNow();
     console.log(JSON.stringify(r, null, rest.includes("--json") ? undefined : 2));
     return 0;
@@ -144,12 +147,13 @@ async function main(argv: string[]): Promise<number> {
       store, gh, events, clock: realClock, hubLogin: known ?? PROVISIONAL_ADMIN, repo: cfg.repo, intervalMs: cfg.intervalMs, log, backupDir,
       settings: registryReader(paths().registry, cfg.repo, () => Date.now()),
       importWhenEmpty: true,
+      onTurnedOff: () => { void stop(); },
       onLogin: (login) => { if (auth.ensure(login, cfg.token, "admin")) log({ msg: "admin user set from the registry", name: login }); },
     });
     const server = startServer({ store, auth, events, sync: loop, options: new StoreOptions(store), port: cfg.port });
+    async function stop() { loop.stop(); await server.stop(); store.close(); process.exit(0); }
     log({ msg: "serving", url: server.url, repo: cfg.repo, login: known, intervalMs: cfg.intervalMs });
     loop.start();
-    const stop = async () => { loop.stop(); await server.stop(); store.close(); process.exit(0); };
     process.on("SIGINT", stop);
     process.on("SIGTERM", stop);
     return -1; // keep running

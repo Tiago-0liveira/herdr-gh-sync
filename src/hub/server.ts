@@ -98,7 +98,8 @@ export function nightlyDue(now: Date, lastBackupIso: string | null): boolean {
   return !lastBackupIso || localDate(new Date(lastBackupIso)) !== localDate(now);
 }
 
-export interface LoopSettings { sleepAfterMin: number; project: ProjectRef | "none" | null }
+/** answer: the registry entry's; anything but "on" (or a gone entry, null) stops the hub. Absent: not checked. */
+export interface LoopSettings { sleepAfterMin: number; project: ProjectRef | "none" | null; answer?: "on" | "off" | "never" | null }
 
 export interface LoopDeps {
   store: Store; gh: GitHubClient; events: EventHub; clock: Clock; hubLogin: string; repo: string; intervalMs: number;
@@ -118,6 +119,8 @@ export interface LoopDeps {
    */
   importWhenEmpty?: boolean;
   onLogin?: (login: string) => void;
+  /** The repo was turned off (or removed) in the registry: main.ts shuts the process down. */
+  onTurnedOff?: () => void;
 }
 
 const MIN = 60_000;
@@ -169,7 +172,7 @@ export class SyncLoop implements SyncControl {
     if (!this.d.settings) { this.cfg = { sleepAfterMin: DEFAULT_SLEEP_AFTER_MIN, project: this.storedChoice() }; return; }
     try {
       const s = this.d.settings();
-      this.cfg = { sleepAfterMin: Number.isFinite(s.sleepAfterMin) ? s.sleepAfterMin : DEFAULT_SLEEP_AFTER_MIN, project: s.project ?? this.storedChoice() };
+      this.cfg = { sleepAfterMin: Number.isFinite(s.sleepAfterMin) ? s.sleepAfterMin : DEFAULT_SLEEP_AFTER_MIN, project: s.project ?? this.storedChoice(), answer: s.answer };
     } catch (e) { this.log({ level: "warn", msg: "settings unreadable", error: (e as Error).message }); }
   }
 
@@ -409,7 +412,15 @@ export class SyncLoop implements SyncControl {
   /** One scheduled turn: settings, the nightly backup when due, the sleep rule, then a fetch when one is due. */
   async tick(): Promise<"ran" | "skipped" | "idle"> {
     if (this.running) return "skipped";
+    if (this.stopped) return "idle";
     this.readSettings();
+    if (this.cfg.answer !== undefined && this.cfg.answer !== "on") {
+      // hgs repo off couldn't find this process (or it was started by hand): stop fetching for a repo that is off.
+      this.log({ msg: "turned off in the registry: stopping", repo: this.d.repo, answer: this.cfg.answer });
+      this.stop();
+      this.d.onTurnedOff?.();
+      return "idle";
+    }
     const { store, clock } = this.d;
     try { if (nightlyDue(clock.now(), store.meta.get("lastBackup"))) await this.nightly(); }
     catch (e) { this.log({ level: "error", msg: "nightly failed", error: String((e as Error)?.stack ?? e) }); }

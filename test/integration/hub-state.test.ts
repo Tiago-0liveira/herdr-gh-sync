@@ -174,6 +174,23 @@ describe("sleep and wake", () => {
   });
 });
 
+describe("turned off (M5)", () => {
+  test("a hub whose registry entry is no longer on stops its loop and calls onTurnedOff once, without fetching", async () => {
+    const t = await (await import("./cycle-helpers.ts")).setupCycle({ start: "2026-11-30T10:00:00Z" });
+    let answer: "on" | "off" | null = "on", offs = 0;
+    const loop = new SyncLoop({ store: t.store, gh: t.fake, events: t.events, clock: t.clock, hubLogin: HUB_LOGIN, repo: t.fake.repo,
+      intervalMs: 5 * MIN, checkMs: MIN, log: () => {}, settings: () => ({ sleepAfterMin: 30, project: null, answer }), onTurnedOff: () => { offs++; } });
+    await loop.tick();
+    answer = "off";
+    t.fake.calls = [];
+    t.clock.advance(5 * MIN);
+    expect(await loop.tick()).toBe("idle");
+    expect(await loop.tick()).toBe("idle");
+    expect(offs).toBe(1);
+    expect(t.fake.calls).toEqual([]);
+  });
+});
+
 describe("Herdr open (M7)", () => {
   test("Herdr counts as open for 90 s after its last pane socket closes (a Space switch or a Herdr restart)", async () => {
     const h = await hub();
