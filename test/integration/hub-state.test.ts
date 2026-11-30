@@ -246,6 +246,20 @@ describe("Projects", () => {
     expect(h.store.meta.get("project")).toBeNull();
   });
 
+  test("C1/I8: the fetch after a Project switch ends with snapshot.required (reason project), once; a plain cycle sends none", async () => {
+    const h = await hub();
+    await h.loop.tick();
+    h.clock.advance(5 * MIN); await h.loop.tick();
+    expect(h.got.filter((e) => (e.type as string) === "snapshot.required")).toHaveLength(0);
+    h.loop.chooseProject("none");
+    await h.loop.idle();
+    const snaps = h.got.filter((e) => (e.type as string) === "snapshot.required");
+    expect(snaps).toHaveLength(1);
+    expect(snaps[0]!.data).toMatchObject({ reason: "project" });
+    h.clock.advance(5 * MIN); await h.loop.tick();
+    expect(h.got.filter((e) => (e.type as string) === "snapshot.required")).toHaveLength(1);
+  });
+
   test("chooseProject while a fetch runs → one more fetch right after it, with the new Project", async () => {
     const h = await hub();
     await h.loop.tick();

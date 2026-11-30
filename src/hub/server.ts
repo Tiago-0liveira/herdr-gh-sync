@@ -146,6 +146,8 @@ export class SyncLoop implements SyncControl {
   private linkedReadAt: number | null = null;
   private followUp = false;
   private current: Promise<unknown> | null = null;
+  /** The store changed under every client: send snapshot.required after the next fetch that succeeds. */
+  private reload: "import" | "project" | null = null;
 
   constructor(private d: LoopDeps) {
     this.log = d.log ?? ((l) => console.log(JSON.stringify(l)));
@@ -197,16 +199,17 @@ export class SyncLoop implements SyncControl {
   }
 
   /** Points the client at the effective Project; a switch (or the first time) clears the field cache so the next fetch reads the new one. */
-  private applyProject() {
+  /** True when the store switched to another Project (its fields and Status are re-read). */
+  private applyProject(): boolean {
     const { store, gh } = this.d;
     const eff = effectiveProject(this.cfg.project, this.linked()?.projects ?? null);
     const id = eff?.id ?? null;
-    if (id === this.applied) return;
+    if (id === this.applied) return false;
     // meta projectId: JSON of the id the store's Status and fields belong to (null = none); absent before per-repo hubs.
     const raw = store.meta.get("projectId");
     gh.useProject(id);
     this.applied = id;
-    if (raw !== null && parse<string | null>(raw, null) === id) return;
+    if (raw !== null && parse<string | null>(raw, null) === id) return false;
     store.meta.set("projectId", JSON.stringify(id));
     // Re-read the fields (free without a Project). Status follows on the next listing: its closed search reaches back the
     // whole Archive window once, so closed issues drop the old Project's Status too.
@@ -216,6 +219,7 @@ export class SyncLoop implements SyncControl {
     const number = eff?.number ?? old?.number ?? 0, sameOld = old?.number === number;
     store.meta.set("project", eff ? JSON.stringify({ title: eff.title ?? (sameOld ? old?.title : "") ?? "", number, url: sameOld ? old?.url ?? "" : "" }) : null);
     this.log({ msg: "project", id, title: eff?.title ?? null });
+    return raw !== null || !this.needsImport(); // the first import's own Project choice is covered by reason "import"
   }
 
   /** POST /project: saves the choice, switches now and fetches once (after the running one, if any). */
@@ -319,8 +323,8 @@ export class SyncLoop implements SyncControl {
     let report: CycleReport | null = null, error: unknown = null, outcome: FetchOutcome;
     try {
       await this.readLinkedIfDue();
-      this.applyProject(); // before an import too, so it reads the right Project's Status once
-      if (this.needsImport()) report = await this.importNow();
+      if (this.applyProject()) this.reload = "project"; // before an import too, so it reads the right Project's Status once
+      if (this.needsImport()) { report = await this.importNow(); this.reload = "import"; }
       else report = await runCycle({ store, gh, events, clock, hubLogin: store.meta.get("hubLogin") ?? hubLogin, repo, log: this.log });
       const account = gh.lastRate();
       outcome = report.paused === "budget" ? { kind: "budget", resetAt: account?.resetAt ?? parse<{ resetAt?: string } | null>(store.meta.get("budget"), null)?.resetAt ?? null }
@@ -339,6 +343,11 @@ export class SyncLoop implements SyncControl {
     this.nextAt = now.getTime() + this.d.intervalMs;
     const next = stateAfterFetch(outcome);
     this.setState(next.state, next);
+    if (this.reload && !error && report && !report.paused) {
+      // Connected panes loaded their snapshot before this; the pane's live.js reloads on snapshot.required.
+      events.publish("snapshot.required", { reason: this.reload });
+      this.reload = null;
+    }
     return { report, error };
   }
 

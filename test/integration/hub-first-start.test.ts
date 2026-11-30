@@ -82,3 +82,40 @@ test("onLogin re-points the registry token from the provisional admin to the Git
   await loop.tick();
   expect(auth.verify("hgs_reg")).toEqual({ name: "Tiago-0liveira", role: "admin", owner: "Tiago-0liveira" });
 });
+
+test("C1: a pane connected before the first import is told to snapshot again once it ends (snapshot.required, reason import)", async () => {
+  const h = emptyHub();
+  const events = (h.loop as unknown as { d: { events: EventHub } }).d.events;
+  const auth = new Auth(h.store);
+  auth.ensure("admin", "hgs_reg", "admin");
+  const server = startServer({ store: h.store, auth, events, sync: h.loop, options: new StoreOptions(h.store), port: 0 });
+  stops.push(() => server.stop());
+  const ws = new WebSocket(server.url.replace("http", "ws") + "/events");
+  const got: { type: string; seq?: number; data?: any }[] = [];
+  ws.addEventListener("message", (m) => got.push(JSON.parse(String(m.data))));
+  await new Promise((r) => ws.addEventListener("open", r));
+  ws.send(JSON.stringify({ token: "hgs_reg", client: "pane" }));
+  for (let i = 0; i < 50 && !got.length; i++) await Bun.sleep(5);
+  expect(got[0]!.type).toBe("hello");
+  await h.loop.tick();
+  for (let i = 0; i < 50 && !got.some((e) => e.type === "snapshot.required"); i++) await Bun.sleep(5);
+  const snap = got.find((e) => e.type === "snapshot.required")!;
+  expect(snap.data).toMatchObject({ reason: "import" });
+  expect(typeof snap.seq).toBe("number");
+  // after the issues are in the store and the state is live
+  expect(got.findIndex((e) => e.type === "snapshot.required")).toBeGreaterThan(got.findIndex((e) => e.type === "hub.state"));
+  ws.close();
+});
+
+test("C1: a failed import sends no snapshot.required; later cycles don't either", async () => {
+  const h = emptyHub();
+  const events = (h.loop as unknown as { d: { events: EventHub } }).d.events;
+  const types: string[] = [];
+  events.subscribe((e) => types.push(e.type));
+  h.fake.failNext("assignableUsers", "no_access");
+  await h.loop.tick();
+  expect(types).not.toContain("snapshot.required");
+  h.clock.advance(5 * MIN); await h.loop.tick(); // the import
+  h.clock.advance(5 * MIN); await h.loop.tick(); // a normal cycle
+  expect(types.filter((t) => t === "snapshot.required")).toHaveLength(1);
+});
