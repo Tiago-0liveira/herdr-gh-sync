@@ -183,7 +183,7 @@ function rowWords(r, st, o) {
 const cell = (v) => (v == null ? "–" : fmt(v));
 
 /** usage: { account?, repos: [{ repo, answer, sync, running, shown, spaces?, lastFetchAt?, agentWorking?, sleptWhileClosed? }],
- *  sleepAfterMin, login, history?, notListed?: [{ name, why }], now } → { hour, repos, sleep, today, notListed } */
+ *  sleepAfterMin, login, history?, notListed?: [{ name, why } | { name, kind, machine }], now } → { hour, repos, sleep, today, notListed } */
 export function usageView(usage = {}) {
   const now = usage.now ?? Date.now();
   const repos = usage.repos ?? [];
@@ -235,6 +235,6 @@ export function usageView(usage = {}) {
       totals: [fmt(rows.reduce((n, r) => n + r.thisHour, 0)), fmt(syncs.reduce((n, y) => n + (y.points?.today ?? 0), 0))],
     },
     sleep, today,
-    notListed: nl.length ? `Not listed: ${nl.map((x) => `${x.name} (${x.why})`).join(", ")}.` : null,
+    notListed: nl.length ? `Not listed: ${nl.map((x) => `${x.name} (${x.why ?? (x.kind === "otherMachine" ? `on ${x.machine}` : "not a GitHub repo")})`).join(", ")}.` : null,
   };
 }

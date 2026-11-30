@@ -224,3 +224,8 @@ test("usageView: row words for waking, paused, error, never, an agent working", 
   expect(by["o/g"].line2[0].text).toBe("Fetched 15:32 · awake: an agent is working");
   expect(by["o/s"].line2[0].text).toBe("Starting · first fetch from GitHub…");
 });
+
+test("usageView: F1's notListed rows ({ name, kind, machine })", () => {
+  const v = usageView({ repos: [], now: at(15), notListed: [{ name: "notes", kind: "notRepo" }, { name: "vps-infra", kind: "otherMachine", machine: "vps" }] });
+  expect(v.notListed).toBe("Not listed: notes (not a GitHub repo), vps-infra (on vps).");
+});

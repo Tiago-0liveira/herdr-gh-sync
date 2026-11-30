@@ -104,3 +104,16 @@ test("issuesButtonMark: +1 for a question in another repo, after the count when 
   expect(issuesButtonMark({ repo: "tiago/api", state: "live", count: 0, elsewhere })).toMatchObject({ plus: "+1", tooltip: "Issues · nothing waiting here · 1 question in tiago/web (Space web)" });
   expect(issuesButtonMark({ repo: "tiago/api", state: "live", count: 2, elsewhere: [...elsewhere, { repo: "o/x", space: "x", count: 2 }] })).toMatchObject({ plus: "+3", tooltip: null });
 });
+
+test("paneState: F1's extras: starting (hgs is starting the hub), startError, hasSnapshot", () => {
+  expect(paneState({ space: repoSpace, registryEntry: on, sync: null, connection: "signedOut", starting: true }).state).toBe("starting");
+  const e = paneState({ space: repoSpace, registryEntry: on, sync: null, connection: "signedOut", startError: "port 7423 is already in use" });
+  expect(e).toMatchObject({ state: "error", error: { cause: "start_failed", message: "port 7423 is already in use" } });
+  const y = sync({ state: "asleep", stateSince: iso(at(15, 14)) });
+  expect(paneState({ space: repoSpace, registryEntry: on, sync: y, hasSnapshot: true, now: NOW }).strip.tooltip).toBe("last fetch 15:32");
+  expect(errorInfo("start", { message: "x" }).heading).toBe("The hub for this repo didn't start");
+});
+
+test("issuesButtonMark: needsYou is the count", () => {
+  expect(issuesButtonMark({ repo: "r", state: "starting", needsYou: 2 }).mark).toBe(null);
+});

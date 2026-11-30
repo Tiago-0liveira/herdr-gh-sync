@@ -31,7 +31,7 @@ export function errorInfo(cause, { repo = "this repo", login = null, message = n
       icon: "key", heading: "Not logged in to GitHub", tip: "not logged in to GitHub", text: "The hub reads GitHub with your gh login.",
       buttons: [{ id: "err-login", text: "gh auth login", kind: "primary", act: "terminal", argv: ["gh", "auth", "login"] }],
     };
-    case "start_failed": return {
+    case "start": case "start_failed": return {
       icon: "unplug", heading: "The hub for this repo didn't start", tip: `the hub for ${repo} didn't start`,
       text: `${message ? `${String(message).replace(/\.\s*$/, "")}. ` : ""}Nothing was erased.`,
       buttons: [{ id: "err-retry", text: "Try again", kind: "secondary", act: "retry" }, { id: "err-log", text: "See the log", kind: "plain", act: "log" }],
@@ -52,12 +52,14 @@ export function errorInfo(cause, { repo = "this repo", login = null, message = n
   }
 }
 
-function stateOf({ space, registryEntry, sync, connection }) {
+function stateOf({ space, registryEntry, sync, connection, starting, startError }) {
   if (!space || space.kind === "notRepo") return { state: "notRepo" };
   if (space.kind === "otherMachine") return { state: "otherMachine" };
   const answer = registryEntry?.answer ?? null;
   if (answer === "off" || answer === "never") return { state: answer };
   if (answer !== "on") return { state: "new" };
+  if (!sync && startError) return { state: "error", error: { cause: "start_failed", message: startError } };
+  if (!sync && starting) return { state: "starting" };
   if (!sync) return connection === "unreachable" ? { state: "error", error: { cause: "unreachable_hub", message: null } } : { state: "starting" };
   const state = PANE_STATES.includes(sync.state) ? sync.state : sync.paused ? "paused" : "live";
   return state === "error" ? { state, error: sync.error ?? { cause: "other", message: null } } : { state };
@@ -67,11 +69,12 @@ const sec = (text) => ({ text, tone: "sec" });
 
 /**
  * { state, error, strip, summary } for the shown Space. args: { space (spaces.js spaceRepos entry), registryEntry, sync (GET /sync),
- * connection, hasStored (a board copy is kept), now, bp (the panel breakpoint, for v3's fetch line), wide (the Board tab ≥ 1100) }.
+ * connection, hasStored (a board copy is kept; alias hasSnapshot), starting (hgs is starting it), startError (hgs's message), now, bp (the panel breakpoint, for v3's fetch line), wide (the Board tab ≥ 1100) }.
  * strip: { mark: "spinner"|"dot"|"moon", tone, parts: [{ text, tone }], tooltip } or null; summary: the Board tab's text or null.
  */
-export function paneState({ space, registryEntry = null, sync = null, connection = null, hasStored = false, now = Date.now(), bp = "wide", wide = true } = {}) {
-  const { state, error = null } = stateOf({ space, registryEntry, sync, connection });
+export function paneState({ space, registryEntry = null, sync = null, connection = null, hasStored, hasSnapshot = false, starting = false, startError = null, now = Date.now(), bp = "wide", wide = true } = {}) {
+  hasStored = hasStored ?? hasSnapshot;
+  const { state, error = null } = stateOf({ space, registryEntry, sync, connection, starting, startError });
   const last = lastFetch(sync);
   let strip = null, summary = null;
   if (state === "starting") {
@@ -107,7 +110,8 @@ export function paneState({ space, registryEntry = null, sync = null, connection
  * questions in other repos. args: { state, repo, count, sync, login, error, machine, elsewhere: [{ repo, space, count }] }.
  * → { mark: null|"spinner"|"moon"|"dot", tone, dim (icon and label in dim), tooltip (null: the caller's v3 tooltip), plus }
  */
-export function issuesButtonMark({ state, repo = null, count = 0, sync = null, login = null, error = null, machine = null, elsewhere = [] } = {}) {
+export function issuesButtonMark({ state, repo = null, count, needsYou = 0, sync = null, login = null, error = null, machine = null, elsewhere = [] } = {}) {
+  count = count ?? needsYou ?? 0;
   const others = (elsewhere ?? []).filter((x) => x.count > 0);
   const n = others.reduce((a, x) => a + x.count, 0);
   const plus = n ? `+${n}` : null;

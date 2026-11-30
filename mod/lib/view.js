@@ -416,8 +416,8 @@ function pointsNote(lead, mid, link) {
 
 // ---- the Choose repos dialog
 
-const projectLine = (r, picks, login) => {
-  if (r.readable == null) return { kind: "asking", text: "Asking GitHub about this repo…" };
+const projectLine = (r, picks, login, failed) => {
+  if (r.readable == null) return failed ? { kind: "failed", text: "Couldn't ask GitHub about this repo." } : { kind: "asking", text: "Asking GitHub about this repo…" };
   if (r.readable === false) return { kind: "denied", text: `${login ? `@${login}` : "Your login"} can't read this repo on GitHub. Ask its owner for access.` };
   const ps = r.projects ?? [];
   if (ps.length === 1) return { kind: "one", pre: "Status columns from ", name: ps[0].title, number: `#${ps[0].number}` };
@@ -432,10 +432,15 @@ const projectLine = (r, picks, login) => {
 /**
  * The first-run dialog (design "First run: Choose repos"). scan: `hgs repos scan --json` (rows with no `readable` yet are
  * still being asked); picks: { repo: projectId }; switches: { repo: true }; cursor: the row index; spaces: spaces.js
- * spaceRepos (chips and the Spaces that can't sync); sleepAfterMin for the note.
+ * spaceRepos (chips and the Spaces that can't sync; alias `rows`); local: spaces.js reposOf (the rows before a scan);
+ * error: the scan's failure (rows say so, the hint shows it, `retry` offers a rescan); busy: turning on; sleepAfterMin for the note.
  */
-export function reposDialogView({ scan, picks = {}, switches = {}, cursor = 0, spaces = [], sleepAfterMin = 30 } = {}) {
-  const list = scan?.repos ?? [], login = scan?.login ?? null;
+export function reposDialogView({ scan, picks = {}, switches = {}, cursor = 0, spaces, rows: spaceRows = [], local = [], error = null, busy = false, sleepAfterMin = 30 } = {}) {
+  spaces = spaces ?? spaceRows;
+  // Before the scan answers: the repos found from the git remotes (spaces.js reposOf), every row still asking.
+  const list = scan?.repos ?? local.map((g) => ({ repo: g.repo, spaces: (g.spaces ?? []).map((x) => (typeof x === "string" ? x : x.name)) }));
+  const login = scan?.login ?? null;
+  const failed = !!error && !scan;
   const spaceNames = (r) => r.spaces ?? spaces.filter((x) => x.kind === "repo" && x.repo === r.repo).map((x) => x.name);
   const rows = list.map((r, i) => {
     const asking = r.readable == null, denied = r.readable === false, disabled = asking || denied;
@@ -443,7 +448,7 @@ export function reposDialogView({ scan, picks = {}, switches = {}, cursor = 0, s
     const est = estimate(null, { measuredPerHour: r.measuredPerHour ?? null, on });
     return {
       repo: r.repo, ...(({ owner, name }) => ({ owner, name }))(repoTitle(r.repo)), chips: spaceNames(r), on, disabled, asking, denied, cursor: i === cursor,
-      project: projectLine(r, picks, login),
+      project: projectLine(r, picks, login, failed),
       estimate: asking ? { ...est, text: "…" } : denied ? { text: "–", sub: "", muted: true, low: 0, high: 0 } : est,
     };
   });
@@ -453,10 +458,10 @@ export function reposDialogView({ scan, picks = {}, switches = {}, cursor = 0, s
     : { chip: x.name, text: `runs on another machine (${x.machine}), so this Mac can't read its folder` }));
   if (!spaces.length) for (const f of scan?.notRepos ?? []) cant.push({ chip: f.split("/").filter(Boolean).pop() ?? f, text: `isn't a GitHub repo: ${f} has no GitHub remote` });
   const total = chooseTotals(rows.map((r) => ({ on: r.on, low: r.estimate.low, high: r.estimate.high })));
-  const pending = !!scan?.pending || rows.some((r) => r.asking);
+  const pending = !failed && (!!scan?.pending || rows.some((r) => r.asking));
   const buttons = total.count
     ? [{ id: "rd-not-now", text: "Not now", kind: "plain", act: "skip", enter: false, escape: true },
-      { id: "rd-turn-on", text: `Turn on ${plural(total.count, "repo", "repos")}`, kind: "primary", act: "turnOn", enter: true, escape: false }]
+      { id: "rd-turn-on", text: busy ? "Turning on…" : `Turn on ${plural(total.count, "repo", "repos")}`, kind: "primary", act: "turnOn", enter: true, escape: false, ...(busy ? { disabled: true } : {}) }]
     : [{ id: "rd-skip", text: "Skip for now", kind: "secondary", act: "skip", enter: true, escape: true }];
   return {
     title: "Choose repos to sync", subtitle: "from your open Spaces",
@@ -472,8 +477,8 @@ export function reposDialogView({ scan, picks = {}, switches = {}, cursor = 0, s
       `: about ${EST_LOW}–${EST_HIGH} an hour per repo, out of the 5,000 an hour your account gets. A repo nobody uses for ${sleepAfterMin || 30} minutes goes to sleep and spends nothing. `,
       "See what is used in Settings › GitHub usage"),
     total,
-    hint: ["Change this any time in Settings.", pending ? "Asking GitHub about each repo…" : scan?.points != null ? `The lookup used ${plural(scan.points, "point", "points")}.` : ""],
-    buttons,
+    hint: ["Change this any time in Settings.", error ? String(error) : pending ? "Asking GitHub about each repo…" : scan?.points != null ? `The lookup used ${plural(scan.points, "point", "points")}.` : ""],
+    retry: !!error, buttons,
   };
 }
 
@@ -508,6 +513,7 @@ export function reposDialogKey(vm, key) {
 
 const projectFact = (project) => {
   if (project === undefined || project?.pending) return { label: "Project", asking: true, text: "asking GitHub…" };
+  if (project?.failed) return { label: "Project", text: project.failed };
   if (Array.isArray(project)) {
     return { label: "Project", text: project.length === 1 ? project[0].title : project.length ? `${project.length} linked, you pick after the first fetch` : "none: Open, Done and Archive" };
   }
@@ -520,14 +526,20 @@ const projectFact = (project) => {
  * args: { state (hubstate.js paneState), repo, spaces: [Space names], project (the lookup's linked Projects, a saved one, or
  * undefined while asking), error, machine, folder, login, hasStored, sync }. kind null: draw the board.
  */
-export function hubStateView({ state, repo = null, spaces = [], project, error = null, machine = null, folder = null, login = null, hasStored = false, sync = null } = {}) {
+export function hubStateView({ state, repo = null, spaces = [], project, error = null, machine = null, folder = null, login = null, hasStored = false, sync = null, ...more } = {}) {
+  // F1's prompt lookup (`hgs repos scan` of the Space's folder): null while asking; it wins over a saved project.
+  if ("lookup" in more && more.lookup !== undefined) {
+    const l = more.lookup;
+    project = l == null ? undefined : l.readable === false ? { failed: "this login can't read it" } : l.error && !l.projects ? { failed: "couldn't ask GitHub" } : l.projects ?? [];
+  }
+  const busy = !!more.busy;
   switch (state) {
     case "new": return {
       kind: "prompt", icon: "issues", heading: `Turn on hgs sync for ${repo}?`,
       text: "This Space is in a repo that isn't synced yet. Turn it on to see the issues assigned to you, here and in a Board tab.",
       facts: [{ label: "Spaces", chips: spaces }, projectFact(project)],
       note: pointsNote("Syncing reads GitHub every 5 minutes and spends ", `: about ${EST_LOW}–${EST_HIGH} an hour, of the 5,000 an hour your account gets. `, "See usage in Settings"),
-      buttons: [{ id: "hs-on", text: "Turn on", kind: "primary", act: "turnOn", hint: "↵" }, { id: "hs-not-now", text: "Not now", kind: "secondary", act: "notNow" }],
+      buttons: [busy ? { id: "hs-on", text: "Turning on…", kind: "primary", act: "turnOn", disabled: true } : { id: "hs-on", text: "Turn on", kind: "primary", act: "turnOn", hint: "↵" }, { id: "hs-not-now", text: "Not now", kind: "secondary", act: "notNow" }],
       under: { id: "hs-never", text: "Never for this repo", kind: "plain", act: "never" },
     };
     case "off": return {
@@ -571,6 +583,7 @@ const heldText = (held, total) => (total != null ? `${held ?? 0} of your ${total
  */
 export function projectPickerView({ repo, projects = [], total = null, cursor = -1, saving = null, gone = false } = {}) {
   const ps = [...projects].sort((a, b) => (b.held ?? 0) - (a.held ?? 0));
+  if (saving === true) saving = ps[cursor]?.id ?? null; // "a pick is being saved": the one under the cursor
   return {
     head: gone ? "The Project this board used is gone" : `${repo} has ${plural(ps.length, "Project", "Projects")}`,
     text: "Pick the one whose Status gives this board its columns. You are asked once; change it later in Settings › This repo.",

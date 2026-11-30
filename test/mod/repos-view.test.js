@@ -217,3 +217,30 @@ test("bannerView: v4 paused words with numbers and the GitHub usage link; an err
   // v3 callers (no hub) are unchanged
   expect(bannerView({ paused: { since: iso(at(15)), reason: "budget" } }, "live", 600)[0].line1).toBe("GitHub fetch paused since 15:00");
 });
+
+test("reposDialogView: F1's inputs: no scan yet (local groups), a scan error, busy", () => {
+  const local = [{ repo: "tiago/api", spaces: [{ name: "api" }, { name: "api-2" }] }];
+  const v = reposDialogView({ scan: null, local, rows: SPACES });
+  expect(v.rows[0]).toMatchObject({ repo: "tiago/api", chips: ["api", "api-2"], asking: true, disabled: true });
+  expect(v.cantSync.lines).toHaveLength(2);
+  const e = reposDialogView({ scan: null, local, rows: SPACES, error: "Couldn't run hgs" });
+  expect(e.rows[0].project).toEqual({ kind: "failed", text: "Couldn't ask GitHub about this repo." });
+  expect(e.hint[1]).toBe("Couldn't run hgs");
+  expect(e.retry).toBe(true);
+  const b = reposDialogView({ scan: SCAN, spaces: SPACES, switches: { "tiago/api": true }, busy: true });
+  expect(b.buttons[1]).toMatchObject({ text: "Turning on…", disabled: true });
+});
+
+test("hubStateView: F1's lookup (null while asking) wins over the saved project; error cause start", () => {
+  expect(hubStateView({ state: "new", repo: "r", spaces: [], project: null, lookup: null }).facts[1]).toMatchObject({ asking: true });
+  expect(hubStateView({ state: "new", repo: "r", spaces: [], project: null, lookup: { readable: true, projects: [P(1, "A"), P(2, "B")] } }).facts[1].text).toBe("2 linked, you pick after the first fetch");
+  expect(hubStateView({ state: "new", repo: "r", spaces: [], project: null, lookup: { error: { cause: "other" } } }).facts[1].text).toBe("couldn't ask GitHub");
+  expect(hubStateView({ state: "new", repo: "r", spaces: [], project: null, lookup: { readable: false, projects: [] } }).facts[1].text).toBe("this login can't read it");
+  expect(hubStateView({ state: "new", repo: "r", busy: true }).buttons[0]).toMatchObject({ text: "Turning on…", disabled: true });
+  expect(hubStateView({ state: "error", repo: "r", error: { cause: "start", message: "port 7423 is already in use" } }).heading).toBe("The hub for this repo didn't start");
+});
+
+test("projectPickerView: saving true marks the button under the cursor", () => {
+  const v = projectPickerView({ repo: "r", projects: [P(1, "A", 3), P(2, "B", 1)], cursor: 1, saving: true });
+  expect(v.buttons.map((b) => b.saving)).toEqual([false, true]);
+});
