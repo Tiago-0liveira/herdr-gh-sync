@@ -98,11 +98,25 @@ describe("error causes", () => {
     const down = new GraphQLGitHub({ token: "t", repo: SANDBOX, repoId: null, projectId: null, fetch: (async () => { throw new Error("ECONNREFUSED"); }) as unknown as typeof fetch });
     expect(classifyError(await down.repoInfo().catch((x) => x)).cause).toBe("unreachable");
   });
+  test("a 403 without rate-limit signs (SSO, policy) → no_access, not rate limited; with them → rate limited", async () => {
+    const forbid = (headers: Record<string, string>, text: string) => new GraphQLGitHub({ token: "t", repo: SANDBOX, repoId: null, projectId: null,
+      fetch: (async () => new Response(text, { status: 403, headers })) as unknown as typeof fetch });
+    const sso = await forbid({}, "Resource protected by organization SAML enforcement.").repoInfo().catch((x) => x);
+    expect(classifyError(sso).cause).toBe("no_access");
+    expect((sso as GitHubError).rateLimited).toBe(false);
+    const limited = await forbid({ "x-ratelimit-remaining": "0" }, "API rate limit exceeded").repoInfo().catch((x) => x);
+    expect((limited as GitHubError).rateLimited).toBe(true);
+    const secondary = await forbid({ "retry-after": "60" }, "You have exceeded a secondary rate limit").repoInfo().catch((x) => x);
+    expect((secondary as GitHubError).rateLimited).toBe(true);
+  });
   test("untagged errors are classified by message", () => {
     expect(classifyError(new GitHubError("network failure in searchAssigned", false)).cause).toBe("unreachable");
     expect(classifyError(new GitHubError("permanent failure in x", true)).cause).toBe("other");
     expect(classifyError(new Error("no GitHub token: set GH_TOKEN")).cause).toBe("not_logged_in");
-    expect(causeOf("x", "INSUFFICIENT_SCOPES")).toBe("no_project_scope");
+    expect(causeOf("The 'projectsV2' field requires one of the following scopes: ['read:project']", "INSUFFICIENT_SCOPES")).toBe("no_project_scope");
+    // a missing scope other than project (repo, read:org): adding the project scope wouldn't help
+    expect(causeOf("The 'repository' field requires one of the following scopes: ['repo']", "INSUFFICIENT_SCOPES")).toBe("no_access");
+    expect(causeOf("Your token has not been granted the required scopes: ['read:org']")).toBe("no_access");
     expect(causeOf("The listed users and repositories cannot be searched")).toBe("no_access");
   });
 });

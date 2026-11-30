@@ -20,7 +20,8 @@ export function classifyError(e: unknown): { cause: ErrorCause; message: string 
 
 /** GitHub error type (GraphQL `errors[].type`) or message → cause. */
 export function causeOf(text: string, type?: string): ErrorCause {
-  if (type === "INSUFFICIENT_SCOPES" || /INSUFFICIENT_SCOPES|\bscopes?\b/i.test(text)) return "no_project_scope";
+  // A missing scope: only the project scope is the pane's one-button fix; any other (repo, read:org) is no access.
+  if (type === "INSUFFICIENT_SCOPES" || /INSUFFICIENT_SCOPES|\bscopes?\b/i.test(text)) return /project/i.test(text) ? "no_project_scope" : "no_access";
   if (type === "NOT_FOUND" || type === "FORBIDDEN" || /NOT_FOUND|Could not resolve to a Repository|cannot be searched|no access/i.test(text)) return "no_access";
   if (/\b401\b|token rejected|bad credentials|no GitHub token/i.test(text)) return "not_logged_in";
   if (/network|unreachable|GitHub 5\d\d|ECONN|timed? ?out/i.test(text)) return "unreachable";

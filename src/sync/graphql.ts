@@ -48,7 +48,10 @@ export class GraphQLGitHub implements GitHubClient {
     if (res.status === 401) throw ghError(`${op}: GitHub token rejected (401)`, false, "not_logged_in");
     if (res.status === 403 || res.status === 429) {
       const text = await res.text();
-      throw ghError(`${op}: rate limited (${res.status}) ${text.slice(0, 200)}`, false, "other", true);
+      // 429, or a 403 with a rate-limit sign, is rate limiting; any other 403 (SAML/SSO, policy) is no access.
+      const limited = res.status === 429 || res.headers.get("x-ratelimit-remaining") === "0" || res.headers.has("retry-after") || /rate limit/i.test(text);
+      if (limited) throw ghError(`${op}: rate limited (${res.status}) ${text.slice(0, 200)}`, false, "other", true);
+      throw ghError(`${op}: forbidden (403) ${text.slice(0, 200)}`, true, "no_access");
     }
     if (res.status >= 500) throw ghError(`${op}: GitHub ${res.status}`, false, "unreachable");
     let body: any;
