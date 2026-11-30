@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { NEEDS_YOU, ARCHIVE, DONE, LOCAL_ORDER, localMidnight, isArchived, columnOf, boardColumns, dropAction, needsByStatus, needsYouOrder, finishedFirst, beginCardDrag, moveCardDrag, endCardDrag } from "../../mod/lib/placement.js";
+import { NEEDS_YOU, ARCHIVE, DONE, OPEN, isNoProject, LOCAL_ORDER, localMidnight, isArchived, columnOf, boardColumns, dropAction, needsByStatus, needsYouOrder, finishedFirst, beginCardDrag, moveCardDrag, endCardDrag } from "../../mod/lib/placement.js";
 import { STATUS_OPTIONS, hubIssue } from "./fixtures.js";
 
 // Local time throughout: the Archive cutoff is the viewer's own midnight.
@@ -131,4 +131,50 @@ test("needsYouOrder: an Agent gone card sorts last", () => {
   const f = (n, at) => st("Ready", { n, rest: { needsYou: { ...flag, at } } });
   const list = [st("Ready", { n: 9 }), f(1, "2026-11-27T09:30:00Z"), f(2, "2026-11-27T09:00:00Z")];
   expect(needsYouOrder(list, (i) => i.id === "2").map((i) => i.id)).toEqual(["1", "9", "2"]);
+});
+
+// ------------------------------------------------------------------ no Project (pane-design v4 "Project picker")
+
+const noProj = (o = {}) => ({ options: [], blocked: new Set(), now, project: "none", ...o });
+const open = (n, o = {}) => hubIssue(n, { fields: { Status: null, state: "OPEN" }, ...o });
+const closed = (n, closedAt) => hubIssue(n, { fields: { Status: null, state: "CLOSED" }, closedAt });
+
+test("no Project: OPEN is Open; closed today is Done; closed earlier or at an unknown time is Archive; flagged is Needs you", () => {
+  expect(OPEN).toBe("Open");
+  expect(columnOf(open(1), noProj())).toBe("Open");
+  expect(columnOf(closed(2, today0), noProj())).toBe("Done");
+  expect(columnOf(closed(3, lastNight), noProj())).toBe("Archive");
+  expect(columnOf(closed(4, null), noProj())).toBe("Archive");
+  expect(columnOf(open(5, { needsYou: flag }), noProj())).toBe("Needs you");
+  // project null (not chosen) works the same way until a pick, and noProject forces it
+  expect(columnOf(closed(2, today0), noProj({ project: null }))).toBe("Done");
+  expect(columnOf(st("Ready"), ctx({ noProject: true }))).toBe("Open");
+});
+
+test("no Project: boardColumns are Needs you, Open (an ansi2 dot), Done, Archive", () => {
+  const cols = boardColumns([open(1), closed(2, today0), closed(3, yesterday), open(4, { needsYou: flag })], noProj());
+  expect(cols.map((c) => [c.key, c.count, c.color, c.local])).toEqual([["Needs you", 1, null, true], ["Open", 1, "GREEN", false], ["Done", 1, "GRAY", false], ["Archive", 1, null, true]]);
+  expect(cols[3].issues[0].id).toBe("3");
+});
+
+test("no Project is also read from the issues: no options, no project given and no issue with a Status", () => {
+  const cols = boardColumns([open(1), closed(2, today0)], { options: [], now });
+  expect(cols.map((c) => c.key)).toEqual(["Needs you", "Open", "Done", "Archive"]);
+  // with a Status somewhere, the old behaviour stays (before /meta has options)
+  expect(boardColumns([st("X")], { options: [], now }).map((c) => c.key)).toEqual(["Needs you", "X", "Archive"]);
+  // a Project given wins even with no options yet
+  expect(boardColumns([open(1)], { options: [], now, project: { id: "P", number: 4, title: "T" } }).map((c) => c.key)).toEqual(["Needs you", null, "Archive"]);
+});
+
+test("needsByStatus with no Project counts Open", () => {
+  expect([...needsByStatus([open(1, { needsYou: flag })], { options: [], now, project: "none" })]).toEqual([["Open", 1]]);
+});
+
+test("isNoProject", () => {
+  expect(isNoProject({ project: "none" })).toBe(true);
+  expect(isNoProject({ project: null })).toBe(true);
+  expect(isNoProject({ project: { id: "P" } })).toBe(false);
+  expect(isNoProject({ options: [{ name: "A" }] })).toBe(false);
+  expect(isNoProject({ options: [], issues: [open(1)] })).toBe(true);
+  expect(isNoProject({ options: [], issues: [] })).toBe(false);
 });
