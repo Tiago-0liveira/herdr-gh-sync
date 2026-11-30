@@ -79,6 +79,12 @@ n="$(printf '%s' "$hubs" | bun -e 'console.log(JSON.parse(await Bun.stdin.text()
 if [ "$n" = 0 ]; then ok "no repos yet: turn repos on from the Herdr pane, or run hgs repo on owner/name"
 else ok "$n repo(s) in the registry:"; bun "$main/bin/hgs" hubs | sed 's/^/      /'
 fi
+# A hub left running from before this version (herdr keeps terminals across restarts) answers /sync without a
+# state: replace it so the new code, sleep and the GitHub usage reading apply.
+old="$(printf '%s' "$hubs" | bun -e 'for (const h of JSON.parse(await Bun.stdin.text())) if (h.answer === "on" && h.running && !h.state) console.log(h.repo)')"
+for r in $old; do
+  if out="$(bun "$main/bin/hgs" hub restart "$r" 2>&1)"; then ok "replaced an older hub: $out"; else warn "couldn't replace the older hub for $r: $out"; fi
+done
 
 # 7. Herdr pane --------------------------------------------------------------------------------
 if [ "$herdr" = 1 ]; then
@@ -96,6 +102,6 @@ fi
 say "Done"
 echo "    Open a repo in a Herdr Space and turn it on in the pane; its hub starts when you use it."
 echo "    Without the pane: hgs repo on owner/name, then hgs list in a checkout of it."
-echo "    scripts/start.sh and scripts/stop.sh start or stop every hub that is on."
+echo "    scripts/start.sh and scripts/stop.sh start or stop every hub that is on; scripts/start.sh --restart after pulling new code."
 [ "$herdr" = 1 ] && echo "    Quit and reopen Herdr to load the pane."
 exit 0

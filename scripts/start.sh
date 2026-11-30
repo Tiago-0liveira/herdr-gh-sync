@@ -22,7 +22,8 @@ done
 
 failed=0
 for r in $repos; do
-  if [ "$restart" = 1 ]; then hgs hub stop "$r" >/dev/null || true; fi
-  if out="$(hgs hub start "$r")"; then ok "$out"; else failed=1; fi
+  # restart: stop (also a pre-v4 hub started without --repo), then start: new code and a fresh gh token.
+  if [ "$restart" = 1 ]; then cmd=restart; else cmd=start; fi
+  if out="$(hgs hub "$cmd" "$r" 2>&1)"; then ok "$out"; else warn "$out"; failed=1; fi
 done
 exit "$failed"
