@@ -20,7 +20,8 @@ herdr-gh-sync/
     shared/                  no I/O; imported by everything in src/
       types.ts               FieldName lists, FieldMap, HubIssue, GhIssue, Change, Link, HubEvent, Role, SyncState
       errors.ts              StaleVersionError, ForbiddenError, ScopeError, ValidationError, StateError, NotFoundError
-      config.ts              client config (config.json) and hub config (hub.json): load, save (mode 600)
+      config.ts              client config (config.json) and the legacy hub.json (read by the migration): load, save (mode 600)
+      registry.ts            hubs.json: one entry per repo (answer, port, store, token, Project); load, save (tmp+rename, 600), migrate from hub.json, ports
     store/                   SQLite only
       schema.ts              DDL + migrate(db); one schema version table
       store.ts               Store: issues, items, comments (and local notes), links, history, users, meta, Needs you flag
@@ -33,18 +34,21 @@ herdr-gh-sync/
       github.ts              GitHubClient interface (the only seam to GitHub)
       graphql.ts             GraphQLGitHub: the only code that calls api.github.com
       queries.ts             GraphQL documents
-      scope.ts               ScopedGitHub: refuses any repo/Project but the configured one
+      scope.ts               ScopedGitHub: drops anything from a repo other than the hub's own
+      lookup.ts              lookupRepos: can the login read these repos, their linked Projects, the points it cost
       cycle.ts               runCycle: read → apply → broadcast (read-only; GitHub is the truth)
       init.ts                first import (open issues, plus the last 30 days of closed ones)
     hub/
       auth.ts                tokens (SHA-256 at rest), roles
       events.ts              EventHub: seq numbers, replay buffer, publish
+      state.ts               pure: hub state, sleep rule, points sums, the effective Project
       api.ts                 handle(Request) → Response; maps shared/errors to HTTP codes
       server.ts              Bun.serve (127.0.0.1), WebSocket, cycle scheduling + nightly backup
       main.ts                hub commands; the only place that reads env and wires real deps
     cli/
       client.ts              HubClient over fetch (the API, as any client sees it)
       commands.ts            one function per hgs command
+      hubs.ts                hub resolution (registry by git origin), repos scan, repo on/off/never/project, hub start/stop, hubs
       main.ts                argument parsing, --json, exit codes
 
   mod/                       the Herdr app mod: plain JS, run by Herdr, imports nothing from src/
