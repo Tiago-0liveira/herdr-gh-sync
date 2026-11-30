@@ -259,9 +259,9 @@ class Pane extends View {
       const live = createLive({
         // The hello says "pane": while one is connected the hub counts Herdr as open (spec 2026-11-30 §2).
         connect: async (url) => helloAs(await WebSocket.connect(url), "pane"), url: wsUrl(cfg.hubUrl), token: cfg.token,
-        onState: (st, info) => { if (this.cfg !== cfg) return; this.setConn(st, info, cx); cx.notify(); },
+        onState: (st, info) => { if (this.cfg !== cfg) return; this.setConn(st, info, cx); this.publishHubs(cx, this.hubNow()); cx.notify(); },
         onSnapshotRequired: (seq) => { if (this.cfg === cfg) void this.loadSnapshot(cx, seq); },
-        onEvent: (e) => { if (this.cfg !== cfg) return; this.onEvent(e); cx.notify(); },
+        onEvent: (e) => { if (this.cfg !== cfg) return; this.onEvent(e); if (e.type === "hub.state") this.publishHubs(cx, this.hubNow()); cx.notify(); },
         sleep: (ms) => cx.sleep(ms),
       });
       this.live = live;
@@ -1322,6 +1322,7 @@ const hubs = {
     const switched = shown !== this.shownSeen;
     this.shownSeen = shown;
     if (load || switched) this.activityTick(cx, { immediate: true }); // opening Herdr or switching Space is using it
+    this.publishHubs(cx, this.hubNow()); // also from here: a hidden panel may not render
   },
 
   /** spaces() changed (seen at render): one debounced pass reads new folders, re-follows and re-plans. */
@@ -1420,6 +1421,7 @@ const hubs = {
           void Promise.all([api.list({}), api.sync()]).then(([issues, sync]) => {
             if (l.stopped) return;
             l.map = needsMap(issues); l.sync = sync;
+            this.publishHubs(cx, this.hubNow());
             cx.notify();
           }).catch(() => {});
         },
@@ -1430,6 +1432,7 @@ const hubs = {
           if (r.map === l.map) return;
           l.map = r.map;
           if (r.asked) notify(questionToast(repo, r.asked));
+          this.publishHubs(cx, this.hubNow());
           cx.notify();
         },
         sleep: (ms) => cx.sleep(ms),
