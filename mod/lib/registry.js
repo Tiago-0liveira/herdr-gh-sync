@@ -106,3 +106,18 @@ export function dialogAnswers({ rows, switches = {}, picks = {}, turnOn = false 
   }
   return out;
 }
+
+/** The per-person keys that moved from hub URL to repo (v4). */
+export const PERSONAL_KEYS = ["filters", "sort", "archiveFold", "boardView", "tableFolds", "tableLayout", "doneSeen"];
+
+/** Keys to carry from the old `<name>/<hub URL>/<me>` to `<name>/<owner/name>/<me>`: only where the old one holds a value
+ *  and the new one is empty. read(key) → the shared value. → [{ key, value }]. */
+export function legacyKeyMoves({ names = PERSONAL_KEYS, legacyUrl, repo, me, read }) {
+  if (!legacyUrl || !repo || !me) return [];
+  const out = [];
+  for (const n of names) {
+    const old = read(`herdr-gh-sync.${n}/${legacyUrl}/${me}`), to = personalKey(n, repo, me);
+    if (old != null && read(to) == null) out.push({ key: to, value: old });
+  }
+  return out;
+}

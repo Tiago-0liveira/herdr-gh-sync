@@ -68,6 +68,7 @@ export function hourView(account, hubsThisHour, history = [], o = {}) {
   const now = o.now ?? Date.now();
   const login = o.login ? `@${o.login}` : null;
   const stale = account && ms(account.resetAt) <= now;
+  if (stale && o.awake) return { noReading: true, login, lines: ["New hour: waiting for the next fetch to read GitHub's numbers.", "Hubs that are awake read it within 5 minutes."] };
   if (!account || stale) {
     const last = stale ? account : o.lastReading ?? null;
     return {
@@ -197,7 +198,7 @@ export function usageView(usage = {}) {
   // Every hub asleep or stopped: nothing has asked GitHub, so the newest reading is only "the last one known".
   const fresh = awake.length > 0;
   const hour = hourView(fresh ? account : null, hubsThisHour, usage.history ?? [], {
-    now, hubsPace, login: usage.login, paused: !!pausedRepo, pausedSince: pausedRepo?.stateSince ?? null, lastReading: fresh ? usage.lastReading ?? null : account ?? usage.lastReading ?? null,
+    now, hubsPace, login: usage.login, awake: awake.length > 0, paused: !!pausedRepo, pausedSince: pausedRepo?.stateSince ?? null, lastReading: fresh ? usage.lastReading ?? null : account ?? usage.lastReading ?? null,
   });
 
   const rows = repos.map((r) => {

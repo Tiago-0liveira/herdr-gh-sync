@@ -5,10 +5,9 @@ import { View } from "gpui-kit";
 import { checking, readTextFile, home, exec, machines, agents, props, shared, setShared, run, settings, openOverlay, closeOverlay, nextCommand, notify, terminals, knownAgents, panes, spaces, focused, layout } from "herdr";
 import { InputState, TextareaState, ScrollHandle } from "gpui-base";
 import { WebSocket } from "websocket";
-import { createApi, parseConfig, AuthError, UnreachableError, helloAs, answers, hgsJson, hgsArgs } from "./lib/api.js";
-import { parseRegistry, registryPath, hubOf, hubsToShow, legacyHub, personalKey, sameHub, entryOf, dialogSwitches, dialogAnswers } from "./lib/registry.js";
-import { spaceRepos, reposOf, foldersToRead, shownRow, hubPlan, spacesKey, parseHubCommand, promptAction, spaceOfRepo, scanFolders, needsMap, applyNeedsEvent, questionToast, elsewhere } from "./lib/spaces.js";
-import { activityState, activityCheck, PING_EVERY_MS } from "./lib/activity.js";
+import { createApi, parseConfig, AuthError, UnreachableError, helloAs, hgsJson, hgsArgs } from "./lib/api.js";
+import { parseRegistry, registryPath, hubOf, legacyHub, personalKey, sameHub, entryOf, dialogSwitches, dialogAnswers, legacyKeyMoves } from "./lib/registry.js";
+import { spaceRepos, reposOf, foldersToRead, shownRow, spacesKey, parseHubCommand, scanFolders } from "./lib/spaces.js";
 import { panelState, PANEL_CHILD } from "./lib/board-tab.js";
 // F2's exports (spec 2026-11-30 §6), wired here against the contract.
 import { paneState } from "./lib/hubstate.js";
@@ -54,7 +53,9 @@ import { settingsPane } from "./ui/settings.js";
 import { BOARD_SORT, SORT_MENU_MAX_HEIGHT, formatSort, parseSort, sortButton } from "./lib/sort.js";
 import { PREFS_KEY, parsePrefs, setPref, timed } from "./lib/settings.js";
 import { VERSION } from "./lib/version.js";
-import { ButtonCopy, tabs, OPEN_KEY, HUBS_KEY } from "./tabs.js";
+import { ButtonCopy, tabs } from "./tabs.js";
+import { HUBS_KEY, OPEN_KEY, HUB_REQ_KEY, USED_KEY, PING_KEY, REG_NUDGE_KEY } from "./keeper.js";
+import { resnapshotNeeded, fixArgv } from "./lib/keeper.js";
 import { boardTab } from "./boardtab.js";
 import { issuesButton } from "./ui/button.js";
 import { buttonView, takeOpen } from "./lib/board-tab.js";
@@ -64,14 +65,10 @@ const REGISTRY = () => registryPath(home());
 const parseRaw = (text) => { try { return JSON.parse(text); } catch { return null; } };
 /** Shared per-person keys are keyed by the repo (owner/name), not the hub URL: a hub's port can change. */
 const perPerson = (name, cfg, me, meta) => personalKey(name, cfg?.repo ?? meta?.repo ?? null, me);
-/** Shared: when each repo last got a "still here" (ms), so every copy keeps the 5-minute spacing. */
-const PING_KEY = "herdr-gh-sync.activityAt";
-/** Shared: a Board tab or split asks the panel copy to start a hub ("Try again"), so one copy runs each hub command. */
-const HUB_REQ_KEY = "herdr-gh-sync.hubRequest";
-/** Shared: bumped after an hgs answer so every copy re-reads the registry now, not in 10 s. */
-const REG_NUDGE_KEY = "herdr-gh-sync.registryAt";
 /** Shared: the dialog's "See usage in Settings" asks the panel copy to open Settings on that tab. */
 const OPEN_SETTINGS_KEY = "herdr-gh-sync.openSettings";
+/** Shared: the New repo card's lookup per repo, so each copy showing the card doesn't scan again (M10). */
+const LOOKUP_KEY = "herdr-gh-sync.lookups";
 
 /** Settings › This repo › Project › "Change" (props.menu "project"): F2's 44 px rows; a pick goes back through PICK_KEY. */
 class ProjectPopup {
@@ -110,8 +107,6 @@ class Pane extends View {
     this.ivScroll = ScrollHandle.new();
     this.ivState = { fieldsOpen: false };
     this.busy = new Set(); // repos with an hgs hub/repo command in flight (never two at once per repo)
-    this.startErrors = {}; // repo → hgs's message when its hub didn't start
-    this.listeners = new Map(); // repo → { live, map, sync }: the light listeners on every other running hub
     this.usageSyncs = {}; // repo → GET /sync, read once a minute while Settings › GitHub usage shows
     this.used = false; // the pane was used since the last activity check (set by its own handlers only)
     this.starting = new Map(); // issue id -> Date.now() of the Start click ("starting…" for two minutes)
@@ -142,11 +137,8 @@ class Pane extends View {
     this.jumped = new Map(); // issue id → when Go to terminal was used (the hint asks "Answered there?")
     this.saving = new Set(); // issue ids with a save or a clear in flight: a second Mark done or d waits for it
     if (checking()) { this.loadSample(); return; }
-    cx.timer.every(60_000, (cx) => { this.model.tick(); this.washComment = null; this.now = Date.now(); this.activityTick(cx); cx.notify(); });
+    cx.timer.every(60_000, (cx) => { this.model.tick(); this.washComment = null; this.now = Date.now(); this.reportUse(); cx.notify(); });
     cx.timer.every(10_000, (cx) => this.loadRegistry(cx)); // local files: hubs.json (and config.json for Start settings / legacy)
-    // The panel copy drives hubs even while hidden (it may not render then): a cheap look at spaces() every 2 s
-    // (watchSpaces compares a key and does nothing when unchanged) and at a Board tab's start request.
-    if (this.role === "main") cx.timer.every(2000, (cx) => { this.watchSpaces(cx); this.takeHubRequest(cx); });
     if (this.role === "board") this.registerBoardTab();
     this.loadRegistry(cx, { first: true });
     this.resolveHosts(cx);
@@ -159,8 +151,7 @@ class Pane extends View {
       this.spawnCx = cx; // a long-lived context for callbacks that come without one
       for (;;) {
         const cmd = await nextCommand();
-        const h = parseHubCommand(cmd);
-        if (h) { if (this.role === "main") this.onHubCommand(h, cx); continue; }
+        if (parseHubCommand(cmd)) continue; // toast clicks: the Issues button copy's keeper takes them (always shown)
         const a = commandAction(cmd, this.role);
         if (a?.kind === "focus") this.handle?.focus();
         else if (a?.kind === "boardTab") this.openBoardTab();
@@ -195,7 +186,7 @@ class Pane extends View {
   // ------------------------------------------------------------------ connection
 
   /** Every 10 s (and on a nudge after an hgs answer): hubs.json, and config.json for the Start settings and the legacy hub.
-   *  A change re-follows the shown Space's hub; the panel copy also re-plans the hubs (start, stop, listeners). */
+   *  A change re-follows the shown Space's hub (the keeper in the Issues button copy runs the hubs). */
   loadRegistry(cx, { first = false } = {}) {
     cx.spawn(async (cx) => {
       const [regText, cfgText] = await Promise.all([readTextFile(REGISTRY()).catch(() => null), readTextFile(CONFIG()).catch(() => null)]);
@@ -208,7 +199,6 @@ class Pane extends View {
       if (first) { await this.readRemotes(); this.spacesSeen = spacesKey(spaces()); }
       if (changed) this.follow(cx);
       else if (this.connection === "refused" || this.connection === "signedOut") this.follow(cx, { force: true }); // a token that changes in place
-      if (changed && this.role === "main") await this.reconcile(cx, { load: first });
       if (changed) cx.notify();
     });
   }
@@ -257,7 +247,6 @@ class Pane extends View {
     if (!t) {
       if (this.cfg || this.connection !== "signedOut") { this.stopLive(); this.cfg = null; this.api = null; this.setConn("signedOut"); }
     } else if (force || !sameHub(t, this.cfg) || (t.repo && t.repo !== this.cfg?.repo)) this.connect(cx, t);
-    if (this.role === "main") this.syncListeners(cx);
   }
 
   connect(cx, cfg) {
@@ -279,9 +268,16 @@ class Pane extends View {
       const live = createLive({
         // The hello says "pane": while one is connected the hub counts Herdr as open (spec 2026-11-30 §2).
         connect: async (url) => helloAs(await WebSocket.connect(url), "pane"), url: wsUrl(cfg.hubUrl), token: cfg.token,
-        onState: (st, info) => { if (this.cfg !== cfg) return; this.setConn(st, info, cx); this.publishHubs(cx, this.hubNow()); cx.notify(); },
+        onState: (st, info) => { if (this.cfg !== cfg) return; this.setConn(st, info, cx); cx.notify(); },
         onSnapshotRequired: (seq) => { if (this.cfg === cfg) void this.loadSnapshot(cx, seq); },
-        onEvent: (e) => { if (this.cfg !== cfg) return; this.onEvent(e); if (e.type === "hub.state") this.publishHubs(cx, this.hubNow()); cx.notify(); },
+        onEvent: (e) => {
+          if (this.cfg !== cfg) return;
+          // A first import, a fetch after an error, or a Project switch: the snapshot and /meta are read again (C1, I8).
+          const again = resnapshotNeeded(this.model.sync, e);
+          this.onEvent(e);
+          if (again) void this.loadSnapshot(cx, this.model.seq);
+          cx.notify();
+        },
         sleep: (ms) => cx.sleep(ms),
       });
       if (this.cfg !== cfg) { live.stop(); return; }
@@ -301,7 +297,7 @@ class Pane extends View {
     if (st === "live") this.failures = 0;
     else if (st === "unreachable" || st === "reconnecting") {
       this.failures = (this.failures ?? 0) + 1;
-      if (this.failures === 3 && cx && this.role === "main" && this.cfg?.repo && !this.legacy) this.hubCommand("start", this.cfg.repo, cx);
+      if (this.failures === 3 && cx && this.role === "main" && this.cfg?.repo && !this.legacy) this.requestHub("start", this.cfg.repo);
     }
   }
 
@@ -316,6 +312,7 @@ class Pane extends View {
       this.model.setMe(meta.me);
       this.model.sync = sync;
       this.copyAt = Date.now();
+      this.moveLegacyKeys();
       const saved = shared(this.filtersKey());
       if (saved && typeof saved === "object") { this.filters = { ...saved }; this.search.set_value(saved.q ?? ""); }
       else { this.filters = {}; this.search.set_value(""); }
@@ -354,6 +351,14 @@ class Pane extends View {
       }
       cx.notify();
     });
+  }
+
+  /** The upgrade kept the hub's port: per-person settings saved under its URL move to the repo's keys, once (M13). */
+  moveLegacyKeys() {
+    const repo = this.cfg?.repo, me = this.model.me;
+    if (!repo || !me || this.legacy || this.keysMoved === `${repo}/${me}`) return;
+    this.keysMoved = `${repo}/${me}`;
+    for (const m of legacyKeyMoves({ legacyUrl: this.cfg.hubUrl, repo, me, read: (k) => shared(k) })) setShared(m.key, m.value);
   }
 
   /** Archive folds by default (Settings › Fold Archive by default); a click saves the choice per person, shared by the
@@ -452,7 +457,6 @@ class Pane extends View {
 
   async close() {
     this.stopLive();
-    for (const l of this.listeners?.values() ?? []) { l.stopped = true; l.live?.stop(); }
     if (this.role === "dialog" && this.dlg && !this.dlg.answered && !checking()) await this.dialogFinish(null, false); // Esc: Not now
   }
 
@@ -705,7 +709,6 @@ class Pane extends View {
     const L = this.layoutInfo();
     const view = this.nav.top();
     const hub = this.hubNow();
-    this.publishHubs(cx, hub);
     const v4 = hub.mode !== "legacy";
     const hubBody = view.kind !== "settings" && (hub.mode === "state" || hub.mode === "loading");
     const screen = hubBody ? "hub" : screenFor({ connection: this.connection, hasSnapshot: this.model.hasSnapshot, view });
@@ -753,7 +756,7 @@ class Pane extends View {
       bannerButton: (b, ...a) => {
         const cx = lastCx(a);
         if (b?.act === "retry") this.retryHub(hub?.repo ?? this.cfg?.repo, cx);
-        else if (b?.act === "terminal" && b.argv) run("terminal.open", { argv: b.argv, place: "down" });
+        else if (b?.act === "terminal" && b.argv) run("terminal.open", { argv: fixArgv(b.argv, hub?.repo ?? null), place: "down" });
         else if (b?.act === "log") run("terminal.open", { argv: ["hgs", "hubs"], place: "down" });
       },
     };
@@ -772,9 +775,11 @@ class Pane extends View {
 
   /** "Open in panel" from a Board tab: push that issue here (once per request). */
   takeOpenRequest() {
-    const o = takeOpen(shared(OPEN_KEY), this.openSeen);
+    const v = shared(OPEN_KEY), o = takeOpen(v, this.openSeen);
     if (!o) return;
     this.openSeen = o.nonce;
+    // A question toast from another repo (the keeper): open it once this copy follows that repo and has its snapshot.
+    if (v.repo) { this.pendingOpen = { repo: v.repo, id: o.id }; this.takePendingOpen(); return; }
     if (this.nav.top().kind !== "issue" || this.nav.top().id !== o.id) this.nav.push({ kind: "issue", id: o.id });
   }
 
@@ -1379,113 +1384,6 @@ const CENTERED = new Set(["new", "off", "never", "notRepo", "otherMachine"]);
 const lastCx = (args) => { const c = args[args.length - 1]; return c && typeof c.notify === "function" ? c : null; };
 
 const hubs = {
-  /** On load and when spaces() or the registry change: start the hubs of on repos with a Space open, stop those
-   *  whose last Space closed, keep a light listener on every other running hub, and the first-run dialog / toasts. */
-  async reconcile(cx, { load = false } = {}) {
-    if (checking() || this.role !== "main") return;
-    const rows = this.rowsNow();
-    if (rows.some((r) => r.kind === "pending")) { this.replanSoon(cx, { load }); return; } // a folder's remote isn't read yet
-    const groups = reposOf(rows), open = groups.map((g) => g.repo);
-    if (!this.reg.exists) {
-      // A v3 sandbox (config.json, hub.json): any hgs command migrates it into the registry; don't ask over it.
-      if (this.legacy) { this.migrateOnce(cx); this.prevOpen = open; return; }
-      this.maybeChooseRepos(rows); this.prevOpen = open; return;
-    }
-    // Only hubs that would start are asked whether they answer (a GET /sync: a status read, it wakes nothing).
-    const answering = {};
-    for (const r of hubPlan({ open, registry: this.reg, busy: this.busy }).start) {
-      const h = hubOf(this.reg, r);
-      answering[r] = h ? await answers((u, o) => fetch(u, o), h.hubUrl, { sleep: (ms) => cx.sleep(ms) }) : false;
-    }
-    const plan = hubPlan({ open, prevOpen: this.prevOpen ?? null, registry: this.reg, answering, busy: this.busy });
-    this.prevOpen = [...open, ...plan.keep]; // a stop that waits for a command in flight is planned again after it
-    for (const r of plan.start) this.hubCommand("start", r, cx);
-    for (const r of plan.stop) this.hubCommand("stop", r, cx);
-    this.syncListeners(cx, open);
-    this.newRepoToasts(groups);
-    const shown = shownRow(rows)?.spaceId ?? null;
-    const switched = shown !== this.shownSeen;
-    this.shownSeen = shown;
-    if (load || switched) this.activityTick(cx, { immediate: true }); // opening Herdr or switching Space is using it
-    this.publishHubs(cx, this.hubNow()); // also from here: a hidden panel may not render
-  },
-
-  /** Plan again shortly (a folder still being read, or a hub command just ended). One pending at a time. */
-  replanSoon(cx, { load = false } = {}) {
-    if (!cx || this.replanQueued) return;
-    this.replanQueued = true;
-    cx.spawn(async (cx) => {
-      await cx.sleep(1000);
-      this.replanQueued = false;
-      await this.readRemotes();
-      this.follow(cx);
-      await this.reconcile(cx, { load });
-      cx.notify();
-    });
-  },
-
-  /** Before any registry: run `hgs hubs --json` once, which migrates hub.json into hubs.json; then re-read it. */
-  migrateOnce(cx) {
-    if (this.migrated || !cx) return;
-    this.migrated = true;
-    cx.spawn(async (cx) => {
-      try { await exec("hgs", ["hubs", "--json"], { timeout: 30_000 }); } catch { /* no hgs: stay on config.json */ }
-      this.loadRegistry(cx);
-    });
-  },
-
-  /** A Board tab's "Try again" (HUB_REQ_KEY): the panel copy runs the start. */
-  takeHubRequest(cx) {
-    const r = shared(HUB_REQ_KEY);
-    if (!r?.nonce || r.nonce === this.hubReqSeen) return;
-    const first = this.hubReqSeen === undefined;
-    this.hubReqSeen = r.nonce;
-    if (!first && r.repo && Date.now() - (r.at ?? 0) < 30_000) { delete this.startErrors[r.repo]; this.hubCommand("start", r.repo, cx); }
-  },
-
-  /** spaces() changed (seen at render): one debounced pass reads new folders, re-follows and re-plans. */
-  watchSpaces(cx) {
-    if (checking() || !cx || this.role === "menu" || this.role === "button") return;
-    const key = spacesKey(spaces());
-    if (key === this.spacesSeen) return;
-    this.spacesSeen = key;
-    if (this.spacesQueued) { this.spacesAgain = true; return; }
-    this.spacesQueued = true;
-    cx.spawn(async (cx) => {
-      try {
-        do {
-          this.spacesAgain = false;
-          await cx.sleep(400); // a burst of Space changes runs each command once
-          await this.readRemotes();
-          this.follow(cx);
-          await this.reconcile(cx);
-        } while (this.spacesAgain);
-      } finally { this.spacesQueued = false; }
-      cx.notify();
-    });
-  },
-
-  /** `hgs hub start|stop <repo> --json`; never two in flight for one repo. A start that fails is the "didn't start" error. */
-  hubCommand(kind, repo, cx) {
-    cx ??= this.spawnCx;
-    if (checking() || !cx || this.busy.has(repo)) return;
-    this.busy.add(repo);
-    cx.spawn(async (cx) => {
-      let res;
-      // hgs may wait 45 s for its start lock, then 30 s for the port.
-      try { res = hgsJson(await exec("hgs", hgsArgs[kind](repo), { timeout: 90_000 })); }
-      catch (e) { res = { ok: false, error: /time/i.test(String(e.message)) ? `hgs hub ${kind} took too long (${e.message})` : `Couldn't run hgs (${e.message}). Is it on your PATH?` }; }
-      finally { this.busy.delete(repo); }
-      this.replanSoon(cx); // a Space may have opened or closed meanwhile (that plan skipped this busy repo)
-      if (kind === "start") {
-        if (res.ok) delete this.startErrors[repo]; else this.startErrors[repo] = res.error;
-        if (res.ok && this.cfg?.repo === repo && this.connection !== "live") this.follow(cx, { force: true }); // skip the backoff
-        if (res.ok) this.syncListeners(cx);
-      }
-      cx.notify();
-    });
-  },
-
   /** A repo's answer, its Project or Sleep after, through hgs (which writes the registry); then every copy re-reads it.
    *  Starting is left to the panel copy's plan (--no-start), so one copy owns each hub command. */
   hgsSave(key, args, cx, { done = null } = {}) {
@@ -1510,137 +1408,69 @@ const hubs = {
 
   saveAnswer(repo, answer, cx, { project = null } = {}) {
     const args = hgsArgs.answer(repo, answer, { project });
-    if (answer === "on") args.splice(args.length - 1, 0, "--no-start"); // the panel copy starts it if a Space has it open
-    if (answer === "on") delete this.startErrors[repo];
+    if (answer === "on") args.splice(args.length - 1, 0, "--no-start"); // the keeper starts it if a Space has it open
     this.hgsSave(repo, args, cx);
   },
 
-  /** A light WebSocket (hello client "pane") on every other running hub: only needs_you and hub.state, for "+1" and toasts. */
-  syncListeners(cx, open = null) {
-    if (checking() || this.role !== "main" || !cx) return;
-    const repos = open ?? reposOf(this.rowsNow()).map((g) => g.repo);
-    const want = new Map(hubsToShow(this.reg, repos).filter((h) => h.repo !== this.cfg?.repo).map((h) => [h.repo, h]));
-    for (const [repo, l] of this.listeners) {
-      if (want.has(repo) && sameHub(l.hub, want.get(repo))) continue;
-      l.stopped = true; l.live?.stop(); this.listeners.delete(repo);
-    }
-    for (const [repo, hub] of want) if (!this.listeners.has(repo)) this.listen(cx, repo, hub);
-  },
-
-  listen(cx, repo, hub) {
-    const l = { hub, map: {}, sync: null, live: null, stopped: false };
-    this.listeners.set(repo, l);
-    const api = createApi({ fetch: (u, o) => fetch(u, o), baseUrl: hub.hubUrl, token: hub.token });
-    cx.spawn(async (cx) => {
-      if (l.stopped) return;
-      l.live = createLive({
-        connect: async (url) => helloAs(await WebSocket.connect(url), "pane"), url: wsUrl(hub.hubUrl), token: hub.token,
-        onState: () => {},
-        // On hello (and after a gap): count its open questions once from the listing, then follow needs_you.
-        onSnapshotRequired: () => {
-          void Promise.all([api.list({}), api.sync()]).then(([issues, sync]) => {
-            if (l.stopped) return;
-            l.map = needsMap(issues); l.sync = sync;
-            this.publishHubs(cx, this.hubNow());
-            cx.notify();
-          }).catch(() => {});
-        },
-        onEvent: (e) => {
-          if (l.stopped) return;
-          // hub.state, and cycle / sync.state after every fetch (fresh points and account for Settings › GitHub usage).
-          if (e.type === "hub.state" || e.type === "cycle" || e.type === "sync.state") { l.sync = e.data; cx.notify(); return; }
-          const r = applyNeedsEvent(l.map, e);
-          if (r.map === l.map) return;
-          l.map = r.map;
-          if (r.asked) notify(questionToast(repo, r.asked));
-          this.publishHubs(cx, this.hubNow());
-          cx.notify();
-        },
-        sleep: (ms) => cx.sleep(ms),
-      });
-      if (l.stopped) { l.live.stop(); return; }
-      await l.live.done;
-    });
-  },
-
-  /** The 60 s check (and the immediate ones): POST /activity to each repo where something counted, at most every
-   *  5 minutes per repo (the spacing is shared by every copy). A Board tab copy only reports its own use. */
-  activityTick(cx, { immediate = false } = {}) {
-    if (checking() || this.legacy || !this.reg.exists || !cx) return;
-    const now = Date.now();
-    const lastPing = { ...(shared(PING_KEY) ?? {}) };
-    let ping = [];
-    if (this.role === "main") {
-      const rows = this.rowsNow();
-      const cur = activityState({ rows, focused: focused(), agents: agents() });
-      const eligible = hubsToShow(this.reg, reposOf(rows).map((g) => g.repo)).map((h) => h.repo);
-      const r = activityCheck(this.activityPrev ?? null, cur, { usedFlag: this.used, now, lastPing, immediate, eligible });
-      this.activityPrev = r.snapshot;
-      ping = r.ping;
-    } else if ((this.role === "board" || this.role === "split") && this.used && this.cfg?.repo) {
-      const t = lastPing[this.cfg.repo];
-      if (immediate || t == null || now - t >= PING_EVERY_MS) ping = [this.cfg.repo];
-    }
-    this.used = false;
-    if (!ping.length) return;
-    for (const r of ping) lastPing[r] = now;
-    cx.spawn(async (cx) => {
-      // Merge with what other copies wrote meanwhile; drop entries older than the spacing (they no longer matter).
-      const merged = {};
-      for (const [r, t] of Object.entries({ ...(shared(PING_KEY) ?? {}), ...Object.fromEntries(ping.map((r) => [r, now])) })) if (Date.now() - t < PING_EVERY_MS) merged[r] = t;
-      setShared(PING_KEY, merged);
-      for (const repo of ping) {
-        const h = hubOf(this.reg, repo);
-        if (!h) continue;
-        try {
-          const res = await createApi({ fetch: (u, o) => fetch(u, o), baseUrl: h.hubUrl, token: h.token }).activity();
-          if (repo === this.cfg?.repo && res?.state && this.model.sync && this.model.sync.state !== res.state) this.model.sync = { ...this.model.sync, state: res.state };
-        } catch { /* not answering: the plan or the reconnects handle it */ }
-      }
-      cx.notify();
-    });
-  },
-
-  /** The pane's own handlers (click, key): set the used flag; while the hub sleeps, check at once so it wakes now. */
+  /** The pane's own handlers (click, key): set the used flag; while the hub sleeps, wake it at once. */
   noteUse(cx) {
     this.used = true;
     if (checking() || this.model?.sync?.state !== "asleep") return;
     if (Date.now() - (this.wokeAt ?? 0) < 30_000) return;
     this.wokeAt = Date.now();
-    this.activityTick(cx, { immediate: true });
+    this.wakeNow(cx);
   },
 
-  /** The New repo toast: only while the Issues panel is hidden, once per repo per Herdr session. */
-  newRepoToasts(groups) {
-    const { panelShown, active } = panelState(layout());
-    if (panelShown && active === PANEL_CHILD) return;
-    // Once per repo per Herdr session: kept in memory on the panel copy (shared() would persist across restarts).
-    this.prompted ??= new Set();
-    for (const g of groups) {
-      if (entryOf(this.reg, g.repo)?.[1]?.answer || this.prompted.has(g.repo.toLowerCase())) continue;
-      this.prompted.add(g.repo.toLowerCase());
-      notify({ title: `${g.repo} isn't synced`, body: "Click to choose. hgs sync reads GitHub every 5 minutes and spends GitHub points.", level: "info", action: promptAction(g.repo) });
-    }
+  /** The 60 s tick: tell the keeper this pane was used (one shared write a minute at most; nothing per click). */
+  reportUse() {
+    if (!this.used || checking() || !this.cfg?.repo) return;
+    this.used = false;
+    setShared(USED_KEY, { at: Date.now(), repo: this.cfg.repo });
   },
 
-  /** First run: no registry and a GitHub Space on this Mac opens Choose repos, once. */
-  maybeChooseRepos(rows) {
-    if (this.reg.exists || this.dialogOpened || !rows.some((r) => r.kind === "repo")) return;
-    this.dialogOpened = true; // once per Herdr session, in memory
-    const scan = { pending: true, repos: reposOf(rows).map((g) => ({ repo: g.repo, spaces: g.spaces.map((x) => x.name) })) };
-    const height = reposDialogHeight(reposDialogView({ scan, spaces: rows, sleepAfterMin: this.reg.sleepAfterMin }));
-    openOverlay({ mod: "herdr-gh-sync", props: { dialog: "repos" }, kind: "dialog", modal: true, width: 600, height });
+  /** Use while the hub sleeps: one "still here" now to this copy's hub (the 5-minute spacing doesn't apply). */
+  wakeNow(cx) {
+    const api = this.api, repo = this.cfg?.repo;
+    if (!api || !repo || !cx) return;
+    cx.spawn(async (cx) => {
+      await cx.sleep(0);
+      setShared(PING_KEY, { ...(shared(PING_KEY) ?? {}), [repo]: Date.now() });
+      await api.activity().catch(() => {});
+    });
   },
 
-  /** A toast's click: show the panel on that repo (switching to one of its Spaces), and for a question, open its issue. */
-  onHubCommand(h, cx) {
-    const rows = this.rowsNow();
-    const sp = spaceOfRepo(rows, h.repo);
-    if (sp && !rows.find((r) => r.spaceId === sp)?.active) run("space.select", { id: sp });
-    run("layout.select", { stack: "panel-body", child: PANEL_CHILD });
-    run("layout.show", { id: "panel" });
-    if (h.kind === "ask") { this.pendingOpen = { repo: h.repo, id: String(h.issue) }; this.takePendingOpen(); }
-    cx.notify();
+  /** Hub commands run in the keeper (the Issues button copy): one owner, never two in flight per repo. */
+  requestHub(kind, repo) {
+    if (checking() || !repo) return;
+    setShared(HUB_REQ_KEY, { kind, repo, at: Date.now(), nonce: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` });
+  },
+
+  /** What the keeper says about this repo's hub: starting (hgs is running its start) and a failed start's message. */
+  keeperOf(repo) {
+    const v = shared(HUBS_KEY), low = String(repo ?? "").toLowerCase();
+    const k = Object.keys(v?.errors ?? {}).find((x) => x.toLowerCase() === low);
+    return { busy: (v?.busy ?? []).some((x) => x.toLowerCase() === low), error: k ? v.errors[k] : null };
+  },
+
+  /** spaces() changed (seen at render, no poll): read new folders' remotes and follow this copy's Space's hub. */
+  watchSpaces(cx) {
+    if (checking() || !cx) return;
+    const key = spacesKey(spaces());
+    if (key === this.spacesSeen) return;
+    this.spacesSeen = key;
+    if (this.spacesQueued) { this.spacesAgain = true; return; }
+    this.spacesQueued = true;
+    cx.spawn(async (cx) => {
+      try {
+        do {
+          this.spacesAgain = false;
+          await cx.sleep(400); // a burst of Space changes follows once
+          await this.readRemotes();
+          this.follow(cx);
+        } while (this.spacesAgain);
+      } finally { this.spacesQueued = false; }
+      cx.notify();
+    });
   },
 
   /** An issue a toast asked to open, once this copy follows its repo and holds the snapshot. */
@@ -1664,9 +1494,12 @@ const hubs = {
     const mine = !!repo && this.cfg?.repo === repo;
     const L = this.layoutInfo();
     // Starting while hgs starts it, and for the first reconnects (its port refuses until the process listens).
-    const starting = !!repo && (this.busy.has(repo) || (mine && (this.failures ?? 0) < 3));
+    const kp = this.keeperOf(repo);
+    const starting = !!repo && !kp.error && (kp.busy || this.busy.has(repo) || (mine && (this.failures ?? 0) < 3));
+    // Never imported (no fetch on record) is not stored: the skeleton shows, not an empty board (C1).
+    const stored = mine && this.model.hasSnapshot && (this.model.sync?.lastCycle != null || this.model.all().length > 0);
     const ps = paneState({ space: row, registryEntry: entry, sync: mine ? this.model.sync : null, connection: mine ? this.connection : "signedOut",
-      hasStored: mine && this.model.hasSnapshot, starting, startError: repo ? this.startErrors[repo] ?? null : null, now: Date.now(), bp: L.bp, wide: L.w >= 1100 });
+      hasStored: stored, starting, startError: kp.error?.message ?? null, now: Date.now(), bp: L.bp, wide: L.w >= 1100 });
     const state = ps.state;
     const centered = CENTERED.has(state) || (!(mine && this.model.hasSnapshot) && (state === "starting" || state === "error"));
     return { mode: centered ? "state" : "board", row, entry, repo, ps, state };
@@ -1693,18 +1526,19 @@ const hubs = {
       never: (...a) => { if (h.repo) this.saveAnswer(h.repo, "never", lastCx(a)); },
       openSettings: (tab, ...a) => this.openSettingsTab(lastCx(a), tab ?? "usage"),
       retry: (...a) => this.retryHub(h.repo, lastCx(a)),
-      runTerminal: (argv) => run("terminal.open", { argv, place: "down" }),
+      // "Add the scope" / "gh auth login": the terminal restarts the hub when gh is done (new token, I7).
+      runTerminal: (argv) => run("terminal.open", { argv: fixArgv(argv, h.repo), place: "down" }),
       seeLog: () => run("terminal.open", { argv: ["hgs", "hubs"], place: "down" }),
     };
   },
 
-  /** "Try again": a hub that doesn't answer is started again; one that does is asked to fetch now (a "still here"). */
+  /** "Try again": a failed start starts now (the backoff is dropped); any other error restarts the hub, so it reads
+   *  gh's token again and fetches at once (I7). Run by the keeper. */
   retryHub(repo, cx) {
     if (!repo || checking()) return;
-    delete this.startErrors[repo];
-    if (this.role === "main") this.hubCommand("start", repo, cx);
-    else setShared(HUB_REQ_KEY, { repo, at: Date.now(), nonce: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` }); // the panel runs it
-    this.activityTick(cx, { immediate: true });
+    const h = this.hubNow();
+    const cause = h.repo === repo ? h.ps?.error?.cause : null;
+    this.requestHub(cause === "start_failed" || cause === "unreachable_hub" ? "start" : "restart", repo);
     cx?.notify();
   },
 
@@ -1717,10 +1551,13 @@ const hubs = {
     this.lookups[repo] = null; // asking
     cx.spawn(async (cx) => {
       await cx.sleep(0); // after this render
+      const known = shared(LOOKUP_KEY)?.[repo];
+      if (known && Date.now() - (known.at ?? 0) < 3_600_000) { this.lookups[repo] = known; cx.notify(); return; } // another copy asked GitHub already (one scan per repo)
       try {
         const r = hgsJson(await exec("hgs", hgsArgs.scan([folder]), { timeout: 60_000 }));
         this.lookups[repo] = r.ok ? (r.data.repos ?? []).find((x) => x.repo.toLowerCase() === repo.toLowerCase()) ?? { error: { cause: "other", message: "not found" } } : { error: { cause: "other", message: r.error } };
         if (r.ok && r.data?.login) this.ghLogin = r.data.login;
+        if (r.ok && !this.lookups[repo]?.error) setShared(LOOKUP_KEY, { ...(shared(LOOKUP_KEY) ?? {}), [repo]: { ...this.lookups[repo], at: Date.now() } });
       } catch (e) { this.lookups[repo] = { error: { cause: "other", message: e.message } }; }
       cx.notify();
     });
@@ -1754,20 +1591,6 @@ const hubs = {
     openOverlay({ mod: "herdr-gh-sync", kind: "popup", at: "pointer", width: v.width, height: v.height, props: { menu: "project", vm: v, nonce, owner: this.owner } });
   },
 
-  /** What the Issues button (another copy) shows: published by the panel copy, only when it changes. */
-  publishHubs(cx, h) {
-    if (checking() || this.role !== "main" || !cx) return;
-    const rows = this.rowsNow();
-    const counts = {};
-    for (const [repo, l] of this.listeners) counts[repo] = Object.keys(l.map).length;
-    const v = { legacy: h.mode === "legacy", login: this.ghLogin ?? null, shown: { repo: h.repo ?? null, kind: h.row?.kind ?? null, state: h.state ?? null, space: h.row?.name ?? null, machine: h.row?.machine ?? null, pane: h.ps ?? null },
-      elsewhere: elsewhere(counts, h.repo ?? null, rows) };
-    const text = JSON.stringify(v);
-    if (text === this.hubsPublished) return;
-    this.hubsPublished = text;
-    afterRender(cx, () => setShared(HUBS_KEY, v));
-  },
-
   /** Seen at render: an hgs answer elsewhere (nudge), Settings asked for from the dialog. Acted on after the render. */
   watchShared(cx) {
     if (checking() || !cx) return;
@@ -1795,7 +1618,7 @@ const hubs = {
     const working = new Set((checking() ? [] : agents()).filter((a) => a.status === "working").map((a) => a.space));
     const groups = reposOf(this.rowsNow());
     const agentWorking = (repo) => !!groups.find((g) => g.repo.toLowerCase() === repo.toLowerCase())?.spaces.some((x) => working.has(x.spaceId));
-    const syncOf = (repo) => (this.cfg?.repo === repo ? this.model.sync : null) ?? this.listeners.get(repo)?.sync ?? this.usageSyncs[repo] ?? null;
+    const syncOf = (repo) => (this.cfg?.repo === repo ? this.model.sync : null) ?? this.usageSyncs[repo] ?? null;
     const repos = names.map((repo) => {
       const e = entryOf(this.reg, repo)?.[1] ?? null, sync = syncOf(repo);
       const running = repo === this.cfg?.repo ? this.connection === "live" : !!sync && (this.usageRunning?.[repo] ?? true);
@@ -1947,6 +1770,8 @@ const hubs = {
         try { const r = hgsJson(await exec("hgs", args, { timeout: 60_000 })); if (!r.ok) notify({ title: `hgs couldn't save ${repo}`, body: r.error, level: "error" }); }
         catch (e) { notify({ title: "Couldn't run hgs", body: `${e.message}. Is it on your PATH?`, level: "error" }); break; }
       }
+      // Shown once, also after the upgrade's migration: the registry records it (I5).
+      try { await exec("hgs", hgsArgs.chooseReposShown(), { timeout: 30_000 }); } catch { /* asked again next session */ }
       d.answered = true;
       setShared(REG_NUDGE_KEY, Date.now());
       if (this.props.overlay) closeOverlay(this.props.overlay);

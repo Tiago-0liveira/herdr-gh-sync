@@ -10,18 +10,18 @@ import { issuesButton } from "./ui/button.js";
 import { RUNS_KEY, blockedFromShared } from "./lib/runs.js";
 import { PREFS_KEY, parsePrefs } from "./lib/settings.js";
 
-const CONFIG = () => `${home()}/.config/herdr-gh-sync/config.json`;
-export const OPEN_KEY = "herdr-gh-sync.open";
-/** Written by the panel copy (main.js publishHubs): { legacy, shown: { repo, kind, state, space, machine, pane }, elsewhere: [{ repo, count, space }] }. */
-export const HUBS_KEY = "herdr-gh-sync.hubs";
+import { HubKeeper, HUBS_KEY, OPEN_KEY } from "./keeper.js";
 
-/** The block beside the tab bar, as wide as the button plus 10 px. It follows the shown Space's repo (what the panel copy
- *  publishes in HUBS_KEY) and polls that hub gently for the badge: GET /meta and /sync are status reads (no GitHub cost,
- *  they wake nothing). Before a registry exists it polls config.json's hub, as in v3. */
+const CONFIG = () => `${home()}/.config/herdr-gh-sync/config.json`;
+export { HUBS_KEY, OPEN_KEY };
+
+/** The block beside the tab bar, as wide as the button plus 10 px. Herdr always shows it, so it holds the hub keeper
+ *  (./keeper.js). It follows the shown Space's repo and polls that hub gently for the badge: GET /meta and /sync are
+ *  status reads (no GitHub cost, they wake nothing). Before a registry exists it polls config.json's hub, as in v3. */
 export class ButtonCopy {
   constructor(cx) {
     this.last = { cfg: null };
-    this.cx = cx;
+    this.keeper = new HubKeeper(cx);
     if (checking()) return;
     const panels = panelsWithIssues(shared("workspace.panels"));
     if (panels) setShared("workspace.panels", panels);
@@ -34,7 +34,7 @@ export class ButtonCopy {
       await cx.sleep(0); // render may call this: nothing runs in the render phase
       const [regText, cfgText] = await Promise.all([readTextFile(registryPath(home())).catch(() => null), readTextFile(CONFIG()).catch(() => null)]);
       const reg = parseRegistry(regText);
-      const shown = shared(HUBS_KEY)?.shown ?? null;
+      const shown = this.keeper.value?.shown ?? shared(HUBS_KEY)?.shown ?? null;
       const cfg = legacyHub(reg, parseConfig(cfgText)) ?? (shown?.repo ? hubOf(reg, shown.repo) : null);
       if (!cfg) { this.last = { cfg: null }; cx.notify(); return; }
       const api = createApi({ fetch: (url, o) => fetch(url, o), baseUrl: cfg.hubUrl, token: cfg.token });
@@ -46,11 +46,12 @@ export class ButtonCopy {
     });
   }
 
-  render() {
-    const hubs = shared(HUBS_KEY);
-    // The panel moved to another repo than the one polled: poll again now (after this render).
+  render(cx) {
+    this.keeper.render(cx);
+    const hubs = this.keeper.value ?? shared(HUBS_KEY);
+    // The shown repo changed from the one polled: poll again now (after this render; render's own cx).
     const want = hubs?.shown?.repo ?? null;
-    if (!checking() && !hubs?.legacy && want !== (this.last.cfg?.repo ?? null) && want !== this.polledFor && this.cx) { this.polledFor = want; this.poll(this.cx); }
+    if (!checking() && cx && !hubs?.legacy && want !== (this.last.cfg?.repo ?? null) && want !== this.polledFor) { this.polledFor = want; this.poll(cx); }
     const status = buttonStatus(this.last, { blocked: blockedFromShared(shared(RUNS_KEY), Date.now()), badge: parsePrefs(shared(PREFS_KEY)).badge });
     let bv = buttonView({ ...panelState(layout()), ...status });
     const s = style();
@@ -58,7 +59,7 @@ export class ButtonCopy {
     if (hubs && !hubs.legacy && hubs.shown) {
       const sh = hubs.shown;
       const hub = issuesButtonMark({ state: sh.state, repo: sh.repo, count: status.needsYou, sync: this.last.sync ?? null, login: hubs.login ?? null,
-        error: sh.pane?.error ?? null, machine: sh.machine, elsewhere: hubs.elsewhere ?? [] });
+        error: sh.error ?? null, machine: sh.machine, elsewhere: hubs.elsewhere ?? [] });
       bv = { ...bv, dot: null, dim: !!hub?.dim, hub };
     }
     return issuesButton(s, bv, () => { for (const [name, args] of buttonClick(bv.on)) run(name, args); }, (size) => {

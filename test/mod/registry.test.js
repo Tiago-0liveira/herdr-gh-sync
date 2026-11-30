@@ -105,3 +105,11 @@ test("Turn on writes only what changed: new repos (on or off), flipped ones, and
   expect(dialogAnswers({ rows: ROWS, switches: off, turnOn: true })).toContainEqual({ repo: "a/on", answer: "off", project: null });
   expect(dialogAnswers({ rows: ROWS, switches: dialogSwitches(ROWS, {}), turnOn: true, picks: { "a/on": "PVT_2" } })).toContainEqual({ repo: "a/on", answer: "on", project: "PVT_2" });
 });
+
+import { legacyKeyMoves, PERSONAL_KEYS } from "../../mod/lib/registry.js";
+test("saved per-person settings move from the old hub-URL keys to the repo keys, once, never over new ones (final review M13)", () => {
+  const store = { "herdr-gh-sync.filters/http://127.0.0.1:7417/tiago": { label: ["bug"] }, "herdr-gh-sync.sort/http://127.0.0.1:7417/tiago": "updated:desc", "herdr-gh-sync.sort/a/b/tiago": "board" };
+  const moves = legacyKeyMoves({ names: ["filters", "sort", "boardView"], legacyUrl: "http://127.0.0.1:7417", repo: "a/b", me: "tiago", read: (k) => store[k] });
+  expect(moves).toEqual([{ key: "herdr-gh-sync.filters/a/b/tiago", value: { label: ["bug"] } }]);
+  expect(PERSONAL_KEYS).toContain("tableLayout");
+});

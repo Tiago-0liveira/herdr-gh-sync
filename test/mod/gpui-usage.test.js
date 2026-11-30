@@ -65,39 +65,41 @@ test("reviewChip is never given a null click handler", () => {
 
 // v4 per-repo hubs (spec 2026-11-30 §5): the wiring rules main.js must keep.
 test("every hub WebSocket says hello as the pane, so the hub counts Herdr as open", () => {
-  const src = readFileSync(join(import.meta.dir, "../../mod/main.js"), "utf8");
-  const connects = src.match(/WebSocket\.connect\(/g) ?? [];
-  const pane = src.match(/helloAs\(await WebSocket\.connect\(url\), "pane"\)/g) ?? [];
-  expect(connects.length).toBeGreaterThan(0);
-  expect(pane.length).toBe(connects.length);
+  for (const f of ["main.js", "keeper.js"]) {
+    const src = readFileSync(join(import.meta.dir, "../../mod", f), "utf8");
+    const connects = src.match(/WebSocket\.connect\(/g) ?? [];
+    const pane = src.match(/helloAs\(await WebSocket\.connect\(url\), "pane"\)/g) ?? [];
+    expect(connects.length).toBeGreaterThan(0);
+    expect(pane.length).toBe(connects.length);
+  }
 });
-
 test("the 10 s timer reads the registry (hubs.json), not config.json alone", () => {
   const src = readFileSync(join(import.meta.dir, "../../mod/main.js"), "utf8");
   expect(src).toMatch(/cx\.timer\.every\(10_000, \(cx\) => this\.loadRegistry\(cx\)\)/);
   expect(src).not.toMatch(/loadConfig\(/);
 });
 
-test("hgs hub/repo commands run only inside cx.spawn, and only the panel copy plans hubs", () => {
-  const src = readFileSync(join(import.meta.dir, "../../mod/main.js"), "utf8");
-  const body = /\n  async reconcile\(cx[^)]*\)\s*\{([\s\S]*?)\n  \},/.exec(src)?.[1];
-  expect(body).toContain('this.role !== "main"');
-  const cmd = /\n  hubCommand\(kind, repo, cx\)\s*\{([\s\S]*?)\n  \},/.exec(src)?.[1];
-  expect(cmd).toMatch(/cx\.spawn\(async \(cx\) => \{[\s\S]*exec\("hgs"/);
+test("hub commands run only in the keeper (the Issues button copy), inside cx.spawn, one per repo (final review I2)", () => {
+  const keeper = readFileSync(join(import.meta.dir, "../../mod/keeper.js"), "utf8");
+  const main = readFileSync(join(import.meta.dir, "../../mod/main.js"), "utf8");
+  const cmd = /\n  hubCommand\(kind, repo, cx[^)]*\)\s*\{([\s\S]*?)\n  \}/.exec(keeper)?.[1];
+  expect(cmd).toMatch(/cx\.spawn\(async \(cx\) => \{[\s\S]*exec\("hgs", hgsArgs\[kind\]/);
   expect(cmd).toContain("this.busy.has(repo)");
+  expect(main).not.toMatch(/hgsArgs\.(start|stop|restart)\(/);
+  expect(main).not.toMatch(/hgsArgs\[kind\]/);
 });
-
 test("once per Herdr session lives in memory, never in persisted shared() keys (review I7)", () => {
-  const src = readFileSync(join(import.meta.dir, "../../mod/main.js"), "utf8");
-  expect(src).not.toMatch(/herdr-gh-sync\.prompted|herdr-gh-sync\.reposDialog/);
-  expect(src).toMatch(/this\.prompted \?\?= new Set\(\)/);
+  for (const f of ["main.js", "keeper.js", "tabs.js"]) expect(readFileSync(join(import.meta.dir, "../../mod", f), "utf8")).not.toMatch(/herdr-gh-sync\.prompted|herdr-gh-sync\.reposDialog/);
+  expect(readFileSync(join(import.meta.dir, "../../mod/keeper.js"), "utf8")).toMatch(/this\.prompted = new Set\(\)/);
 });
-
-test("the panel copy watches spaces() from a timer, so hubs follow while it is hidden (review I8)", () => {
-  const src = readFileSync(join(import.meta.dir, "../../mod/main.js"), "utf8");
-  expect(src).toMatch(/cx\.timer\.every\(2000, \(cx\) => \{ this\.watchSpaces\(cx\);/);
+test("no timer faster than 10 s in the pane or the keeper (final review I3)", () => {
+  for (const f of ["main.js", "keeper.js", "tabs.js", "boardtab.js"]) {
+    const src = readFileSync(join(import.meta.dir, "../../mod", f), "utf8");
+    for (const m of src.matchAll(/timer\.every\(([\d_]+)/g)) expect(Number(m[1].replace(/_/g, ""))).toBeGreaterThanOrEqual(1000);
+    for (const m of src.matchAll(/timer\.every\(([\d_]+)/g)) if (f !== "main.js" && f !== "boardtab.js") expect(Number(m[1].replace(/_/g, ""))).toBeGreaterThanOrEqual(10_000);
+  }
+  expect(readFileSync(join(import.meta.dir, "../../mod/main.js"), "utf8")).not.toMatch(/timer\.every\(2000/);
 });
-
 test("a snapshot for another repo's hub is dropped when it lands (review I4)", () => {
   const src = readFileSync(join(import.meta.dir, "../../mod/main.js"), "utf8");
   const body = /\n  async loadSnapshot\(cx, seq\)\s*\{([\s\S]*?)\n  \}/.exec(src)?.[1];

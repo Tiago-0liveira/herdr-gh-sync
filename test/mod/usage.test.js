@@ -242,3 +242,11 @@ test("hourView: the pace window is 15 minutes before the newest reading, not bef
   const v = hourView(acc, 0, [reading(15, 15, 1350), reading(15, 27, 1590)], { now: at(15, 42) });
   expect(v.pace).toBe(1000);
 });
+
+test("hourView: after the hourly reset with a hub awake, it waits for the next fetch instead of saying all asleep (final review M12)", () => {
+  const acc = reading(15, 50, 1600); // resetAt 16:00
+  const v = hourView(acc, 0, [], { now: at(16, 2), awake: true });
+  expect(v.noReading).toBe(true);
+  expect(v.lines[0]).toBe("New hour: waiting for the next fetch to read GitHub's numbers.");
+  expect(hourView(acc, 0, [], { now: at(16, 2) }).lines[0]).toMatch(/every hub is asleep/);
+});
