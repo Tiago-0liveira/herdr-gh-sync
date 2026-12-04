@@ -268,3 +268,7 @@ Module rules (what may import what), the file layout and every config file are i
 | `docs/pane-design.md` | The pane's design source of truth |
 | `docs/superpowers/specs/`, `docs/superpowers/plans/` | The design spec and build plan for each feature |
 | `sandbox/README.md` | The test repo, the Project and their ids |
+
+## License
+
+Copyright 2026 Tiago-0liveira. Licensed under the [Apache License, Version 2.0](LICENSE).
